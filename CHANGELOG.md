@@ -4,6 +4,78 @@
 
 ---
 
+## v31455 · 2026-11-29 · 引导事务误回滚修复 / Maple 3.0.0 适配 / 主题商店 1:1 / 新图标
+
+> 类型：故障修复 + 检测对抗适配 + 管理器 UI/资源更新（无 UAPI 变更）
+
+### 刷完新内核、重启却回到原厂/上一个内核（核心修复）
+
+真机反馈「有时候重启我们的内核会变成原厂内核或上一次刷入的内核」，根因在 fail-closed 引导事务
+（`userspace/ksud/src/boot_txn.rs`）的判定过粗，共三条触发路径：
+
+1. **刷写后又有别的写入**：AnyKernel3 / fastboot / TWRP / 第二次直接安装都会改分区内容，
+   旧实现把「分区哈希 ≠ 刷写哈希」一律当成「我们的写入没生效」，重启时把 prepare 备份写回去，
+   覆盖掉刚刷进去的新内核。现在刷写成功后回读分区并写 `.flashed` 标记；有标记再出现内容不符，
+   只可能是之后又被刷过，直接撤销事务、绝不写回分区。
+2. **force 重刷把回滚基线前移**：第二次直接安装会把「刚写进去、从未启动过」的镜像当成新的
+   回滚基线，之后回滚落到一个没验证过的内核 —— 用户看到「回到上一次刷进去的内核」。
+   现在 force 复用上一笔事务里仍然完整的那份刷写前备份，只给没覆盖到的分区重新备份。
+3. **Observed 阶段不看分区内容**：连续错过 commit 就回滚，事务还会跨过后续刷写存活到下次开机。
+   现在 Observed 会核对分区里是否仍是当初验证过的镜像：被后续刷写替换就撤销事务；
+   A/B 槽位回退则只还原被刷的那个槽。
+
+同时：还原只写**目标分区**（不再把 boot/init_boot 一起写回）、commit 条件放宽（`zygote*` /
+`system_server` comm 前缀、OTA `bootctl mark-boot-successful` 失败只警告仍清事务）、损坏的状态
+文件隔离后继续开机、AK3 刷写成功后清掉可能残留的直接安装事务。决策逻辑抽成纯函数
+（`boot_txn_decide.rs`）并有 15 个 host 单测；Android `cargo ndk check` / clippy / rustfmt 全过。
+**本轮无真机，刷机恢复未在硬件上验证。**
+
+### Maple 检测 3.0.0（vc77）适配
+
+- 移除管理器 `XecBootReceiver` 上残留的 `me.weishu.kernelsu.magica.LAUNCH` 动作声明：
+  它是 Maple 3.0.0 `root_manager_identity` 已知动作表里的一项，仓库内也没有发送方
+  （开机恢复由 `USER_UNLOCKED` + `StealthRecoveryReceiver` 覆盖）。
+- `sys_enter` 重定向降开销：sucompat 的 `newfstatat`/`statx`/`faccessat` 钩子本来只对
+  allowlist 内 uid 生效，现在在重定向前先做同一个 allowlist 判断，普通应用（含检测工具）
+  不再为每次 stat 访问支付 dispatcher 开销。
+- `syscall_timing`（无效系统调用 208/41 时延）：3.0.0 的判据从单向 `>1.20` 改成双侧
+  `[0.50,1.50]`；历史上 1.3111（未 root）/1.4804（已 root）都落在带内。结论是**与我们的
+  内核无关**（两个 syscall 都没有被 hook/重定向，全局 tracepoint 只会把比值推向 1），
+  未改任何内核时序路径。
+- `root_ksu_syscall_timing`（newfstatat/statx 对时延）：结论是该判据在正常内核上结构性
+  无法触发（第二组 faccessat/openat 比值不可能 >1.2），不为此冒险改 SUSFS 钩子。
+- 已知未解项：`drm_level`/`drm_unique_id`（Widevine ↔ Key Attestation 交叉验证，属于 TEE
+  引擎正确性）、`kernelsu_traits` 的 SELinux 策略类型/授权信号（需要 native 策略解码器）、
+  `selinux_integrity`/`selinux_chunqiu` 的新视图一致性（需真机确认）。**本轮无真机，未验证。**
+
+### Keybox 到期自动换箱
+
+内置 Yurikey 箱子叶子 2026-12-01 到期、上游尚未换箱（最后提交 2026-11-22）。随包 keybox 改为
+「当期箱 + 长期回退箱」的池：开机/巡检先选箱再算路由，主箱将过期时自动切到回退箱；
+支持从自有国内镜像（`42.193.123.248`）刷新，校验链/有效期/私钥匹配/Google 根，并按
+Maple 3.0.0 随包的吊销序列号名单（`keybox-denylist.txt`）拒绝已撤销箱子。发布门禁改为
+「池里至少一份当前可用箱」，主箱剩余天数不足时只告警不再误拦发布。
+
+### 主题商店 / 图标 / README
+
+- 主题商店按 HyperOS 主题商店重做：顶栏搜索胶囊 + 底部四栏、推荐页轮播/金刚区/横排货架/
+  Top3 榜单/双列网格、分类与排行、详情页满宽大图与固定 CTA、搜索页、我的页（当前主题/
+  已安装/下载/收藏）。只用真实索引数据，不造价格/运营位，功能动作全部走原有 `StoreActions`。
+- 管理器图标换成新的 XEC Kernel Ultra Logo：自适应图标（前景/渐变底/单色）+ 全部密度
+  legacy 方形/圆形 PNG + 启动图，About 页/启动页同步。
+- README / README_ZH 重写：徽章、Why XEC 表格、KMI/LKM 矩阵、真实截图、四种安装路线、
+  下载/构建、检测与 Play Integrity 边界、许可证与三方声明。
+
+### 验证边界
+
+- 本地：`assembleRelease`（签名、versionCode 31455）通过；`cargo ndk check` / clippy /
+  boot 决策单测 15/15；9 个 CI guard 脚本全过；`bash -n`、XML/JSON、diff-check 通过。
+- CI：本次发布构建见 release 页（body 按惯例为空）。
+- **真机：本轮用户确认不做真机验证**；刷机恢复、主题商店观感、Maple 3.0.0 实机扫描结果
+  留待下一轮真机确认。
+
+---
+
 ## 未发布 · 质变批（六方向）+ APatch 式超级密钥
 
 > 类型：内核 UAPI 扩展 + 管理器能力扩展（新增 ioctl 110–116，全部在本树扩展号段，上游命令号与语义不动）

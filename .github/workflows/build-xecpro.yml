@@ -100,6 +100,14 @@ jobs:
       - name: Stealth gesture regressions
         run: python3 scripts/test_stealth_gesture.py
 
+      # Maple 3.0.0 的 Root 框架检测只认 app 能看到的模块名 / 守护进程路径 /
+      # 清单动作与 zygotePreloadName（REPORT-300 §6、P0-1/P0-3）。这条守卫把
+      # `xeccore`（LKM）、`/data/adb/xudc`（守护路径）、`xecpro`（SELinux 域）、
+      # `com.xecpro.kernel.XecPreload` 四个身份钉死；清单里再出现
+      # me.weishu.kernelsu.magica.LAUNCH 或 ksu/kernelsu scheme 会直接失败。
+      - name: Detection-side names stay neutral
+        run: python3 scripts/check_detection_strings.py
+
       - name: TEE carrier reliability regressions
         run: python3 scripts/test_tee_reliability.py
 
@@ -727,6 +735,19 @@ jobs:
       - name: Verify KMI modules in the manager APK
         run: python3 .github/scripts/stage-kmi-modules.py --abi arm64-v8a --verify-apk dist/*.apk
 
+      # 产物级记账：APK 里由我们编译的条目（manifest/dex/resources/libxeccli.so）
+      # 加两个 xudc 二进制。第三方载荷（Magisk/KPatch/OMY，构建期 sha256 钉死）
+      # 由脚本按前缀跳过。
+      # 现在仍有命中：内核日志前缀、UI 文案、管理器 me.weishu.kernelsu.* 命名空间
+      # （P2-1 未做），所以先 --report-only 打 warning。清理完去掉开关即阻断。
+      - name: Detection tokens in built APK and daemons (report)
+        run: |
+          python3 scripts/check_detection_strings.py \
+            --artifacts dist/*.apk \
+                        target/aarch64-linux-android/release/xudc \
+                        target/x86_64-linux-android/release/xudc \
+            --report-only
+
       - name: Verify Magisk payload survived repack + sign
         if: env.FULL_PAYLOADS == 'true'
         # repack 与签名是另一个 job：下载、解包那一步校验过了，打包/重签这一环再掉载荷
@@ -918,6 +939,12 @@ jobs:
             cp -f "$KO" "artifacts/ko/aarch64-${KMI}_kernelsu.ko"
           done
           ls -la artifacts/ko/
+
+      # 产物级记账：8 个 KMI 的 kernelsu.ko。文件名不变（内核构建约定），但运行期
+      # 模块名由 kernel/core/init.c 改写成 xeccore；这里统计的是文件内容里是否
+      # 还带 Maple 的四个检测词元。命中同样先只 warning。
+      - name: Detection tokens in built kernel modules (report)
+        run: python3 scripts/check_detection_strings.py --artifacts artifacts/ko/*.ko --report-only
 
       # XecHide 已下架、Zygisk Next 许可证不允许再分发：Release 资产不再包含
       # XecHide-module-*.zip 与 Zygisk-Next-*.zip，历史 Release 上的同名资产也已清理。

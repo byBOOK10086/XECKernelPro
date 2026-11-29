@@ -56,7 +56,9 @@ XEC_KEYBOX_FEEDS='https://first.invalid/feed https://second.invalid/feed'
 
     def test_http_blocked(self):
         self.assertNotEqual(self.feed("XEC_KEYBOX_FEEDS='http://first.invalid/feed'").returncode, 0)
-        self.assertEqual(self.status(), 'blocked-no-https-source')
+        # 2026-11-29：换箱源改成"HTTPS 任意 + 明文仅白名单主机"，非白名单的明文源
+        # 现在报 blocked-no-allowed-source（旧文案 blocked-no-https-source 已不再出现）。
+        self.assertEqual(self.status(), 'blocked-no-allowed-source')
         self.assertFalse((self.root / 'requests').exists())
 
     def test_custom_survives_failed_health(self):

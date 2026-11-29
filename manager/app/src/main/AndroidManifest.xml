@@ -121,9 +121,10 @@
             <intent-filter>
                 <action android:name="android.intent.action.USER_UNLOCKED" />
             </intent-filter>
-            <intent-filter>
-                <action android:name="me.weishu.kernelsu.magica.LAUNCH" />
-            </intent-filter>
+            <!-- 不再声明 me.weishu.kernelsu.magica.LAUNCH：这是 Maple 3.0.0
+                 root_manager_identity 已知动作表里的第 4 项，而且本仓库没有任何
+                 发送方（ksud late-load 走 force-stop/重启，不广播这个 action）。
+                 开机恢复由上面的 USER_UNLOCKED + StealthRecoveryReceiver 覆盖。 -->
         </receiver>
 
         <receiver

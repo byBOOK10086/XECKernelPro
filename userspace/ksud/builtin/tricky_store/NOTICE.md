@@ -58,7 +58,8 @@
 2. **2026-11-13 落点迁移**：keybox 与作用域不再落在引擎目录，改为
    `/data/misc/keystore/omk/{keybox.xml,injector.toml}`（属主 `1017:1017`），
    由 `service.sh` 从 `/data/adb/tricky_store/keybox.xml` 原子镜像过去；
-   `target.txt` 仍是唯一真源，`sync_scoop` 每 15s 生成 `injector.toml` 的 `scoop`。
+   `target.txt` 仍是唯一真源，`sync_scoop` 在 15s 对账周期内生成 `injector.toml` 的
+   `scoop`（2026-11-29 起输入未变化时跳过整轮对账，见 `service.sh` 的 P2-2 注释）。
 3. **2026-11-13 启动幂等**：`service.sh` 重入时不再拉第二份看护循环（pidfile + cmdline 校验）。
 4. **2026-11-13 sepolicy**：并入上游 5 条规则，并补 `adb_data_file` 的
    `execute/map/read` 与目录检索（我们的引擎树不是 `system_file`）。
