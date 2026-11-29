@@ -801,6 +801,23 @@ fun flashAnyKernel(
             "\"\$BB\" ash \"\$W/update-binary\" 3 1 '$zipPath'"
         val result = flashWithIO(cmd, onStdout, onStderr)
         Log.i("XECKernel Ultra", "flash anykernel3 $uri result: $result")
+        if (result.isSuccess) {
+            // AK3 的 update-binary 是第三方脚本，自己 dd 写 boot 分区，完全绕过 ksud 的
+            // 引导事务（boot_txn 只在 `boot-patch --flash` 里 prepare/arm）。
+            //
+            // 上一次「直接安装」如果还没重启确认，事务里记的是那个旧镜像的哈希；
+            // AK3 刚写进去的内核与它对不上，下次开机的 post-fs-data 会判成
+            // 「刷写没生效」并把旧备份写回去 —— 用户看到的就是「刷了新内核，重启却
+            // 回到原厂/上一个内核」。刷写成功之后立刻解除事务：分区已经由第三方脚本
+            // 接管，旧事务的凭证不再成立，留着只会误伤。
+            //
+            // 只在成功之后解除：AK3 中途失败时旧事务仍是唯一的回滚凭证，必须保留。
+            if (!execKsud("boot-txn clear", true)) {
+                onStderr("- warning: could not clear the pending boot transaction;")
+                onStderr("  reboot may restore the kernel that was installed before this flash")
+                Log.w("XECKernel Ultra", "flash anykernel3: boot-txn clear failed")
+            }
+        }
         FlashResult(result)
     } finally {
         workDir.deleteRecursively()

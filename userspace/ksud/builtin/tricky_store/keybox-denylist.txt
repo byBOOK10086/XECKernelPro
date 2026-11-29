@@ -1,0 +1,21 @@
+# 已知被吊销的 keybox 叶子序列号（小写十六进制，无前导零）。
+#
+# 为什么需要这份名单：ta-enhanced 的 `keybox validate` 只看链签名 / 有效期 / 私钥
+# 匹配 / 根类型，**不把"已吊销"算进 ok**；它自带的 status.json 又只收了 64 位十进制
+# 序列号，我们这张 128 位叶子的箱子因此查不出来。而检测器（Maple 3.0.0）把整条链的
+# 序列号和"随包 + 在线"两份 Google 吊销名单逐一比对（item att_a06_revocation /
+# attestation_revocation / drm_level），所以"能验过"不等于"能用"。
+#
+# 2026-11-29 实测（_scratch/maple-audit-20261125 与 _scratch/maple-300）：
+# Maple 3.0.0 APK 内 res/raw/attestation_revoked_serials.txt（2026-10-16 快照，
+# 1761 条）里包含下面两条 —— 即此前并入管理器密钥池的 "Yurikey54" 长期箱子
+# （leaf 2021-06-16..2031-06-14）**已经在反 keybox 名单里**。把它当"长期回退箱"
+# 会在检测器上直接命中"证书被吊销 / 检测到 TEE 伪装"，比"证书过期"更糟。
+# 因此本名单是硬约束：引擎选择器、密钥池刷新与发布门禁（scripts/check_keybox_freshness.py）
+# 都拒绝任何叶子序列号命中这里的箱子。
+#
+# 维护：每次上游换代、旧箱进入 Google 吊销名单后，把旧箱叶子序列号加进来。
+# 序列号格式与 `ta-enhanced keybox validate` 输出的 leaf_serial 一致（hex、小写、
+# 无前导零）。只写第一列，后面的文字是给人看的。
+325cb9fb9a68828bd3e827f02e829243  Yurikey54 ecdsa leaf (2021-06-16..2031-06-14)
+95c8515d2b9ba672dec63f320be12b6e  Yurikey54 rsa leaf   (2021-06-16..2031-06-14)

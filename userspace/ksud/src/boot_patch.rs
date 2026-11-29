@@ -984,6 +984,14 @@ pub fn patch(args: BootPatchArgs) -> Result<()> {
                 );
             }
             flash_partition(&bootdevice, &new_boot_bytes)?;
+            if flashes_live_partition {
+                // 回读分区确认这次写入真的落盘了。这份证据决定下次开机怎么判：
+                // 有验证 -> 分区内容不符只可能是之后又被别人刷过，绝不能回滚；
+                // 没有验证 -> 才按“我们的写入失败/写了一半”处理，保留 fail-closed。
+                // 验证失败时直接报错（事务保持未验证），下次开机走回滚。
+                crate::boot_txn::confirm_flash()?;
+                println!("- Boot transaction write verified");
+            }
             if ota {
                 post_ota()?;
             }
@@ -1167,6 +1175,12 @@ pub fn restore(args: BootRestoreArgs) -> Result<()> {
             );
         }
         flash_partition(&bootdevice, &new_boot_bytes)?;
+        if !image_supplied {
+            // 与 `boot-patch --flash` 同一条回读验证：还原也是一次真实写入，
+            // 没有这份证据，下次开机分不清“还原没落盘”和“之后又刷了别的镜像”。
+            crate::boot_txn::confirm_flash()?;
+            println!("- Boot transaction write verified");
+        }
     }
 
     #[cfg(target_os = "android")]

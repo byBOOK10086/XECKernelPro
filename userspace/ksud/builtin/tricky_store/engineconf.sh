@@ -137,11 +137,17 @@ _target_covers() {
 }
 
 log_target_coverage() {
-    local covered=no vvb=no route=unknown
+    local covered=no vvb=no route=unknown box=none
     _target_covers 'wu\.keyChain\.test' && covered=yes
     _target_covers 'io\.github\.vvb2060\.keyattestation' && vvb=yes
     [ -f "$RUNTIME/.detector_route" ] && route=$(cat "$RUNTIME/.detector_route" 2>/dev/null)
-    log_line "INFO target.txt: $(_target_count) entr(y/ies), bundled checker covered=$covered, vvb2060 keyattestation covered=$vvb, verifier route=${route:-unknown}"
+    # 现在生效的是哪份箱子（多箱选择的产物）：只写短 sha/角色/天数，不含密钥材料。
+    if [ -f "$RUNTIME/.keybox_selected" ]; then
+        read -r _kb_sha _kb_days _kb_root _kb_role _kb_src _kb_pool _kb_epoch \
+            < "$RUNTIME/.keybox_selected" 2>/dev/null
+        [ -n "$_kb_sha" ] && box="$(printf '%s' "$_kb_sha" | cut -c1-12)/${_kb_role:-?}/${_kb_days:-?}d/${_kb_root:-?}"
+    fi
+    log_line "INFO target.txt: $(_target_count) entr(y/ies), bundled checker covered=$covered, vvb2060 keyattestation covered=$vvb, verifier route=${route:-unknown}, keybox=$box"
 }
 
 # ---------------------------------------------------------------------------
@@ -259,6 +265,10 @@ _route_decision() {
     esac
     if [ "$_days" -lt 1 ]; then
         # 叶子已经过期/今天到期：注入只会递出过期证书，比裸奔更糟，维持剥离。
+        # 2026-11-29 补充：正常情况下走不到这里——随包的是"当期箱 + 长期回退箱"的池，
+        # select_keybox_from_pool 会在主箱剩不到 1 整天时自动切到回退箱；真走到这里
+        # 说明**池里已经没有可用箱子**（或用户自管的箱子过期了），此时"off"才是诚实的
+        # 结论，日志/门禁会同时给出 ERROR。
         printf 'off days=%s-expired\n' "$_days"
         return 0
     fi
@@ -386,22 +396,28 @@ sync_scoop() {
 }
 
 # ---------------------------------------------------------------------------
-# keybox 自动换箱（2026-11-22 收紧：只接受 HTTPS 源）
+# keybox 自动换箱（2026-11-29：打开自有国内镜像 + 多箱选择）
 #
-# 背景：内置 Yurikey 箱子叶子只有 14 天有效期（Yurikey70: 2026-11-11..11-25）。
+# 背景：内置 Yurikey 箱子叶子只有 12~14 天有效期（Yurikey72: 2026-11-19..12-01）。
 # 叶子一过期，本文件的验机工具路由就会判 off，检测工具被剥出 target.txt →
-# 拿到真实 TEE → 春秋/鸭子的 TEE 卡必红；而 APK 内置副本用户自己没法更新。
+# 拿到真实 TEE → Maple 的 TEE/启动状态矛盾项必红；而 APK 内置副本用户自己没法更新。
 #
-# 规则：
-#   1. 只有 **https://** 源才会被下载；明文 HTTP 一律拒绝，日志写
-#      blocked-no-https-source。客户端不访问 GitHub 上游。
-#   2. 当前没有配置 HTTPS 源（用户确认），所以默认=不联网、保留本地箱子；
-#      将来要启用，给服务环境导出 XEC_KEYBOX_FEEDS=https://... 即可。
+# 2026-11-29 起的策略（与 keybox-feed.sh 的多箱选择配套）：
+#   1. 随包副本是一个"池"：第一份=当期上游箱，最后一份=长期回退箱。选择器每次
+#      开机/巡检按 ta-enhanced 的完整校验挑一份能用的单箱落到 live，主箱将过期时
+#      自动切回退箱——路由不再因为主箱到期就整批剥掉检测工具。
+#   2. 允许的源：https:// 一律可以；明文 HTTP **只**放行自有国内镜像白名单
+#      （XEC_KEYBOX_HTTP_HOSTS，默认 42.193.123.248）。上游 GitHub 不走明文，
+#      也不在任何默认源里。
 #   3. 候选必须通过 ta-enhanced 完整校验（全部 ok / Google 根 / key_match /
-#      叶子剩余 >=1 天），且只接管“我们自己的”箱子，用户自管箱子不动。
+#      叶子剩余 >= KEYBOX_FEED_MIN_DAYS），叶子序列号不在 keybox-denylist.txt，
+#      且剩余天数明显优于在用箱子（防降级）；用户自管箱子一律不动。
 #   4. 替换是事务化的：flock 串行 + 备份 + pending 日志，失败可回滚；
 #      镜像同步失败不会破坏 live 文件。
-XEC_KEYBOX_FEEDS=${XEC_KEYBOX_FEEDS:-${XEC_KEYBOX_FEED:-}}
+# 要彻底关掉联网换箱：导出 XEC_KEYBOX_FEEDS="" 即可（选择器仍然工作）。
+# 注意这里用 `-` 而不是 `:-`：空字符串是"明确关闭"，不能被默认值顶掉。
+XEC_KEYBOX_FEEDS=${XEC_KEYBOX_FEEDS-${XEC_KEYBOX_FEED-http://42.193.123.248:5244/d/keybox/xec http://42.193.123.248:5244/d/keybox/yurikey}}
+XEC_KEYBOX_HTTP_HOSTS=${XEC_KEYBOX_HTTP_HOSTS:-42.193.123.248}
 
 _busybox_bin() {
     local c

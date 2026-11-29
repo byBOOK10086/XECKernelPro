@@ -44,6 +44,9 @@ ALLOW_PREFIXES = (
 # version of this guard waved through any XML, which is far too wide).
 ALLOW_FILES = (
     'userspace/ksud/builtin/tricky_store/keybox.xml',
+    # 管理器池资产同样是纯证书/私钥的 base64 文本：2026-11-29 起它随
+    # "当期箱 + 长期回退箱"一起打包，base64 里偶然出现 kpm 三个字母。
+    'manager/app/src/main/assets/xec_keybox.xml',
     # handover doc: has to name the working branch
     'COLLAB-STATE.md',
     # 官网生成器里有一段"历史 release 正文过滤"：老版本的更新说明里写过 KPM/
