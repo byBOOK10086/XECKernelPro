@@ -16,6 +16,14 @@
 #include "klog.h"
 
 #define PG_MAX_SUPERS 128
+#define PG_MAX_MAPPINGS 65536
+struct pg_mapping_guard {
+    struct list_head list;
+    struct inode *inode;
+    struct address_space *mapping;
+};
+static LIST_HEAD(pg_mapping_guards);
+static u32 pg_mapping_count;
 static struct super_block *pg_supers[PG_MAX_SUPERS];
 static u32 pg_super_count;
 static bool pg_files_preparing;
@@ -247,20 +255,74 @@ static void pg_find_super(struct super_block *sb, void *unused)
     }
 }
 
-static bool pg_super_has_writable_mapping(struct super_block *sb)
+/* Called only while pg_lock serializes activation and teardown. Holding
+ * the inode pins its address_space until the matching allow on rollback. */
+int ksu_partition_guard_mapping_hold(struct inode *inode)
+{
+    struct pg_mapping_guard *guard;
+    int ret;
+
+    if (pg_mapping_count == PG_MAX_MAPPINGS)
+        return -E2BIG;
+    guard = kmalloc(sizeof(*guard), GFP_KERNEL);
+    if (!guard)
+        return -ENOMEM;
+    guard->inode = igrab(inode);
+    if (!guard->inode) {
+        kfree(guard);
+        return -EBUSY;
+    }
+    guard->mapping = inode->i_mapping;
+    ret = mapping_deny_writable(guard->mapping);
+    if (ret) {
+        iput(guard->inode);
+        kfree(guard);
+        return ret;
+    }
+    list_add_tail(&guard->list, &pg_mapping_guards);
+    pg_mapping_count++;
+    return 0;
+}
+
+static int pg_super_deny_mappings(struct super_block *sb)
 {
     struct inode *inode;
-    bool mapped = false;
+    int ret;
 
     spin_lock(&sb->s_inode_list_lock);
     list_for_each_entry (inode, &sb->s_inodes, i_sb_list) {
-        if (S_ISREG(inode->i_mode) && mapping_writably_mapped(inode->i_mapping)) {
-            mapped = true;
-            break;
-        }
+        struct inode *held;
+
+        if (!S_ISREG(inode->i_mode))
+            continue;
+        held = igrab(inode);
+        if (!held)
+            continue;
+        /* Allocation and iput may sleep. Successful guards retain a reference
+         * across the unlock, so the iterator's current list node stays live. */
+        spin_unlock(&sb->s_inode_list_lock);
+        ret = ksu_partition_guard_mapping_hold(held);
+        iput(held);
+        if (ret)
+            return ret;
+        cond_resched();
+        spin_lock(&sb->s_inode_list_lock);
     }
     spin_unlock(&sb->s_inode_list_lock);
-    return mapped;
+    return 0;
+}
+
+static void pg_release_mappings(void)
+{
+    struct pg_mapping_guard *guard, *next;
+
+    list_for_each_entry_safe (guard, next, &pg_mapping_guards, list) {
+        list_del(&guard->list);
+        mapping_allow_writable(guard->mapping);
+        iput(guard->inode);
+        kfree(guard);
+    }
+    pg_mapping_count = 0;
 }
 
 int ksu_partition_guard_files_prepare(const dev_t *devices, u32 count, u64 mask)
@@ -299,15 +361,13 @@ int ksu_partition_guard_files_prepare(const dev_t *devices, u32 count, u64 mask)
         ret = pg_prepare_error;
         goto fail;
     }
-    // Close the scan-to-enable mapping race. Existing shared writable maps
-    // cannot be safely revoked by an LKM, so activation refuses them.
+    // Deny new LSM requests before enumerating live inodes. Atomic mapping
+    // deny references also cover mmap requests which already passed the LSM.
     smp_store_release(&pg_files_preparing, true);
-    synchronize_rcu();
     for (i = 0; i < pg_super_count; i++) {
-        if (pg_super_has_writable_mapping(pg_supers[i])) {
-            ret = -EBUSY;
+        ret = pg_super_deny_mappings(pg_supers[i]);
+        if (ret)
             goto fail;
-        }
     }
     smp_store_release(&pg_files_ready, true);
     return 0;
@@ -324,6 +384,7 @@ void ksu_partition_guard_files_disable(void)
     smp_store_release(&pg_files_ready, false);
     synchronize_rcu();
     ksu_partition_guard_files_exit();
+    pg_release_mappings();
     WRITE_ONCE(pg_super_count, 0);
     while (count) {
         struct super_block *sb = pg_supers[--count];

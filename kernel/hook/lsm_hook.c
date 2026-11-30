@@ -248,6 +248,10 @@ int ksu_lsm_hook(struct ksu_lsm_hook *hook)
         goto out_unlock;
     }
 
+    /* A callback can run as soon as its slot/static call is patched. Publish
+     * the predecessor first so that callback never skips the existing LSM. */
+    WRITE_ONCE(hook->original, selected_origin);
+    smp_wmb();
     ret = ksu_lsm_hook_track(hook);
     if (ret) {
         pr_err("lsm_hook: too many hooks to track: %d\n", ret);
@@ -359,6 +363,10 @@ int ksu_lsm_hook(struct ksu_lsm_hook *hook)
         goto out_unlock;
     }
 
+    /* A callback can run as soon as its slot/static call is patched. Publish
+     * the predecessor first so that callback never skips the existing LSM. */
+    WRITE_ONCE(hook->original, selected_origin);
+    smp_wmb();
     ret = ksu_lsm_hook_track(hook);
     if (ret) {
         pr_err("lsm_hook: too many hooks to track: %d\n", ret);

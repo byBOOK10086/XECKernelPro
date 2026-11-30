@@ -47,6 +47,18 @@ CASES = {
         ("kernel/feature/partition_guard.c", "pg_set_enabled"),
         ("kernel/feature/partition_guard.c", "pg_feature_set"),
         ("kernel/feature/partition_guard.c", "pg_file_ioctl_entry"),
+        ("kernel/feature/partition_guard.c", "pg_reserved_ok"),
+        ("kernel/feature/partition_guard.c", "ksu_partition_guard_set"),
+        ("kernel/feature/partition_guard.c", "ksu_partition_guard_get"),
+    ],
+    "partition_devices": [
+        ("kernel/feature/partition_guard.c", "pg_resolve_locked"),
+        ("kernel/feature/partition_guard.c", "pg_update_ro_locked"),
+        ("kernel/feature/partition_guard.c", "pg_release_devices_locked"),
+    ],
+    "partition_mapping": [
+        ("kernel/feature/partition_guard_files.c", "ksu_partition_guard_mapping_hold"),
+        ("kernel/feature/partition_guard_files.c", "pg_release_mappings"),
     ],
     "partition_files": [
         ("kernel/feature/partition_guard_files.c", "pg_selected_super"),
@@ -105,6 +117,12 @@ def main() -> None:
         raise SystemExit("A host C compiler (gcc or clang) is required")
     with tempfile.TemporaryDirectory(prefix="xec-kernel-regressions-") as directory:
         out = Path(directory)
+        if os.name != "nt":
+            # Compile the real UAPI headers, independently of behavioral mocks.
+            subprocess.run([cc, "-std=gnu11", "-Wall", "-Werror", "-I", str(ROOT),
+                            "-c", str(ROOT / "tests/kernel/partition_guard_uapi_test.c"),
+                            "-o", str(out / "partition_guard_uapi.o")], check=True, timeout=60)
+            print("PASS: partition_guard_uapi (compile-only)", flush=True)
         for case, functions in CASES.items():
             fixture = (ROOT / "tests/kernel" / f"{case}_test.c").read_text(encoding="utf-8")
             extracted = "\n".join(function(path, name) for path, name in functions)

@@ -15,21 +15,24 @@ typedef unsigned int dev_t;
 #define WRITE_ONCE(x, v) ((x) = (v))
 #define smp_wmb() ((void)0)
 #define smp_rmb() ((void)0)
+#define smp_load_acquire(p) (*(p))
+#define rcu_read_lock() ((void)0)
+#define rcu_read_unlock() ((void)0)
+#define __user
+#define KSU_PARTITION_GUARD_VERSION 1
+#define KSU_PARTITION_GUARD_KNOWN_MASK 0x7fff
+#define hweight64(v) __builtin_popcountll(v)
 #define pr_info(...) ((void)0)
 #define pr_warn(...) ((void)0)
 #define mutex_lock(x) ((void)0)
 #define mutex_unlock(x) ((void)0)
-struct gendisk {
-  dev_t number;
-};
-struct block_device {
-  struct gendisk *bd_disk;
-};
 struct ksu_partition_guard_cmd {
-  u32 matched_count, scan_errors;
-  u64 reserved[2];
+  u32 version, enabled;
+  u64 protected_mask;
+  u32 protected_count, partition_count, matched_count, scan_errors;
+  u32 resolved_count, missing_count, ro_failures, bypassed;
+  u64 matched_mask, reserved[2];
 };
-static dev_t disk_devt(struct gendisk *disk) { return disk->number; }
 static bool pg_enabled, pg_activating, pg_bypassed;
 static u64 pg_protected_mask;
 static u32 pg_path_count, pg_resolved_count, pg_missing_count, pg_ro_failures;
@@ -39,6 +42,8 @@ static dev_t pg_devices[PG_MAX_PATHS], pg_parent_devices[PG_MAX_PATHS];
 static void *pg_set_device_ro = (void *)1;
 static bool allocation_fails, caller_manager, safe_mode, files_disabled;
 static int hooks_error, resolve_error, files_error;
+static bool rescue_available = true;
+static bool ksu_partition_guard_key_available(void) { return rescue_available; }
 static int pg_install_hooks_locked(void) { return hooks_error; }
 static void *kcalloc(size_t count, size_t size, int flags) {
   return allocation_fails ? NULL : calloc(count, size);
@@ -49,19 +54,21 @@ static int pg_collect_stats(u64 mask, struct ksu_partition_guard_cmd *cmd,
   cmd->matched_count = 1;
   return 0;
 }
-static int pg_resolve_locked(bool update, bool readonly) {
+static int pg_resolve_locked(void) {
   return resolve_error;
 }
 static int ksu_partition_guard_files_prepare(const dev_t *devs, u32 count,
                                              u64 mask) {
   return files_error;
 }
-static void ksu_partition_guard_files_disable(void) { files_disabled = true; }
+static int pg_update_ro_locked(bool readonly) { return 0; }
 static bool ksu_is_safe_mode(void) { return safe_mode; }
 static bool is_manager(void) { return caller_manager; }
 static void pg_disable_locked(bool clear_ro) {
   pg_enabled = false;
   pg_activating = false;
+  files_disabled = true;
+  pg_missing_count = 0;
 }
 #define BLKROGET 0x125e
 #define BLKGETSIZE 0x1260
@@ -72,7 +79,6 @@ struct super_block {
 struct inode {
   int i_mode;
   dev_t i_rdev;
-  struct block_device *bdev;
   struct super_block *i_sb;
 };
 struct file {
@@ -83,31 +89,53 @@ static struct {
   void *original;
 } pg_ioctl_hook;
 static struct inode *file_inode(struct file *f) { return f->inode; }
-#define I_BDEV(inode) ((inode)->bdev)
 static bool ksu_partition_guard_files_ioctl_denied(struct inode *inode) {
   return false;
 }
 static int pg_deny(dev_t dev, const char *operation) { return -EPERM; }
+static bool credentials_overridden;
+static int credential_calls;
+struct cred { int unused; };
+static const struct cred privileged, saved;
+static const struct cred *ksu_cred = &privileged;
+static const struct cred *override_creds(const struct cred *cred) {
+  assert(!credentials_overridden);
+  credentials_overridden = true;
+  credential_calls++;
+  return &saved;
+}
+static void revert_creds(const struct cred *cred) {
+  assert(credentials_overridden && cred == &saved);
+  credentials_overridden = false;
+}
+static int copy_from_user(void *dst, const void *src, size_t size) {
+  memcpy(dst, src, size); return 0;
+}
+static int copy_to_user(void *dst, const void *src, size_t size) {
+  memcpy(dst, src, size); return 0;
+}
+static void ksu_sulog_emit_kernel_event(int ret, const char *a, const char *b, int gfp) {}
 /* KERNEL_FUNCTIONS */
 
 int main(void) {
-  struct gendisk unrelated = {42}, parent = {20};
-  struct block_device unrelated_dev = {&unrelated}, parent_dev = {&parent};
   pg_enabled = true;
   pg_resolved_count = 1;
   pg_devices[0] = 10;
   pg_parent_devices[0] = 20;
-  assert(pg_block_write_denied(10, NULL));
-  assert(pg_block_write_denied(20, &parent_dev));
-  assert(!pg_block_write_denied(42, &unrelated_dev));
-  struct inode protected_inode = {1, 10, NULL, NULL};
+  assert(pg_block_write_denied(10));
+  assert(pg_block_write_denied(20));
+  assert(!pg_block_write_denied(42));
+  struct inode protected_inode = {1, 10, NULL};
   struct file protected_file = {&protected_inode};
   assert(pg_file_ioctl_entry(&protected_file, BLKROGET, 0) == 0);
   assert(pg_file_ioctl_entry(&protected_file, 0x2285, 0) == -EPERM);
   protected_inode.i_rdev = 42;
   assert(pg_file_ioctl_entry(&protected_file, 0x2285, 0) == 0);
   pg_enabled = false;
-  assert(!pg_block_write_denied(10, NULL));
+  assert(!pg_block_write_denied(10));
+  rescue_available = false;
+  assert(pg_enable_locked(1) == -EOPNOTSUPP);
+  rescue_available = true;
   allocation_fails = true;
   assert(pg_enable_locked(1) == -ENOMEM);
   assert(!pg_activating && !pg_enabled);
@@ -127,5 +155,25 @@ int main(void) {
   safe_mode = false;
   assert(pg_feature_set(1) == -EPERM && !pg_enabled);
   assert(pg_feature_set(2) == -EINVAL);
+  struct ksu_partition_guard_cmd cmd = {
+    .version = KSU_PARTITION_GUARD_VERSION, .enabled = 0, .protected_mask = 0x7fff
+  };
+  pg_bypassed = false;
+  caller_manager = false;
+  credential_calls = 0;
+  pg_enabled = true;
+  assert(ksu_partition_guard_set(&cmd) == -EPERM);
+  assert(pg_enabled && credential_calls == 0 && !credentials_overridden);
+  caller_manager = true;
+  assert(ksu_partition_guard_set(&cmd) == 0 && !pg_enabled);
+  assert(credential_calls == 1 && !credentials_overridden);
+  caller_manager = false;
+  cmd.enabled = 1;
+  assert(ksu_partition_guard_set(&cmd) == 0 && pg_enabled);
+  assert(!credentials_overridden);
+  assert(ksu_partition_guard_get(&cmd) == 0 && cmd.enabled == 1);
+  assert(!credentials_overridden && cmd.protected_mask == 0x7fff);
+  cmd.reserved[1] = 1;
+  assert(ksu_partition_guard_set(&cmd) == -EINVAL);
   return 0;
 }
