@@ -26,6 +26,9 @@ static LIST_HEAD(pg_mapping_guards);
 static u32 pg_mapping_count;
 static struct super_block *pg_supers[PG_MAX_SUPERS];
 static u32 pg_super_count;
+static struct path pg_dev_path;
+static bool pg_dev_path_valid;
+static struct super_block *pg_dev_super;
 static bool pg_files_preparing;
 static bool pg_files_ready;
 static bool pg_files_hooks_installed;
@@ -37,7 +40,7 @@ static bool pg_selected_super(struct super_block *sb)
 {
     u32 i;
 
-    if (!sb)
+    if (!sb || sb == READ_ONCE(pg_dev_super))
         return false;
     for (i = 0; i < READ_ONCE(pg_super_count); i++) {
         if (READ_ONCE(pg_supers[i]) == sb)
@@ -234,7 +237,7 @@ static int pg_install_file_hooks(void)
 
 static void pg_keep_super(struct super_block *sb)
 {
-    if (pg_selected_super(sb) || pg_prepare_error)
+    if (sb == pg_dev_super || pg_selected_super(sb) || pg_prepare_error)
         return;
     if (pg_super_count == PG_MAX_SUPERS) {
         pg_prepare_error = -E2BIG;
@@ -356,7 +359,7 @@ int ksu_partition_guard_files_prepare(const dev_t *devices, u32 count, u64 mask)
     // Resolve the live filesystems, including existing overlay mounts. Never
     // replace their contents with a factory baseline.
     static const char *const anchors[] = {
-        "/", "/data", "/system", "/vendor", "/dev", "/product", "/system_ext", "/odm", "/metadata", "/mnt", "/persist",
+        "/", "/data", "/system", "/vendor", "/product", "/system_ext", "/odm", "/metadata", "/mnt", "/persist",
     };
     u32 i, mappings = pg_mapping_count;
     int ret;
@@ -366,6 +369,14 @@ int ksu_partition_guard_files_prepare(const dev_t *devices, u32 count, u64 mask)
     ret = pg_install_file_hooks();
     if (ret)
         return ret;
+    // /dev contains live IPC/property memory, not a persistent partition.
+    // The user selected raw block protection there, with no devtmpfs freeze.
+    // Hold its identity so bind aliases cannot accidentally reselect it.
+    ret = kern_path("/dev", LOOKUP_FOLLOW, &pg_dev_path);
+    if (ret)
+        goto fail;
+    pg_dev_path_valid = true;
+    pg_dev_super = pg_dev_path.dentry->d_sb;
     pg_prepare_error = 0;
     pg_prepare_devices = devices;
     pg_prepare_device_count = count;
@@ -375,8 +386,8 @@ int ksu_partition_guard_files_prepare(const dev_t *devices, u32 count, u64 mask)
 
         ret = kern_path(anchors[i], LOOKUP_FOLLOW, &path);
         if (ret) {
-            // /data and /dev are mandatory for a full protection claim.
-            if (i == 1 || i == 4)
+            // /data is mandatory for content protection.
+            if (i == 1)
                 pg_prepare_error = ret;
             continue;
         }
@@ -387,8 +398,8 @@ int ksu_partition_guard_files_prepare(const dev_t *devices, u32 count, u64 mask)
         ret = pg_prepare_error;
         goto fail;
     }
-    // Predictable failures (such as Android property-service mappings in
-    // /dev) should not briefly deny ordinary writes during preparation.
+    // Predictable failures should not briefly deny ordinary writes during
+    // preparation. Writable mappings of protected /data still fail closed.
     for (i = 0; i < pg_super_count; i++) {
         ret = pg_super_preflight(pg_supers[i], &mappings);
         if (ret)
@@ -424,6 +435,11 @@ void ksu_partition_guard_files_disable(void)
 
         pg_supers[count] = NULL;
         deactivate_super(sb);
+    }
+    WRITE_ONCE(pg_dev_super, NULL);
+    if (pg_dev_path_valid) {
+        path_put(&pg_dev_path);
+        pg_dev_path_valid = false;
     }
 }
 

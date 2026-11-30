@@ -385,7 +385,7 @@ XEC 项目组
     <string name="settings_adb_root">ADB Root 权限</string>
     <string name="settings_adb_root_summary">以 Root 权限运行 adbd 守护进程</string>
     <string name="settings_partition_guard">全分区保护</string>
-    <string name="settings_partition_guard_summary">保护 boot、init_boot、vendor_boot、vendor_kernel_boot、dtbo、recovery、全部 vbmeta、system、vendor、data/userdata 和 dev，含 A/B 槽位、mapper 别名、原始分区别名及已挂载文件内容。开启期间对受保护 data 的正常写入也会被拒绝，应用可能无法写入，关闭后才能恢复；启动分区设为只读。已解析 %1$d/%2$d 个路径；缺失或只读错误：%3$d。开机按住音量下可触发仅本次启动的安全模式。</string>
+    <string name="settings_partition_guard_summary">保护 boot、init_boot、vendor_boot、vendor_kernel_boot、dtbo、recovery、全部 vbmeta、system、vendor、data/userdata 和 dev 块设备别名，含 A/B 槽位、mapper 别名及 system/vendor/data 的已挂载文件内容。devtmpfs 不冻结文件层（dev 仅保留 raw 写保护），以保证 Android 属性服务可用。开启期间对受保护 system/vendor/data 的正常写入也会被拒绝，应用可能无法写入，关闭后才能恢复；启动分区设为只读。已解析 %1$d/%2$d 个路径；缺失或只读错误：%3$d。开机按住音量下可触发仅本次启动的安全模式。</string>
     <string name="settings_partition_guard_failed">启动分区保护设置修改失败</string>
     <string name="settings_partition_guard_persist_failed">本次启动的保护状态已切换，但重启设置保存失败，重启后可能恢复旧状态。</string>
     <string name="settings_partition_guard_pending_enable">保护未启用，但已保存的启用意图可能仍在（或未能清除）；重启后可能尝试启用，请先关闭并确认。</string>

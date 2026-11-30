@@ -72,7 +72,7 @@ impl FeatureId {
                 "Shell SU ADB Only - when shell is granted root, additionally require the process to be spawned by adbd or a KernelSU root process (ksu domain)"
             }
             Self::PartitionGuard => {
-                "Partition Guard - protect the full discovered partition set, aliases and mounted file contents; boot scripts run before protection is armed, and volume-down safe mode skips it for one boot without changing the saved intent"
+                "Partition Guard - protect the full discovered partition set, aliases and mounted system/vendor/data contents; devtmpfs stays writable but /dev block aliases remain raw-write-only. Boot scripts run before protection is armed, and volume-down safe mode skips it for one boot without changing the saved intent"
             }
         }
     }
