@@ -46,8 +46,9 @@ static bool pg_file_protected(struct inode *inode)
         return false;
     rcu_read_lock();
     if ((smp_load_acquire(&pg_files_ready) || smp_load_acquire(&pg_files_preparing)) &&
-        (READ_ONCE(pg_files_preparing) || ksu_partition_guard_active()))
-    protected = pg_selected_super(inode->i_sb);
+        (READ_ONCE(pg_files_preparing) || ksu_partition_guard_active())) {
+        protected = pg_selected_super(inode->i_sb);
+    }
     rcu_read_unlock();
     return protected;
 }

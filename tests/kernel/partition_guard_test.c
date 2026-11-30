@@ -63,6 +63,31 @@ static void pg_disable_locked(bool clear_ro) {
   pg_enabled = false;
   pg_activating = false;
 }
+#define BLKROGET 0x125e
+#define BLKGETSIZE 0x1260
+#define S_ISBLK(mode) ((mode) == 1)
+struct super_block {
+  dev_t s_dev;
+};
+struct inode {
+  int i_mode;
+  dev_t i_rdev;
+  struct block_device *bdev;
+  struct super_block *i_sb;
+};
+struct file {
+  struct inode *inode;
+};
+typedef int (*pg_file_ioctl_t)(struct file *, unsigned int, unsigned long);
+static struct {
+  void *original;
+} pg_ioctl_hook;
+static struct inode *file_inode(struct file *f) { return f->inode; }
+#define I_BDEV(inode) ((inode)->bdev)
+static bool ksu_partition_guard_files_ioctl_denied(struct inode *inode) {
+  return false;
+}
+static int pg_deny(dev_t dev, const char *operation) { return -EPERM; }
 /* KERNEL_FUNCTIONS */
 
 int main(void) {
@@ -75,6 +100,12 @@ int main(void) {
   assert(pg_block_write_denied(10, NULL));
   assert(pg_block_write_denied(20, &parent_dev));
   assert(!pg_block_write_denied(42, &unrelated_dev));
+  struct inode protected_inode = {1, 10, NULL, NULL};
+  struct file protected_file = {&protected_inode};
+  assert(pg_file_ioctl_entry(&protected_file, BLKROGET, 0) == 0);
+  assert(pg_file_ioctl_entry(&protected_file, 0x2285, 0) == -EPERM);
+  protected_inode.i_rdev = 42;
+  assert(pg_file_ioctl_entry(&protected_file, 0x2285, 0) == 0);
   pg_enabled = false;
   assert(!pg_block_write_denied(10, NULL));
   allocation_fails = true;

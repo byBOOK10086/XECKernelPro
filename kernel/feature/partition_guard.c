@@ -528,31 +528,42 @@ static int pg_file_ioctl_entry(struct file *file, unsigned int cmd, unsigned lon
 {
     pg_file_ioctl_t original = (pg_file_ioctl_t)pg_ioctl_hook.original;
     struct inode *inode = file_inode(file);
-    bool dangerous = false;
+    bool dangerous = true;
 
+    /* Unknown block ioctls include vendor/SCSI pass-through writes. Only
+     * standard read-only geometry/status requests are allowed while frozen. */
     switch (cmd) {
-#ifdef BLKROSET
-    case BLKROSET:
+#ifdef BLKROGET
+    case BLKROGET:
 #endif
-#ifdef BLKRRPART
-    case BLKRRPART:
+#ifdef BLKGETSIZE
+    case BLKGETSIZE:
 #endif
-#ifdef BLKPG
-    case BLKPG:
+#ifdef BLKGETSIZE64
+    case BLKGETSIZE64:
 #endif
-#ifdef BLKFLSBUF
-    case BLKFLSBUF:
+#ifdef BLKSSZGET
+    case BLKSSZGET:
 #endif
-#ifdef BLKDISCARD
-    case BLKDISCARD:
+#ifdef BLKPBSZGET
+    case BLKPBSZGET:
 #endif
-#ifdef BLKSECDISCARD
-    case BLKSECDISCARD:
+#ifdef BLKIOMIN
+    case BLKIOMIN:
 #endif
-#ifdef BLKZEROOUT
-    case BLKZEROOUT:
+#ifdef BLKIOOPT
+    case BLKIOOPT:
 #endif
-        dangerous = true;
+#ifdef BLKALIGNOFF
+    case BLKALIGNOFF:
+#endif
+#ifdef BLKSECTGET
+    case BLKSECTGET:
+#endif
+#ifdef BLKRAGET
+    case BLKRAGET:
+#endif
+        dangerous = false;
         break;
     default:
         break;

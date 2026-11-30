@@ -46,6 +46,7 @@ CASES = {
         ("kernel/feature/partition_guard.c", "pg_enable_locked"),
         ("kernel/feature/partition_guard.c", "pg_set_enabled"),
         ("kernel/feature/partition_guard.c", "pg_feature_set"),
+        ("kernel/feature/partition_guard.c", "pg_file_ioctl_entry"),
     ],
     "partition_files": [
         ("kernel/feature/partition_guard_files.c", "pg_selected_super"),
