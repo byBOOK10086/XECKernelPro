@@ -6,7 +6,11 @@
 #include <string.h>
 typedef unsigned int u32;
 typedef uint64_t u64;
+#ifdef _WIN32
 typedef unsigned int dev_t;
+#else
+#include <sys/types.h>
+#endif
 #ifndef ENOTBLK
 #define ENOTBLK 15
 #endif
