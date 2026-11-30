@@ -1,5 +1,25 @@
 package me.weishu.kernelsu.data.repository
 
+import me.weishu.kernelsu.Natives
+
+/** 分区保护开关的最终结果，区分“运行时已切换”和“持久化失败”。 */
+enum class PartitionGuardSwitchResult {
+    /** 运行时状态和持久化意图都已切换。 */
+    SUCCESS,
+
+    /** 运行时已按请求切换，但持久化失败；重启后可能恢复旧状态。 */
+    RUNTIME_ONLY,
+
+    /** 未发生需要保留的状态变化。 */
+    FAILED,
+
+    /** 启用失败或持久化结果不确定，已保存的启用意图可能仍在。 */
+    FAILED_PENDING_ENABLE,
+
+    /** 本次启动已被物理安全模式旁路，不能重新启用，也不应改写保存的意图。 */
+    BYPASSED,
+}
+
 interface SettingsRepository {
     var checkUpdate: Boolean
     var checkModuleUpdate: Boolean
@@ -85,6 +105,9 @@ interface SettingsRepository {
     suspend fun getSelinuxHideStatus(): String
     fun isSelinuxHideEnabled(): Boolean
     fun setSelinuxHideEnabled(enabled: Boolean): Int
+
+    suspend fun getPartitionGuardStatus(): Natives.PartitionGuardState?
+    fun setPartitionGuardEnabled(enabled: Boolean): PartitionGuardSwitchResult
 
     suspend fun getSusfsEnabled(): Boolean?
     fun setSusfsEnabled(enabled: Boolean): Boolean
