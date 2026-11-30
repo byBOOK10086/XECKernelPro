@@ -305,7 +305,10 @@ chmod 755 "$DATA" 2>/dev/null
 # 多箱选择：把池里"现在就能用"的那份落到 live（单箱），再镜像给引擎。
 # 失败不致命：live 仍是随包池，OMY 会取池里最后一份箱子，而发布门禁保证
 # "最后一份箱子可用"，所以这个失败路径也不会拿到过期链。
-select_keybox_from_pool || log_line "WARN keybox: pool selection failed; keeping the bundled pool as the live copy"
+# 2026-11-30：若选箱器还没就绪（首启 TA 未 stage），把池的最后一份箱子先落成
+# 单箱——否则 health 对整份池取 min(天数)，主箱进入 <1 天窗口时首轮路由会误判 off。
+select_keybox_from_pool || install_last_box_from_pool || \
+    log_line "WARN keybox: pool selection failed; keeping the bundled pool as the live copy"
 log_keybox_selection
 mirror_keybox
 
@@ -438,7 +441,7 @@ capture_engine_state() {
     # 巡检才重算（最长 5 分钟）。顺序调过来后，路由看到的永远是刚落好的箱子。
     # 换箱失败不影响 live/镜像，也不会中断开机。
     refresh_keybox_if_stale
-    select_keybox_from_pool
+    select_keybox_from_pool || install_last_box_from_pool
     mirror_keybox
     log_keybox_selection
     apply_detector_routing
@@ -533,7 +536,7 @@ _sync_input_stamp() {
     if [ $((_n % 4)) -eq 0 ]; then
         _kb_prev=$(feed_sha "$RUNTIME/keybox.xml" 2>/dev/null)
         refresh_keybox_if_stale
-        select_keybox_from_pool
+        select_keybox_from_pool || install_last_box_from_pool
         mirror_keybox
         _kb_now=$(feed_sha "$RUNTIME/keybox.xml" 2>/dev/null)
         # 真换了箱子就立刻重算路由，不等 5 分钟的常规节奏——否则"主箱今天到期、

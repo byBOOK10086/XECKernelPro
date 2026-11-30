@@ -148,8 +148,14 @@ refresh_keybox_if_stale() (
     case "${2:-}" in ''|*[!0-9-]*) feed_status health-unknown; return 1 ;; esac
     live_ok=${1:-0}
     live_days=${2:--1}
-    # 现在的箱子还健康就完全不联网：换箱会换 keybox identity，能不动就不动。
-    [ "$live_ok" = 1 ] && [ "$live_days" -gt 10 ] && return 0
+    # $3 = health 报的根类型。2026-11-30 现场事故：随包池在主箱 <1 天时切到长期
+    # 回退箱（google 传统根，非 RKP），但它剩余 1000+ 天，旧的"只剩 10 天才联网"
+    # 判断会永远不再刷新——上游换新 RKP 箱后设备也拿不到，白白卡在旧箱上。
+    # 所以：当前 live 不是 google_rkp 时，即便天数很多也要按小时轮询镜像找新 RKP 箱。
+    live_root=${3:-unknown}
+    # 现在的箱子还健康、且已经是 RKP 根时完全不联网：换箱会换 keybox identity，
+    # 能不动就不动。
+    [ "$live_ok" = 1 ] && [ "$live_days" -gt 10 ] && [ "$live_root" = "google_rkp" ] && return 0
     now=$(date +%s)
     stamp=$(cat "$RUNTIME/.keybox_feed.stamp" 2>/dev/null)
     case "$stamp" in ''|*[!0-9]*) stamp=0 ;; esac
@@ -204,8 +210,12 @@ refresh_keybox_if_stale() (
         feed_validate "$payload" || continue
         candidate=$(feed_sha "$payload") || continue
         # 防降级：新箱的剩余天数必须明显更好，否则装上只会多一次 identity 变更。
+        # 例外（2026-11-30）：候选是 RKP 根、当前 live 不是 RKP 时允许升级——新的
+        # RKP 箱天数通常远少于长期回退箱，但它才是 3.0.0 TEE 检测认可的正规硬件链；
+        # 旧回退箱只应作为上游断供时的临时状态，一旦有 RKP 箱必须换过去。
         if [ -n "$pick_days" ] && [ "$live_ok" = 1 ] && \
-           [ "$pick_days" -le $((live_days + KEYBOX_IMPROVE_DAYS)) ] 2>/dev/null; then
+           [ "$pick_days" -le $((live_days + KEYBOX_IMPROVE_DAYS)) ] 2>/dev/null && \
+           ! { [ "$pick_root" = "google_rkp" ] && [ "$live_root" != "google_rkp" ]; }; then
             feed_status no-better-candidate
             return 0
         fi
@@ -575,9 +585,14 @@ select_keybox_from_pool() (
             live_want=1
         else
             set -- $live_v
+            # 2026-11-30：live 不是 RKP 根（=上游断供时用的长期回退箱），而池里
+            # 出现了仍在有效期内的 RKP 箱时，必须换过去——RKP 才是 3.0.0 TEE
+            # 检测认可的正规硬件链；回退箱只应作为临时态。天数更少也换。
+            if [ "$pick_root" = "google_rkp" ] && [ "${3:-unknown}" != "google_rkp" ]; then
+                live_want=1
             # 只有在"剩余天数明显更好"时才换：池子换代（sha 变了）本身不是换箱理由——
             # 否则一次重新排版就会把已经稳定的长期箱换回只剩几天的当期箱。
-            if [ "$pick_days" -gt $((${2:--999} + KEYBOX_IMPROVE_DAYS)) ] 2>/dev/null; then
+            elif [ "$pick_days" -gt $((${2:--999} + KEYBOX_IMPROVE_DAYS)) ] 2>/dev/null; then
                 live_want=1
             fi
         fi
@@ -612,5 +627,64 @@ select_keybox_from_pool() (
     if command -v _mirror_keybox_unlocked >/dev/null 2>&1; then
         _mirror_keybox_unlocked || log_line "WARN keybox: selected box is live but the engine mirror did not update; retrying on the next tick"
     fi
+    return 0
+)
+
+# 选箱器不可用（首启 TA 还没 stage / 校验器失败）时的兜底：把随包池的**最后一份**
+# <Keybox> 落成单箱 live。
+#
+# 为什么需要：随包池的第一份是当期上游箱、最后一份是长期回退箱；ta-enhanced 的
+# `keybox health` 对整份文档取 min(leaf_days_left)，主箱进入 <1 天窗口后池子的
+# health 就是 0 天 → 40s 后的首轮路由会判 off → 检测工具拿真 TEE，正是现场
+# 「证明与启动命令行不符 / TEE 启动状态侧信道」的成因。把 live 先收敛成最后一份
+# 箱子后，health 看到的是长期箱（1000+ 天），路由保持 on；等选箱器可用了再按
+# 正常逻辑升级到新的 RKP 单箱。OMY 的"按算法取最后一块"本来就用最后一份签名，
+# 所以这个兜底与引擎实际行为一致，不改变身份一致性。
+#
+# 只接管随包池/上一版随包池内容（live == 随包池 sha，或以 .keybox_shipped 前 16
+# 位开头）；用户自管箱子一律不碰。
+install_last_box_from_pool() (
+    keybox_lock || return 1
+    feed_recover || return 1
+    local live="$RUNTIME/keybox.xml" pool="$MODPATH/keybox.xml"
+    local live_sha pool_sha ship_sha boxes tmp now
+    [ ! -f "$RUNTIME/.keybox-user-managed" ] || return 0
+    [ -f "$live" ] || return 1
+    boxes=$(grep -c '<Keybox' "$live" 2>/dev/null)
+    case "$boxes" in ''|*[!0-9]*) return 1 ;; esac
+    [ "$boxes" -ge 2 ] || return 0
+    live_sha=$(feed_sha "$live") || return 1
+    pool_sha=$(feed_sha "$pool" 2>/dev/null)
+    ship_sha=$(cut -c1-16 "$RUNTIME/.keybox_shipped" 2>/dev/null)
+    if [ -n "$live_sha" ] && [ "$live_sha" != "$pool_sha" ]; then
+        case "$live_sha" in
+            "${ship_sha}"*) : ;;
+            *) return 0 ;;
+        esac
+    fi
+    tmp="$RUNTIME/.keybox-last.$$.xml"
+    awk '
+        /^[[:space:]]*<Keybox/ { inbox = 1; block = $0 "\n"; next }
+        inbox {
+            block = block $0 "\n"
+            if ($0 ~ /<\/Keybox>/) { last = block; inbox = 0 }
+            next
+        }
+        END {
+            if (last == "") exit 1
+            print "<?xml version=\"1.0\"?>"
+            print "<AndroidAttestation>"
+            print "<NumberOfKeyboxes>1</NumberOfKeyboxes>"
+            printf "%s", last
+            print "</AndroidAttestation>"
+        }
+    ' "$live" > "$tmp" 2>/dev/null || { rm -f "$tmp"; log_line "WARN keybox: could not split the last box from the live pool"; return 1; }
+    chmod 644 "$tmp" 2>/dev/null
+    mv -f "$tmp" "$live" 2>/dev/null || { rm -f "$tmp"; return 1; }
+    now=$(feed_sha "$live") || return 1
+    printf '%s\n' "$now" > "$RUNTIME/.keybox_feed.installed" 2>/dev/null
+    _keybox_stamp_write "$now" -1 unknown fallback "pool-last" "${pool_sha:-unknown}" 2>/dev/null
+    log_line "INFO keybox: validator unavailable; installed the last pool box as a single live box (sha=$(printf '%s' "$now" | cut -c1-12))"
+    _mirror_keybox_unlocked || log_line "WARN keybox: single last box is live but the engine mirror did not update; retrying on the next tick"
     return 0
 )
