@@ -11,6 +11,7 @@ void ksu_partition_guard_init(void);
 void ksu_partition_guard_exit(void);
 
 bool ksu_partition_guard_active(void);
+bool ksu_partition_guard_enabled(void);
 struct inode;
 int ksu_partition_guard_mapping_hold(struct inode *inode);
 bool ksu_partition_guard_files_denied(struct inode *inode, int mask);

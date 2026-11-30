@@ -22,7 +22,7 @@ typedef unsigned int u32;
 static struct super_block *pg_supers[4];
 static u32 pg_super_count;
 static bool pg_files_ready, pg_files_preparing, active;
-static bool ksu_partition_guard_active(void) { return active; }
+static bool ksu_partition_guard_enabled(void) { return active; }
 /* KERNEL_FUNCTIONS */
 int main(void) {
   struct super_block selected = {0}, other = {0};
@@ -33,6 +33,10 @@ int main(void) {
   pg_super_count = 1;
   assert(!ksu_partition_guard_files_denied(&file, MAY_WRITE));
   pg_files_preparing = true;
+  assert(!ksu_partition_guard_files_denied(&file, MAY_WRITE));
+  assert(ksu_partition_guard_files_mapping_denied(&file));
+  pg_files_ready = true;
+  active = true;
   assert(ksu_partition_guard_files_denied(&file, MAY_WRITE));
   assert(ksu_partition_guard_files_denied(&dir, MAY_WRITE));
   assert(ksu_partition_guard_files_denied(&symlink, MAY_WRITE));

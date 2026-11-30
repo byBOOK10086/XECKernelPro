@@ -51,6 +51,10 @@ CASES = {
         ("kernel/feature/partition_guard.c", "ksu_partition_guard_set"),
         ("kernel/feature/partition_guard.c", "ksu_partition_guard_get"),
     ],
+    "partition_ro": [
+        ("kernel/feature/partition_guard.c", "pg_device_ro"),
+        ("kernel/feature/partition_guard.c", "pg_set_device_ro"),
+    ],
     "partition_devices": [
         ("kernel/feature/partition_guard.c", "pg_resolve_locked"),
         ("kernel/feature/partition_guard.c", "pg_update_ro_locked"),
@@ -62,6 +66,7 @@ CASES = {
     ],
     "partition_files": [
         ("kernel/feature/partition_guard_files.c", "pg_selected_super"),
+        ("kernel/feature/partition_guard_files.c", "pg_inode_selected"),
         ("kernel/feature/partition_guard_files.c", "pg_file_protected"),
         ("kernel/feature/partition_guard_files.c", "ksu_partition_guard_files_denied"),
         ("kernel/feature/partition_guard_files.c", "ksu_partition_guard_files_mapping_denied"),
@@ -131,12 +136,18 @@ def main() -> None:
             cfile = out / f"{case}.c"
             cfile.write_text(source, encoding="utf-8", newline="\n")
             variants = [False, True] if case == "legacy_supercalls" else [False]
+            if case == "partition_ro":
+                variants = [0x050A00, 0x050F00, 0x060C00]
             for open_abi in variants:
                 name = case + ("_open_abi" if open_abi else "")
+                if case == "partition_ro":
+                    name = f"{case}_{open_abi:06x}"
                 executable = out / (name + (".exe" if os.name == "nt" else ""))
                 flags = ["-std=gnu11", "-O2", "-Wall", "-Wextra", "-Werror",
                          "-Wno-unused-parameter", "-Wno-sign-compare"]
-                if open_abi:
+                if case == "partition_ro":
+                    flags.append(f"-DLINUX_VERSION_CODE={open_abi}")
+                elif open_abi:
                     flags.append("-DCONFIG_KSU_OPEN_LEGACY_ABI=1")
                 if os.name == "nt" and case == "legacy_supercalls":
                     # Windows is LLP64. These entry tests never dereference the

@@ -46,19 +46,23 @@ static bool pg_selected_super(struct super_block *sb)
     return false;
 }
 
-static bool pg_file_protected(struct inode *inode)
+static bool pg_inode_selected(struct inode *inode, bool preparing)
 {
     bool protected = false;
 
     if (!inode)
         return false;
     rcu_read_lock();
-    if ((smp_load_acquire(&pg_files_ready) || smp_load_acquire(&pg_files_preparing)) &&
-        (READ_ONCE(pg_files_preparing) || ksu_partition_guard_active())) {
-        protected = pg_selected_super(inode->i_sb);
-    }
+    if ((smp_load_acquire(&pg_files_ready) && ksu_partition_guard_enabled()) ||
+        (preparing && smp_load_acquire(&pg_files_preparing)))
+    protected = pg_selected_super(inode->i_sb);
     rcu_read_unlock();
     return protected;
+}
+
+static bool pg_file_protected(struct inode *inode)
+{
+    return pg_inode_selected(inode, false);
 }
 
 bool ksu_partition_guard_files_denied(struct inode *inode, int mask)
@@ -71,7 +75,7 @@ bool ksu_partition_guard_files_denied(struct inode *inode, int mask)
 
 bool ksu_partition_guard_files_mapping_denied(struct inode *inode)
 {
-    return inode && S_ISREG(inode->i_mode) && pg_file_protected(inode);
+    return inode && S_ISREG(inode->i_mode) && pg_inode_selected(inode, true);
 }
 
 bool ksu_partition_guard_files_ioctl_denied(struct inode *inode)
@@ -284,6 +288,28 @@ int ksu_partition_guard_mapping_hold(struct inode *inode)
     return 0;
 }
 
+static int pg_super_preflight(struct super_block *sb, u32 *count)
+{
+    struct inode *inode;
+    int ret = 0;
+
+    spin_lock(&sb->s_inode_list_lock);
+    list_for_each_entry (inode, &sb->s_inodes, i_sb_list) {
+        if (!S_ISREG(inode->i_mode))
+            continue;
+        if (++*count > PG_MAX_MAPPINGS) {
+            ret = -E2BIG;
+            break;
+        }
+        if (mapping_writably_mapped(inode->i_mapping)) {
+            ret = -EBUSY;
+            break;
+        }
+    }
+    spin_unlock(&sb->s_inode_list_lock);
+    return ret;
+}
+
 static int pg_super_deny_mappings(struct super_block *sb)
 {
     struct inode *inode;
@@ -332,7 +358,7 @@ int ksu_partition_guard_files_prepare(const dev_t *devices, u32 count, u64 mask)
     static const char *const anchors[] = {
         "/", "/data", "/system", "/vendor", "/dev", "/product", "/system_ext", "/odm", "/metadata", "/mnt", "/persist",
     };
-    u32 i;
+    u32 i, mappings = pg_mapping_count;
     int ret;
 
     if (!(mask & KSU_PARTITION_GUARD_FILES))
@@ -361,7 +387,14 @@ int ksu_partition_guard_files_prepare(const dev_t *devices, u32 count, u64 mask)
         ret = pg_prepare_error;
         goto fail;
     }
-    // Deny new LSM requests before enumerating live inodes. Atomic mapping
+    // Predictable failures (such as Android property-service mappings in
+    // /dev) should not briefly deny ordinary writes during preparation.
+    for (i = 0; i < pg_super_count; i++) {
+        ret = pg_super_preflight(pg_supers[i], &mappings);
+        if (ret)
+            goto fail;
+    }
+    // Deny new LSM mapping requests before enumerating live inodes. Atomic mapping
     // deny references also cover mmap requests which already passed the LSM.
     smp_store_release(&pg_files_preparing, true);
     for (i = 0; i < pg_super_count; i++) {

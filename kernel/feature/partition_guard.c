@@ -20,7 +20,6 @@
 
 #include "feature/partition_guard.h"
 #include "hook/lsm_hook.h"
-#include "infra/symbol_resolver.h"
 #include "klog.h" // IWYU pragma: keep
 #include "policy/feature.h"
 #include "runtime/ksud_boot.h"
@@ -83,8 +82,32 @@ static bool pg_activating;
 static bool pg_bypassed;
 static bool pg_hooks_installed;
 
-typedef void (*pg_set_device_ro_t)(struct block_device *bdev, int flag);
-static pg_set_device_ro_t pg_set_device_ro;
+/* Use the same per-device software flag as BLKROSET, never set_disk_ro:
+ * changing a whole disk's flag would also affect unselected live partitions. */
+static bool pg_device_ro(struct block_device *bdev)
+{
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 12, 0)
+    return bdev_test_flag(bdev, BD_READ_ONLY);
+#elif LINUX_VERSION_CODE >= KERNEL_VERSION(5, 11, 0)
+    return READ_ONCE(bdev->bd_read_only);
+#else
+    return READ_ONCE(bdev->bd_part->policy);
+#endif
+}
+
+static void pg_set_device_ro(struct block_device *bdev, int readonly)
+{
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 12, 0)
+    if (readonly)
+        bdev_set_flag(bdev, BD_READ_ONLY);
+    else
+        bdev_clear_flag(bdev, BD_READ_ONLY);
+#elif LINUX_VERSION_CODE >= KERNEL_VERSION(5, 11, 0)
+    WRITE_ONCE(bdev->bd_read_only, !!readonly);
+#else
+    WRITE_ONCE(bdev->bd_part->policy, !!readonly);
+#endif
+}
 
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 1, 0)
 #define PG_FILLDIR_RETURN bool
@@ -384,7 +407,7 @@ static int pg_resolve_locked(void)
         pg_block_files[slot] = file;
         pg_devices[slot] = dev;
         pg_parent_devices[slot] = bdev->bd_disk ? disk_devt(bdev->bd_disk) : dev;
-        pg_original_ro[slot] = bdev_read_only(bdev);
+        pg_original_ro[slot] = pg_device_ro(bdev);
         pg_resolved_masks[slot] = pg_path_masks[i];
         smp_store_release(&pg_resolved_count, slot + 1);
     }
@@ -403,19 +426,15 @@ static int pg_update_ro_locked(bool readonly)
         if (readonly) {
             if (!(pg_resolved_masks[i] & ~(PG_MUTABLE_MASK | KSU_PARTITION_GUARD_ALL_RAW)))
                 continue;
-            if (!pg_set_device_ro) {
-                pg_ro_failures++;
-                continue;
-            }
             /* Record before the operation so a partial failure is restored. */
             pg_ro_changed[i] = true;
         } else if (!pg_ro_changed[i]) {
             continue;
         }
         pg_set_device_ro(bdev, target);
-        if (bdev_read_only(bdev) != target)
+        if (pg_device_ro(bdev) != target)
             pg_ro_failures++;
-        if (!readonly && bdev_read_only(bdev) == target)
+        if (!readonly && pg_device_ro(bdev) == target)
             pg_ro_changed[i] = false;
     }
     return pg_ro_failures ? -EIO : 0;
@@ -716,7 +735,7 @@ static int pg_enable_locked(u64 protected_mask)
         if (ret)
             return ret;
     }
-    if (!pg_set_device_ro || !ksu_partition_guard_key_available()) {
+    if (!ksu_partition_guard_key_available()) {
         return -EOPNOTSUPP;
     }
     ret = pg_install_hooks_locked();
@@ -829,7 +848,7 @@ static int pg_feature_set(u64 value)
     if (value > 1) {
         return -EINVAL;
     }
-    if (!value && !is_manager()) {
+    if (!is_manager() && (!value || READ_ONCE(ksu_boot_completed))) {
         return -EPERM;
     }
     if (value && ksu_is_safe_mode()) {
@@ -906,7 +925,7 @@ int ksu_partition_guard_set(void __user *arg)
         (cmd.protected_mask & ~KSU_PARTITION_GUARD_KNOWN_MASK) || !pg_reserved_ok(&cmd)) {
         return -EINVAL;
     }
-    if (!cmd.enabled && !is_manager()) {
+    if (!is_manager() && (!cmd.enabled || READ_ONCE(ksu_boot_completed))) {
         return -EPERM;
     }
     saved_cred = override_creds(ksu_cred);
@@ -914,6 +933,11 @@ int ksu_partition_guard_set(void __user *arg)
     revert_creds(saved_cred);
     ksu_sulog_emit_kernel_event(ret, "partition_guard", cmd.enabled ? "enable" : "disable", GFP_KERNEL);
     return ret;
+}
+
+bool ksu_partition_guard_enabled(void)
+{
+    return smp_load_acquire(&pg_enabled);
 }
 
 bool ksu_partition_guard_active(void)
@@ -939,10 +963,6 @@ void __init ksu_partition_guard_init(void)
 
     if (ret) {
         pr_err("partition_guard: physical bypass unavailable: %d\n", ret);
-    }
-    pg_set_device_ro = (pg_set_device_ro_t)find_kernel_symbol_exact("set_device_ro");
-    if (!pg_set_device_ro) {
-        pr_warn("partition_guard: set_device_ro is unavailable\n");
     }
     if (ksu_register_feature_handler(&pg_feature)) {
         pr_err("partition_guard: failed to register feature handler\n");

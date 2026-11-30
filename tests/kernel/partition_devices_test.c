@@ -46,7 +46,7 @@ static struct block_device *I_BDEV(struct inode *inode) {
 }
 static int pg_hold_block_mappings(struct block_device *bdev) { hold_count++; return hold_error; }
 static dev_t disk_devt(struct gendisk *disk) { return disk->number; }
-static bool bdev_read_only(struct block_device *bdev) { return bdev->ro; }
+static bool pg_device_ro(struct block_device *bdev) { return bdev->ro; }
 static bool restore_fails;
 static void set_ro(struct block_device *bdev, int value) { if (!restore_fails) bdev->ro = value; }
 static void (*pg_set_device_ro)(struct block_device *, int) = set_ro;
