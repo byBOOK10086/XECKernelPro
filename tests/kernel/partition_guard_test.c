@@ -93,7 +93,8 @@ struct file {
 typedef int (*pg_file_ioctl_t)(struct file *, unsigned int, unsigned long);
 static struct {
   void *original;
-} pg_ioctl_hook;
+} pg_ioctl_hook, pg_compat_ioctl_hook;
+static int compat_original(struct file *file, unsigned int cmd, unsigned long arg) { return 17; }
 static struct inode *file_inode(struct file *f) { return f->inode; }
 static bool ksu_partition_guard_files_ioctl_denied(struct inode *inode) {
   return false;
@@ -135,8 +136,12 @@ int main(void) {
   struct file protected_file = {&protected_inode};
   assert(pg_file_ioctl_entry(&protected_file, BLKROGET, 0) == 0);
   assert(pg_file_ioctl_entry(&protected_file, 0x2285, 0) == -EPERM);
+  pg_compat_ioctl_hook.original = (void *)compat_original;
+  assert(pg_file_ioctl_compat_entry(&protected_file, 0x2285, 0) == -EPERM);
+  assert(pg_file_ioctl_compat_entry(&protected_file, BLKROGET, 0) == 17);
   protected_inode.i_rdev = 42;
   assert(pg_file_ioctl_entry(&protected_file, 0x2285, 0) == 0);
+  assert(pg_file_ioctl_compat_entry(&protected_file, 0x2285, 0) == 17);
   pg_enabled = false;
   assert(!pg_block_write_denied(10));
   rescue_available = false;
