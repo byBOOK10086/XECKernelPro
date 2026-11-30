@@ -64,11 +64,13 @@ static int ksu_partition_guard_files_prepare(const dev_t *devs, u32 count,
 static int pg_update_ro_locked(bool readonly) { return 0; }
 static bool ksu_is_safe_mode(void) { return safe_mode; }
 static bool is_manager(void) { return caller_manager; }
-static void pg_disable_locked(bool clear_ro) {
+static int pg_disable_locked(bool clear_ro) {
   pg_enabled = false;
   pg_activating = false;
   files_disabled = true;
   pg_missing_count = 0;
+  pg_resolved_count = 0;
+  return 0;
 }
 #define BLKROGET 0x125e
 #define BLKGETSIZE 0x1260

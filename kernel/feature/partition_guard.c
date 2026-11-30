@@ -415,7 +415,7 @@ static int pg_update_ro_locked(bool readonly)
         pg_set_device_ro(bdev, target);
         if (bdev_read_only(bdev) != target)
             pg_ro_failures++;
-        if (!readonly)
+        if (!readonly && bdev_read_only(bdev) == target)
             pg_ro_changed[i] = false;
     }
     return pg_ro_failures ? -EIO : 0;
@@ -678,18 +678,24 @@ static void pg_uninstall_hooks_locked(void)
     pg_hooks_installed = false;
 }
 
-static void pg_disable_locked(bool clear_ro)
+static int pg_disable_locked(bool clear_ro)
 {
+    int ret = 0;
+
     smp_store_release(&pg_enabled, false);
     WRITE_ONCE(pg_activating, false);
     synchronize_rcu();
     ksu_partition_guard_files_disable();
     if (clear_ro)
-        pg_update_ro_locked(false);
-    pg_release_devices_locked();
+        ret = pg_update_ro_locked(false);
+    /* Retain references on a failed restore so another disable can retry the
+     * original objects. Do not silently report successful restoration. */
+    if (!ret)
+        pg_release_devices_locked();
     pg_uninstall_hooks_locked();
     pg_path_count = 0;
     pg_missing_count = 0;
+    return ret;
 }
 
 static int pg_enable_locked(u64 protected_mask)
@@ -704,6 +710,11 @@ static int pg_enable_locked(u64 protected_mask)
     }
     if (!protected_mask) {
         return -EINVAL;
+    }
+    if (pg_resolved_count) {
+        ret = pg_disable_locked(true);
+        if (ret)
+            return ret;
     }
     if (!pg_set_device_ro || !ksu_partition_guard_key_available()) {
         return -EOPNOTSUPP;
@@ -786,10 +797,10 @@ static int pg_set_enabled(bool enabled, u64 protected_mask)
         mutex_lock(&pg_lock);
         pg_bypassed = true;
         pg_protected_mask = protected_mask;
-        pg_disable_locked(true);
+        ret = pg_disable_locked(true);
         mutex_unlock(&pg_lock);
         pr_warn("partition_guard: physical safe-mode bypass latched for this boot\n");
-        return 0;
+        return ret;
     }
 
     mutex_lock(&pg_lock);
@@ -798,7 +809,7 @@ static int pg_set_enabled(bool enabled, u64 protected_mask)
     } else if (enabled) {
         ret = pg_enable_locked(protected_mask);
     } else {
-        pg_disable_locked(true);
+        ret = pg_disable_locked(true);
         pg_protected_mask = protected_mask;
     }
     mutex_unlock(&pg_lock);
@@ -832,7 +843,7 @@ static int pg_feature_set(u64 value)
         ret = pg_enable_locked(pg_protected_mask);
     } else {
         /* The boolean feature ABI never changes the selected partition set. */
-        pg_disable_locked(true);
+        ret = pg_disable_locked(true);
     }
     mutex_unlock(&pg_lock);
     return ret;
@@ -912,11 +923,13 @@ bool ksu_partition_guard_active(void)
 
 void ksu_partition_guard_physical_bypass(void)
 {
+    int ret;
+
     mutex_lock(&pg_lock);
     pg_bypassed = true;
-    pg_disable_locked(true);
+    ret = pg_disable_locked(true);
     mutex_unlock(&pg_lock);
-    ksu_sulog_emit_kernel_event(0, "partition_guard", "boot-volume-down-bypass", GFP_KERNEL);
+    ksu_sulog_emit_kernel_event(ret, "partition_guard", "boot-volume-down-bypass", GFP_KERNEL);
     pr_warn("partition_guard: volume-down held for two seconds; bypassed for this boot\n");
 }
 
@@ -940,7 +953,9 @@ void __exit ksu_partition_guard_exit(void)
 {
     ksu_partition_guard_key_exit();
     mutex_lock(&pg_lock);
-    pg_disable_locked(true);
+    if (pg_disable_locked(true))
+        pr_err("partition_guard: failed to restore original block RO flags at exit\n");
+    pg_release_devices_locked();
     mutex_unlock(&pg_lock);
     ksu_partition_guard_files_exit();
     ksu_unregister_feature_handler(KSU_FEATURE_PARTITION_GUARD);

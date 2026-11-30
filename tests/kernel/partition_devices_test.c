@@ -47,7 +47,8 @@ static struct block_device *I_BDEV(struct inode *inode) {
 static int pg_hold_block_mappings(struct block_device *bdev) { hold_count++; return hold_error; }
 static dev_t disk_devt(struct gendisk *disk) { return disk->number; }
 static bool bdev_read_only(struct block_device *bdev) { return bdev->ro; }
-static void set_ro(struct block_device *bdev, int value) { bdev->ro = value; }
+static bool restore_fails;
+static void set_ro(struct block_device *bdev, int value) { if (!restore_fails) bdev->ro = value; }
 static void (*pg_set_device_ro)(struct block_device *, int) = set_ro;
 /* KERNEL_FUNCTIONS */
 int main(void) {
@@ -65,7 +66,10 @@ int main(void) {
   assert(pg_devices[0] == 101 && pg_parent_devices[0] == 100 && pg_resolved_masks[0] == 3);
   assert(pg_update_ro_locked(true) == 0 && bdev.ro);
   paths[0] = NULL; // Restoring must use the held object, never re-resolve a replaced path.
-  assert(pg_update_ro_locked(false) == 0 && !bdev.ro);
+  restore_fails = true;
+  assert(pg_update_ro_locked(false) == -EIO && bdev.ro && pg_ro_changed[0]);
+  restore_fails = false;
+  assert(pg_update_ro_locked(false) == 0 && !bdev.ro && !pg_ro_changed[0]);
   pg_release_devices_locked();
   assert(file.refs == 0 && pg_resolved_count == 0);
   paths[0] = &file; paths[1] = NULL;
