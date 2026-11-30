@@ -30,7 +30,7 @@ int main(void) {
   struct inode file = {&selected, 1}, dir = {&selected, 2},
                symlink = {&selected, 3}, character = {&selected, 4};
   struct inode foreign = {&other, 1};
-  struct super_block devtmpfs = {0};
+  static struct super_block devtmpfs = {0};
   struct inode property = {&devtmpfs, 1};
   pg_dev_super = &devtmpfs;
   pg_supers[1] = &devtmpfs; // Even an alias selected accidentally is excluded.
