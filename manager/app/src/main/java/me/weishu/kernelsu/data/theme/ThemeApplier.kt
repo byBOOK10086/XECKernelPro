@@ -53,6 +53,7 @@ object ThemeApplier {
     internal suspend fun applyLocked(context: Context, entry: ThemeRepository.Entry) {
         ThemeText.validate(context, entry.spec.textOverrides)
         entry.spec.globalFont?.let { ThemeFont.validateFile(File(entry.dir, it)) }
+        entry.spec.modeBadge?.font?.let { ThemeFont.validateFile(File(entry.dir, it)) }
         val old = currentWallpapers(context)
         val baseline = ThemeRepository.rememberedUserWallpaper(context)
             ?: if (ThemeRepository.activeId(context) == null) old else ("" to "")

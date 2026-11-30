@@ -53,6 +53,9 @@ fun ThemeScreen() {
     var publishLink by remember { mutableStateOf<String?>(null) }
     // 商城页顶部「发布我的主题」打开的选主题对话框。
     var publishPicker by remember { mutableStateOf(false) }
+    var showFontEditor by remember { mutableStateOf(false) }
+    var showTextEditor by remember { mutableStateOf(false) }
+    var showBadgeEditor by remember { mutableStateOf(false) }
 
     fun toast(text: String) {
         Toast.makeText(context, text, Toast.LENGTH_SHORT).show()
@@ -130,6 +133,12 @@ fun ThemeScreen() {
     val fontLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) viewModel.pickFont(uri) { ok, error -> if (!ok) toast(error ?: "Cannot load font") }
     }
+    val badgeImageLauncher = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) viewModel.pickBadgeImage(uri) { ok, error -> if (!ok) toast(error ?: "Cannot load image") }
+    }
+    val badgeFontLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) viewModel.pickBadgeFont(uri) { ok, error -> if (!ok) toast(error ?: "Cannot load font") }
+    }
 
     val actions = ThemeActions(
         onPickFont = { fontLauncher.launch(arrayOf("*/*")) },
@@ -165,7 +174,15 @@ fun ThemeScreen() {
         onEditMeta = { name, id, author, version, summary, description ->
             viewModel.editMeta(name, id, author, version, summary, description)
         },
+        onOpenFontPicker = { showFontEditor = true },
+        onOpenTextEditor = { showTextEditor = true },
+        onOpenModeBadgeEditor = { showBadgeEditor = true },
         onEditBadge = viewModel::editBadge,
+        onPickBadgeImage = { badgeImageLauncher.launch(imageOnly) },
+        onPickBadgeFont = { badgeFontLauncher.launch(arrayOf("*/*")) },
+        onClearBadgeImage = viewModel::clearBadgeImage,
+        onClearBadgeFont = viewModel::clearBadgeFont,
+        onSetBadgeNumber = viewModel::setBadgeNumber,
         onSetColor = viewModel::setColor,
         onResetColor = viewModel::resetColor,
         onSetShape = viewModel::setShape,
@@ -223,4 +240,7 @@ fun ThemeScreen() {
         publishPicker = publishPicker,
         onDismissPublishPicker = { publishPicker = false },
     )
+    ThemeFontEditorDialog(showFontEditor, state, actions) { showFontEditor = false }
+    ThemeTextEditorDialog(showTextEditor, state, actions) { showTextEditor = false }
+    ThemeModeBadgeEditorDialog(showBadgeEditor, state, actions) { showBadgeEditor = false }
 }

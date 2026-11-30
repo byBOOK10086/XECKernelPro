@@ -152,7 +152,11 @@ object ThemeRepository {
             }
             writeAsset(staging, "preview.jpg", assets.preview())
             val badgeImage = writeAsset(staging, "mode-badge-image", assets.byName(spec.modeBadge?.image))
-            val badgeFont = writeAsset(staging, "mode-badge-font", assets.byName(spec.modeBadge?.font))
+            val badgeFont = assets.byName(spec.modeBadge?.font)?.let { bytes ->
+                // 与全局字体同一校验标准，不能只按扩展名信任导入文件。
+                ThemeFont.validateHeader(bytes)
+                writeAsset(staging, "mode-badge-font", bytes)
+            }
             val globalFont = spec.globalFont?.let { name ->
                 val bytes = assets.byName(name) ?: throw ThemeCodec.InvalidTheme("Missing global font: $name")
                 ThemeFont.validateHeader(bytes)

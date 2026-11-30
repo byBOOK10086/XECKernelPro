@@ -236,7 +236,7 @@ fun ThemeEditorTab(
         overscrollEffect = null,
     ) {
         item(key = "meta") { MetaCard(spec, actions, backdrop) }
-        item(key = "text-font") { ThemeTextEditor(state, actions) }
+        item(key = "text-font") { ThemeEditorEntries(state, actions, backdrop) }
         item(key = "colors-dark") {
             ColorSection(R.string.theme_editor_colors_dark, true, spec, darkDefaults, actions, backdrop) { token ->
                 target = ColorTarget(isDark = true, token = token)
@@ -273,7 +273,6 @@ fun ThemeEditorTab(
                 onPickColor = { id -> target = ColorTarget(isDark = false, token = id, blockId = id) },
             )
         }
-        item(key = "badge") { ModeBadgeCard(spec, actions, backdrop) }
         item(key = "save") { SaveRow(state, actions) }
         item(key = "tail") { Spacer(Modifier.height(12.dp)) }
     }
@@ -374,35 +373,37 @@ private fun MetaField(labelRes: Int, value: String, onValueChange: (String) -> U
  * 元素整个移除 —— 写出的包 schema 回 1。
  */
 @Composable
-private fun ModeBadgeCard(
-    spec: ThemeCodec.Spec,
+private fun ThemeEditorEntries(
+    state: ThemeUiState,
     actions: ThemeActions,
     backdrop: LayerBackdrop?,
 ) {
-    val badge = spec.modeBadge
-    SectionTitle(R.string.theme_editor_badge_title)
+    val spec = state.editor.spec ?: return
+    SectionTitle(R.string.theme_editor_font_title)
     Spacer(Modifier.height(6.dp))
     ThemeCard(backdrop) {
-        MetaField(R.string.theme_editor_badge_prefix, badge?.prefix.orEmpty()) {
-            actions.onEditBadge(it, null, null)
-        }
-        MetaField(R.string.theme_editor_badge_suffix, badge?.suffix.orEmpty()) {
-            actions.onEditBadge(null, it, null)
-        }
-        MetaField(R.string.theme_editor_badge_color, badge?.textColor.orEmpty()) {
-            actions.onEditBadge(null, null, it)
-        }
-        // 实时预览：模式词用样本"GKI"占位（真词由系统按路线生成）。
-        val previewColor = ThemeCodec.parseColor(badge?.textColor.orEmpty())?.let { Color(it) }
-            ?: Xc.colors.text
-        Text(
-            text = stringResource(R.string.theme_editor_badge_preview, badge?.prefix.orEmpty(), badge?.suffix.orEmpty()),
-            fontSize = 15.sp,
-            fontWeight = FontWeight.Medium,
-            color = previewColor,
-            modifier = Modifier.padding(top = 10.dp),
+        TextButton(
+            text = stringResource(R.string.theme_editor_font_title),
+            onClick = actions.onOpenFontPicker,
+            enabled = !state.busy,
+            modifier = Modifier.fillMaxWidth(),
+            colors = ButtonDefaults.textButtonColorsPrimary(),
         )
-        MutedText(stringResource(R.string.theme_editor_badge_hint), Modifier.padding(top = 8.dp))
+        MutedText(state.editor.fontLabel ?: stringResource(R.string.theme_editor_font_default))
+        TextButton(
+            text = stringResource(R.string.theme_editor_text_edit, spec.textOverrides.size),
+            onClick = actions.onOpenTextEditor,
+            enabled = !state.busy,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        MutedText(stringResource(R.string.theme_editor_text_hint))
+        TextButton(
+            text = stringResource(R.string.theme_editor_badge_title),
+            onClick = actions.onOpenModeBadgeEditor,
+            enabled = !state.busy,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        MutedText(stringResource(R.string.theme_editor_badge_hint))
     }
 }
 

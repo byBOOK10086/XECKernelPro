@@ -47,6 +47,8 @@ class ThemeSwitchTest {
     private fun wallpapers() = prefs.getString("wallpaper_light", "") to
         prefs.getString("wallpaper_dark", "")
 
+    private fun font(): ByteArray = javaClass.getResourceAsStream("/theme-test.ttf")!!.use { it.readBytes() }
+
     private fun png(color: Int): ByteArray {
         val image = BufferedImage(2, 2, BufferedImage.TYPE_INT_RGB)
         for (x in 0..1) for (y in 0..1) image.setRGB(x, y, color)
@@ -177,7 +179,7 @@ class ThemeSwitchTest {
         val entry = ThemeRepository.install(context, ThemeCodec.Spec(id = "badge-a", name = "Badge",
             modeBadge = ThemeCodec.ModeBadgeSpec(prefix = "new", image = "badge.png",
                 font = "badge.ttf", dim = .4f, blur = 5f)),
-            ThemeCodec.Assets(mapOf("badge.png" to png(0x00ff00), "badge.ttf" to byteArrayOf(1, 2))))
+            ThemeCodec.Assets(mapOf("badge.png" to png(0x00ff00), "badge.ttf" to font())))
         assertTrue(File(entry.dir, entry.spec.modeBadge!!.image!!).isFile)
         assertTrue(File(entry.dir, entry.spec.modeBadge.font!!).isFile)
         ThemeCodec.read(ThemeRepository.export(context, "badge-a"))

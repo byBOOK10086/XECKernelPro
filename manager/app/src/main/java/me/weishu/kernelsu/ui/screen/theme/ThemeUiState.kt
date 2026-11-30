@@ -51,6 +51,11 @@ data class ThemeEditorState(
     val pendingBlocks: Map<String, String> = emptyMap(),
     val pendingFont: String? = null,
     val fontLabel: String? = null,
+    /** 模式牌资源先在应用私有缓存中校验，保存主题时再打包。 */
+    val pendingBadgeImage: String? = null,
+    val pendingBadgeFont: String? = null,
+    val badgeImageLabel: String? = null,
+    val badgeFontLabel: String? = null,
     val savedAt: Long = 0L,
 )
 
@@ -72,7 +77,15 @@ data class ThemeActions(
     val onPickFont: () -> Unit,
     val onClearFont: () -> Unit,
     val onSetText: (String, String?) -> Unit,
+    val onOpenFontPicker: () -> Unit,
+    val onOpenTextEditor: () -> Unit,
+    val onOpenModeBadgeEditor: () -> Unit,
     val onEditBadge: (prefix: String?, suffix: String?, textColor: String?) -> Unit,
+    val onPickBadgeImage: () -> Unit,
+    val onPickBadgeFont: () -> Unit,
+    val onClearBadgeImage: () -> Unit,
+    val onClearBadgeFont: () -> Unit,
+    val onSetBadgeNumber: (token: String, step: Int) -> Unit,
     val onSetColor: (isDark: Boolean, token: String, hex: String) -> Unit,
     val onResetColor: (isDark: Boolean, token: String) -> Unit,
     val onSetShape: (token: String, dp: Int) -> Unit,
