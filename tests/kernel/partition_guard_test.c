@@ -7,7 +7,11 @@
 
 typedef uint64_t u64;
 typedef unsigned int u32;
+#ifdef _WIN32
 typedef unsigned int dev_t;
+#else
+#include <sys/types.h>
+#endif
 #define PG_MAX_PATHS 4
 #define PG_PATH_LEN 32
 #define GFP_KERNEL 0
