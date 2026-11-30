@@ -499,6 +499,9 @@ static struct ksu_lsm_hook pg_file_hook;
 static struct ksu_lsm_hook pg_mmap_hook;
 static struct ksu_lsm_hook pg_mprotect_hook;
 static struct ksu_lsm_hook pg_ioctl_hook;
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 8, 0)
+static struct ksu_lsm_hook pg_compat_ioctl_hook;
+#endif
 
 static int pg_inode_permission_entry(struct inode *inode, int mask)
 {
@@ -578,9 +581,8 @@ static int pg_file_mprotect_entry(struct vm_area_struct *vma, unsigned long reqp
     return 0;
 }
 
-static int pg_file_ioctl_entry(struct file *file, unsigned int cmd, unsigned long arg)
+static int pg_check_ioctl(struct file *file, unsigned int cmd)
 {
-    pg_file_ioctl_t original = (pg_file_ioctl_t)pg_ioctl_hook.original;
     struct inode *inode = file_inode(file);
     bool dangerous = true;
 
@@ -628,8 +630,26 @@ static int pg_file_ioctl_entry(struct file *file, unsigned int cmd, unsigned lon
     if (dangerous && S_ISBLK(inode->i_mode) && pg_block_write_denied(inode->i_rdev)) {
         return pg_deny(inode->i_rdev, "file_ioctl:write");
     }
-    return original ? original(file, cmd, arg) : 0;
+    return 0;
 }
+
+static int pg_file_ioctl_entry(struct file *file, unsigned int cmd, unsigned long arg)
+{
+    pg_file_ioctl_t original = (pg_file_ioctl_t)pg_ioctl_hook.original;
+    int ret = pg_check_ioctl(file, cmd);
+
+    return ret ? ret : (original ? original(file, cmd, arg) : 0);
+}
+
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 8, 0)
+static int pg_file_ioctl_compat_entry(struct file *file, unsigned int cmd, unsigned long arg)
+{
+    pg_file_ioctl_t original = (pg_file_ioctl_t)pg_compat_ioctl_hook.original;
+    int ret = pg_check_ioctl(file, cmd);
+
+    return ret ? ret : (original ? original(file, cmd, arg) : 0);
+}
+#endif
 
 static int pg_install_hooks_locked(void)
 {
@@ -647,6 +667,10 @@ static int pg_install_hooks_locked(void)
     pg_mprotect_hook =
         (struct ksu_lsm_hook)KSU_LSM_HOOK_INIT(file_mprotect, "selinux_file_mprotect", pg_file_mprotect_entry, 0);
     pg_ioctl_hook = (struct ksu_lsm_hook)KSU_LSM_HOOK_INIT(file_ioctl, "selinux_file_ioctl", pg_file_ioctl_entry, 0);
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 8, 0)
+    pg_compat_ioctl_hook = (struct ksu_lsm_hook)KSU_LSM_HOOK_INIT(file_ioctl_compat, "selinux_file_ioctl_compat",
+                                                                  pg_file_ioctl_compat_entry, 0);
+#endif
 
     ret = ksu_lsm_hook(&pg_inode_hook);
     if (ret) {
@@ -669,6 +693,13 @@ static int pg_install_hooks_locked(void)
         goto fail_mprotect;
     }
 
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 8, 0)
+    ret = ksu_lsm_hook(&pg_compat_ioctl_hook);
+    if (ret) {
+        ksu_lsm_unhook(&pg_ioctl_hook);
+        goto fail_mprotect;
+    }
+#endif
     pg_hooks_installed = true;
     return 0;
 
@@ -689,6 +720,9 @@ static void pg_uninstall_hooks_locked(void)
 {
     if (!pg_hooks_installed)
         return;
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 8, 0)
+    ksu_lsm_unhook(&pg_compat_ioctl_hook);
+#endif
     ksu_lsm_unhook(&pg_ioctl_hook);
     ksu_lsm_unhook(&pg_mprotect_hook);
     ksu_lsm_unhook(&pg_mmap_hook);
