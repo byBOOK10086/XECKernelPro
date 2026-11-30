@@ -227,7 +227,16 @@ _keybox_health_line() {
 }
 
 _route_decision() {
-    local _line _ok _days _root
+    local _line _ok _days _root _pool_n _live_pool=0
+    # 2026-11-30 现场事故兜底：live 若还是"多箱池"（选箱器未就绪/失败），
+    # ta 的 health 取整份文档的 min(leaf_days_left)，主箱进入 <1 天窗口时
+    # 会把整个池误判成 expired/invalid → 检测工具被剥掉 → 拿到真实 TEE，
+    # 正是「证明与启动命令行不符 / TEE 启动状态侧信道」的现场成因。
+    # 随包池的契约是"最后一份=长期可用箱"，而 OMY 的按算法取最后一块也用它
+    # 签名，所以池在场时路由保持 on 与引擎实际行为一致。
+    _pool_n=$(grep -c '<Keybox' "$RUNTIME/keybox.xml" 2>/dev/null)
+    case "$_pool_n" in ''|*[!0-9]*) _pool_n=0 ;; esac
+    [ "$_pool_n" -ge 2 ] && _live_pool=1
     if ! _line=$(_keybox_health_line) || [ -z "$_line" ]; then
         # 2026-11-18 修：健康度取不到时**不再剥离检测工具**。
         # 之前这里输出 `off no-engine`，后果是春秋/鸭子被剔出 target.txt → 不进 OMY 的
@@ -269,6 +278,12 @@ _route_decision() {
         # select_keybox_from_pool 会在主箱剩不到 1 整天时自动切到回退箱；真走到这里
         # 说明**池里已经没有可用箱子**（或用户自管的箱子过期了），此时"off"才是诚实的
         # 结论，日志/门禁会同时给出 ERROR。
+        # 2026-11-30：但 live 仍是多箱池时，health 取的是 min(天数)，0 天只是主箱的
+        # 状态，最后一份长期箱仍可用——不能因此剥掉检测工具。
+        if [ "$_live_pool" = 1 ]; then
+            printf 'on pool-fallback days=%s root=%s\n' "$_days" "$_root"
+            return 0
+        fi
         printf 'off days=%s-expired\n' "$_days"
         return 0
     fi

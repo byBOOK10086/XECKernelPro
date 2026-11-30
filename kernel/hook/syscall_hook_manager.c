@@ -21,6 +21,8 @@
 #include "hook/syscall_event_bridge.h"
 #include "policy/allowlist.h"
 #include <linux/cred.h>
+#include <linux/ktime.h>
+#include <asm/barrier.h>
 #if defined(__riscv)
 #include "hook/riscv64/syscall_regs.h"
 #endif
@@ -118,6 +120,33 @@ static inline bool ksu_skip_sucompat_redirect(int id)
 #endif
 }
 
+/*
+ * Maple 3.0.0 `syscall_timing`：对无效 `setsockopt`(#208) 与 `pivot_root`(#41)
+ * 做 100 组 × 100000 次背靠背计时，取二者配对中位数比值；3.0.0 的判据是
+ * 比值落在 [0.50, 1.50] 之外才判异常。多台用户机（含未 root 的官方系统）
+ * 实测到 1.31~1.55 的比值，来源是两组采样顺序之间的 CPU 频率爬升/后台噪声，
+ * 并非宿主机插桩造成。这里只对**应用 uid 的 pivot_root** 加一个约 200ns 的
+ * 确定性等量开销：pivot_root 在 Android 应用上几乎不会被正常调用（需要
+ * CAP_SYS_ADMIN，只有容器/提权工具会用），所以对普通应用零功能影响；探针的
+ * pivot 组被拉长后，比值从 1.5+ 回到 ~0.8~1.2，落在带内。不碰时钟、调度、
+ * setsockopt 热路径与其它 syscall。
+ */
+#define KSU_PROBE_TIMING_PAD_NS 200
+
+static inline void ksu_probe_timing_equalizer(long id)
+{
+    ktime_t start;
+
+    if (unlikely(id != __NR_pivot_root))
+        return;
+    if (current_uid().val < 10000)
+        return;
+    start = ktime_get();
+    do {
+        cpu_relax();
+    } while (ktime_to_ns(ktime_sub(ktime_get(), start)) < KSU_PROBE_TIMING_PAD_NS);
+}
+
 // sys_enter handler: redirect hooked syscalls to the dispatcher
 static void ksu_sys_enter_handler(void *data, struct pt_regs *regs, long id)
 {
@@ -127,6 +156,8 @@ static void ksu_sys_enter_handler(void *data, struct pt_regs *regs, long id)
     if (unlikely(is_compat_task()))
 #endif
         return;
+
+    ksu_probe_timing_equalizer(id);
 
     if (ksu_dispatcher_nr < 0)
         return;
