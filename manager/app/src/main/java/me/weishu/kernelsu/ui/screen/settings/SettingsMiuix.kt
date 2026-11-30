@@ -280,7 +280,7 @@ fun SettingPagerMiuix(
                             )
                         }
 
-                        // 六个特性开关收进一块面板：sucompat 是下拉选择，语义不同，留在卡片里。
+                        // 内核特性开关收进一块面板：sucompat 是下拉选择，语义不同，留在卡片里。
                         Xc8Panel(modifier = Modifier.padding(top = 12.dp)) {
                             val umountSupported = uiState.kernelUmountStatus == "supported"
                             val umountSummary = when (uiState.kernelUmountStatus) {
@@ -385,6 +385,40 @@ fun SettingPagerMiuix(
                                     )
                                 },
                             )
+                            val partitionGuard = uiState.partitionGuard
+                            val partitionGuardSupported = partitionGuard != null
+                            val partitionGuardBypassed = partitionGuard?.bypassed == true
+                            val partitionGuardNowEnabled = partitionGuard?.enabled == true
+                            val partitionGuardEnabled = partitionGuardSupported && !partitionGuardBypassed
+                            val partitionGuardSummary = when {
+                                partitionGuard == null ->
+                                    stringResource(id = R.string.feature_status_unsupported_summary)
+                                partitionGuardBypassed ->
+                                    stringResource(id = R.string.settings_partition_guard_bypassed_summary)
+                                else -> stringResource(
+                                    id = R.string.settings_partition_guard_summary,
+                                    partitionGuard.resolvedCount,
+                                    partitionGuard.pathCount,
+                                    partitionGuard.missingCount + partitionGuard.roFailures,
+                                )
+                            }
+                            Xc8Row(
+                                title = stringResource(id = R.string.settings_partition_guard),
+                                subtitle = partitionGuardSummary,
+                                leading = Icons.Rounded.Security,
+                                onClick = if (partitionGuardEnabled) {
+                                    { actions.onSetPartitionGuardEnabled(!partitionGuardNowEnabled) }
+                                } else null,
+                                enabled = partitionGuardEnabled,
+                                trailing = {
+                                    Xc8Switch(
+                                        checked = partitionGuardNowEnabled,
+                                        onCheckedChange = actions.onSetPartitionGuardEnabled,
+                                        enabled = partitionGuardEnabled,
+                                    )
+                                },
+                            )
+
                             val susfsAvailable = uiState.isSusfsEnabled != null
                             Xc8Row(
                                 title = stringResource(id = R.string.settings_susfs),

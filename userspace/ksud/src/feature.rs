@@ -2,7 +2,7 @@ use crate::sulog;
 use anyhow::{Context, Result, bail};
 use const_format::concatcp;
 use std::collections::HashMap;
-use std::fs::File;
+use std::fs::{self, File};
 use std::io::{Read, Write};
 use std::path::Path;
 
@@ -24,6 +24,24 @@ fn on_feature_applied(feature_id: FeatureId, value: u64) {
 }
 
 fn set_kernel_feature(feature_id: FeatureId, value: u64) -> Result<()> {
+    if feature_id == FeatureId::PartitionGuard && value != 0 {
+        // A previous enable may already have armed it; do not replace the
+        // live path table (the kernel intentionally returns EBUSY for that).
+        if crate::ksucalls::get_feature(feature_id as u32).is_ok_and(|state| state.value != 0) {
+            return Ok(());
+        }
+        // One SET(enabled=1) is mandatory here. The kernel rejects a
+        // non-manager configure (enabled=0), and ksud runs as root, not as the
+        // manager app. The authenticated manager uses its own JNI path.
+        crate::ksucalls::enable_partition_guard(crate::ksucalls::DEFAULT_PARTITION_GUARD_MASK)
+            .context("Failed to enable partition guard")?;
+        log::info!(
+            "partition guard: enabled full mask {:#x}",
+            crate::ksucalls::DEFAULT_PARTITION_GUARD_MASK
+        );
+        on_feature_applied(feature_id, value);
+        return Ok(());
+    }
     crate::ksucalls::set_feature(feature_id as u32, value)
         .with_context(|| format!("Failed to set feature {} to {value}", feature_id.name()))?;
 
@@ -95,27 +113,51 @@ pub fn save_binary_config(features: &HashMap<u32, u64>) -> Result<()> {
     crate::utils::ensure_dir_exists(Path::new(defs::WORKING_DIR))?;
 
     let path = Path::new(FEATURE_CONFIG_PATH);
-    let mut file = File::create(path).with_context(|| "Failed to create feature config")?;
+    // Enabling the partition guard can freeze /data immediately after the SET
+    // ioctl, so the intent file is written to a sibling temp file, synced, and
+    // atomically renamed. A crash mid-write must never corrupt the old config.
+    let file_name = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or("feature_config");
+    let temp_path = path.with_file_name(format!("{file_name}.tmp.{}", std::process::id()));
 
-    file.write_all(&FEATURE_MAGIC.to_le_bytes())
-        .with_context(|| "Failed to write magic")?;
+    let write_result = (|| -> Result<()> {
+        let mut file =
+            File::create(&temp_path).with_context(|| "Failed to create feature config")?;
 
-    file.write_all(&FEATURE_VERSION.to_le_bytes())
-        .with_context(|| "Failed to write version")?;
+        file.write_all(&FEATURE_MAGIC.to_le_bytes())
+            .with_context(|| "Failed to write magic")?;
 
-    let count = features.len() as u32;
-    file.write_all(&count.to_le_bytes())
-        .with_context(|| "Failed to write count")?;
+        file.write_all(&FEATURE_VERSION.to_le_bytes())
+            .with_context(|| "Failed to write version")?;
 
-    for (&id, &value) in features {
-        file.write_all(&id.to_le_bytes())
-            .with_context(|| format!("Failed to write feature id {id}"))?;
-        file.write_all(&value.to_le_bytes())
-            .with_context(|| format!("Failed to write feature value for id {id}"))?;
+        let count = features.len() as u32;
+        file.write_all(&count.to_le_bytes())
+            .with_context(|| "Failed to write count")?;
+
+        for (&id, &value) in features {
+            file.write_all(&id.to_le_bytes())
+                .with_context(|| format!("Failed to write feature id {id}"))?;
+            file.write_all(&value.to_le_bytes())
+                .with_context(|| format!("Failed to write feature value for id {id}"))?;
+        }
+
+        file.sync_all()
+            .with_context(|| "Failed to sync feature config")
+    })();
+
+    if let Err(error) = write_result {
+        let _ = fs::remove_file(&temp_path);
+        return Err(error);
     }
 
-    file.sync_all()
-        .with_context(|| "Failed to sync feature config")?;
+    fs::rename(&temp_path, path).with_context(|| "Failed to replace feature config")?;
+    if let Some(parent) = path.parent()
+        && let Ok(directory) = File::open(parent)
+    {
+        let _ = directory.sync_all();
+    }
 
     log::info!("Saved {} features to config", features.len());
     Ok(())
@@ -202,6 +244,31 @@ pub fn get_feature_config(id: &str) -> Result<()> {
         println!("Not set in config");
     }
 
+    Ok(())
+}
+
+/// Persist the partition-guard enable intent without touching the kernel.
+///
+/// Enabling the guard can freeze filesystem writes, so the manager must write
+/// the reboot intent first and only then issue the authenticated SET ioctl.
+/// Disabling uses the reverse order; this command is therefore intentionally
+/// limited to the boolean partition-guard feature.
+pub fn persist_partition_guard_intent(id: &str, value: u64) -> Result<()> {
+    let feature_id = parse_feature_id(id)?;
+    if feature_id != FeatureId::PartitionGuard {
+        bail!("feature '{id}' does not support persisted intent changes");
+    }
+    if value > 1 {
+        bail!("partition_guard intent must be 0 or 1");
+    }
+
+    let mut features = load_binary_config()?;
+    features.insert(feature_id as u32, value);
+    save_binary_config(&features)?;
+    println!(
+        "Partition guard intent persisted: {}",
+        if value != 0 { "enabled" } else { "disabled" }
+    );
     Ok(())
 }
 
@@ -339,13 +406,20 @@ pub fn save_config() -> Result<()> {
     let mut features = load_binary_config().unwrap_or_default();
 
     for feature_id in &FeatureId::ALL {
+        if *feature_id == FeatureId::PartitionGuard {
+            // The guard is boot-scoped: a physical safe-mode bypass or a
+            // disabled runtime must not overwrite the user's next-boot intent.
+            log::info!("Preserving persisted partition guard intent");
+            continue;
+        }
         let id = *feature_id as u32;
         if let Ok(state) = crate::ksucalls::get_feature(id)
             && state.supported
             && !state.forced
         {
-            features.insert(id, state.value);
-            log::info!("Saved feature {} = {}", feature_id.name(), state.value);
+            let value = state.value;
+            features.insert(id, value);
+            log::info!("Saved feature {} = {}", feature_id.name(), value);
         }
     }
 
@@ -408,6 +482,24 @@ pub fn init_forced_features() {
     }
 }
 
+/// Arm the full partition guard at the very end of post-fs-data, after every
+/// /data writer has finished. The remaining features keep their existing order.
+pub fn init_partition_guard() {
+    let enabled = load_binary_config().is_ok_and(|features| {
+        features.get(&(FeatureId::PartitionGuard as u32)).copied() == Some(1)
+    });
+    if !enabled {
+        return;
+    }
+    if crate::utils::is_safe_mode() {
+        log::warn!("partition guard: safe mode leaves protected partitions writable for this boot");
+        return;
+    }
+    if let Err(error) = set_kernel_feature(FeatureId::PartitionGuard, 1) {
+        log::error!("failed to arm partition guard at end of post-fs-data: {error:#}");
+    }
+}
+
 pub fn init_features() -> Result<()> {
     log::info!("Initializing features from config...");
 
@@ -460,9 +552,27 @@ pub fn init_features() -> Result<()> {
         return Ok(());
     }
 
-    apply_config(&features);
+    // PartitionGuard is armed by init_partition_guard() at the very end of
+    // post-fs-data. Applying it here would freeze /data before module install,
+    // preinit regeneration and builtin setup finish. Keep the original map
+    // (including the guard intent) for the save below.
+    let mut features_to_apply = features.clone();
+    if features_to_apply
+        .remove(&(FeatureId::PartitionGuard as u32))
+        .is_some()
+    {
+        log::info!("partition guard deferred until all /data writers finish");
+    }
 
-    // Save the configuration (excluding managed features)
+    if features_to_apply.is_empty() {
+        log::info!("No non-deferred features to apply");
+        return Ok(());
+    }
+
+    apply_config(&features_to_apply);
+
+    // Save the configuration (excluding managed features, but preserving the
+    // deferred partition-guard intent).
     save_binary_config(&features)?;
     log::info!("Saved feature configuration to file");
 

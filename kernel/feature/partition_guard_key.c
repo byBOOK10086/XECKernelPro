@@ -1,5 +1,6 @@
 // An independent input handler leaves key delivery and bootloader behavior
 // untouched. Only events after this LKM registers are visible here.
+#include <linux/atomic.h>
 #include <linux/input.h>
 #include <linux/jiffies.h>
 #include <linux/slab.h>
@@ -14,6 +15,7 @@
 static DEFINE_SPINLOCK(pg_key_lock);
 static bool pg_key_window;
 static bool pg_key_registered;
+static atomic_t pg_key_devices = ATOMIC_INIT(0);
 static unsigned long pg_key_pressed_at;
 static unsigned int pg_down_devices;
 static unsigned int pg_up_devices;
@@ -98,7 +100,7 @@ static int pg_key_connect(struct input_handler *handler, struct input_dev *dev, 
     struct pg_key_handle *key;
     int ret;
 
-    if (!test_bit(KEY_VOLUMEDOWN, dev->keybit))
+    if (!test_bit(KEY_VOLUMEDOWN, dev->keybit) && !test_bit(KEY_VOLUMEUP, dev->keybit))
         return -ENODEV;
     key = kzalloc(sizeof(*key), GFP_KERNEL);
     if (!key)
@@ -112,6 +114,8 @@ static int pg_key_connect(struct input_handler *handler, struct input_dev *dev, 
     ret = input_open_device(&key->handle);
     if (ret)
         goto unregister;
+    if (test_bit(KEY_VOLUMEDOWN, dev->keybit))
+        atomic_inc(&pg_key_devices);
     if (test_bit(KEY_VOLUMEUP, dev->key))
         pg_key_event(&key->handle, EV_KEY, KEY_VOLUMEUP, 1);
     if (test_bit(KEY_VOLUMEDOWN, dev->key))
@@ -130,6 +134,8 @@ static void pg_key_disconnect(struct input_handle *handle)
 
     pg_key_event(handle, EV_KEY, KEY_VOLUMEDOWN, 0);
     pg_key_event(handle, EV_KEY, KEY_VOLUMEUP, 0);
+    if (test_bit(KEY_VOLUMEDOWN, handle->dev->keybit))
+        atomic_dec(&pg_key_devices);
     input_close_device(handle);
     input_unregister_handle(handle);
     kfree(key);
@@ -146,6 +152,11 @@ static struct input_handler pg_key_handler = {
     .name = "xec-partition-rescue",
     .id_table = pg_key_ids,
 };
+
+bool ksu_partition_guard_key_available(void)
+{
+    return READ_ONCE(pg_key_registered) && atomic_read(&pg_key_devices) > 0;
+}
 
 int ksu_partition_guard_key_init(void)
 {

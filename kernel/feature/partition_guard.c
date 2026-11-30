@@ -20,7 +20,6 @@
 
 #include "feature/partition_guard.h"
 #include "hook/lsm_hook.h"
-#include "infra/symbol_resolver.h"
 #include "klog.h" // IWYU pragma: keep
 #include "policy/feature.h"
 #include "runtime/ksud_boot.h"
@@ -70,6 +69,9 @@ static u64 pg_path_masks[PG_MAX_PATHS];
 static dev_t pg_devices[PG_MAX_PATHS];
 static dev_t pg_parent_devices[PG_MAX_PATHS];
 static bool pg_original_ro[PG_MAX_PATHS];
+static bool pg_ro_changed[PG_MAX_PATHS];
+static u64 pg_resolved_masks[PG_MAX_PATHS];
+static struct file *pg_block_files[PG_MAX_PATHS];
 static u32 pg_path_count;
 static u32 pg_resolved_count;
 static u32 pg_missing_count;
@@ -80,8 +82,32 @@ static bool pg_activating;
 static bool pg_bypassed;
 static bool pg_hooks_installed;
 
-typedef void (*pg_set_device_ro_t)(struct block_device *bdev, int flag);
-static pg_set_device_ro_t pg_set_device_ro;
+/* Use the same per-device software flag as BLKROSET, never set_disk_ro:
+ * changing a whole disk's flag would also affect unselected live partitions. */
+static bool pg_device_ro(struct block_device *bdev)
+{
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 12, 0)
+    return bdev_test_flag(bdev, BD_READ_ONLY);
+#elif LINUX_VERSION_CODE >= KERNEL_VERSION(5, 11, 0)
+    return READ_ONCE(bdev->bd_read_only);
+#else
+    return READ_ONCE(bdev->bd_part->policy);
+#endif
+}
+
+static void pg_set_device_ro(struct block_device *bdev, int readonly)
+{
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 12, 0)
+    if (readonly)
+        bdev_set_flag(bdev, BD_READ_ONLY);
+    else
+        bdev_clear_flag(bdev, BD_READ_ONLY);
+#elif LINUX_VERSION_CODE >= KERNEL_VERSION(5, 11, 0)
+    WRITE_ONCE(bdev->bd_read_only, !!readonly);
+#else
+    WRITE_ONCE(bdev->bd_part->policy, !!readonly);
+#endif
+}
 
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 1, 0)
 #define PG_FILLDIR_RETURN bool
@@ -317,110 +343,138 @@ static struct address_space *pg_bdev_mapping(struct block_device *bdev)
 #endif
 }
 
-static int pg_resolve_locked(bool update_ro, bool readonly)
+static int pg_hold_block_mappings(struct block_device *bdev)
+{
+    struct block_device *whole;
+    int ret = ksu_partition_guard_mapping_hold(pg_bdev_mapping(bdev)->host);
+
+    if (ret)
+        return ret;
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 11, 0)
+    whole = bdev->bd_disk->part0;
+#else
+    whole = bdev->bd_contains;
+#endif
+    /* A pre-existing writable mapping of the whole disk can modify every
+     * selected partition. It must participate in the same atomic gate. */
+    if (whole && whole != bdev)
+        ret = ksu_partition_guard_mapping_hold(pg_bdev_mapping(whole)->host);
+    return ret;
+}
+
+/* Open block files keep the internal block inode and disk alive. Device-node
+ * inodes belong to devtmpfs: I_BDEV(node_inode) is never valid. */
+static int pg_resolve_locked(void)
 {
     u32 i;
 
-    pg_resolved_count = 0;
     pg_missing_count = 0;
     pg_ro_failures = 0;
-
     for (i = 0; i < pg_path_count; i++) {
-        struct path path;
+        struct file *file;
         struct inode *inode;
         struct block_device *bdev;
-        int ret = kern_path(pg_paths[i], LOOKUP_FOLLOW, &path);
+        dev_t dev;
+        u32 slot;
+        int ret;
 
+        file = filp_open(pg_paths[i], O_RDONLY | O_LARGEFILE, 0);
+        if (IS_ERR(file)) {
+            pg_missing_count++;
+            return PTR_ERR(file);
+        }
+        inode = file_inode(file);
+        if (!S_ISBLK(inode->i_mode)) {
+            filp_close(file, NULL);
+            return -ENOTBLK;
+        }
+        dev = inode->i_rdev;
+        for (slot = 0; slot < pg_resolved_count; slot++) {
+            if (pg_devices[slot] == dev)
+                break;
+        }
+        if (slot < pg_resolved_count) {
+            pg_resolved_masks[slot] |= pg_path_masks[i];
+            filp_close(file, NULL);
+            continue;
+        }
+        bdev = I_BDEV(file->f_mapping->host);
+        ret = pg_hold_block_mappings(bdev);
         if (ret) {
-            pg_missing_count++;
-            continue;
+            filp_close(file, NULL);
+            return ret;
         }
-        inode = path.dentry->d_inode;
-        if (!inode || !S_ISBLK(inode->i_mode)) {
-            pg_missing_count++;
-            path_put(&path);
-            continue;
-        }
-        bdev = I_BDEV(inode);
-        if (!bdev) {
-            pg_missing_count++;
-            path_put(&path);
-            continue;
-        }
-
-        if (!update_ro && mapping_writably_mapped(pg_bdev_mapping(bdev))) {
-            pr_warn("partition_guard: writable mapping already exists on %u:%u\n", MAJOR(inode->i_rdev),
-                    MINOR(inode->i_rdev));
-            path_put(&path);
-            return -EBUSY;
-        }
-
-        u32 slot = pg_resolved_count;
-        bool target_ro = readonly ? true : pg_original_ro[i];
-
-        pg_devices[slot] = inode->i_rdev;
-        pg_parent_devices[slot] = bdev->bd_disk ? disk_devt(bdev->bd_disk) : inode->i_rdev;
-        if (!update_ro) {
-            pg_original_ro[i] = bdev_read_only(bdev);
-        }
-        pg_resolved_count++;
-        if (update_ro && (pg_path_masks[i] & ~(PG_MUTABLE_MASK | KSU_PARTITION_GUARD_ALL_RAW))) {
-            if (!pg_set_device_ro) {
-                pg_ro_failures++;
-            } else {
-                pg_set_device_ro(bdev, target_ro ? 1 : 0);
-                if (bdev_read_only(bdev) != target_ro) {
-                    pg_ro_failures++;
-                }
-            }
-        }
-        path_put(&path);
+        pg_block_files[slot] = file;
+        pg_devices[slot] = dev;
+        pg_parent_devices[slot] = bdev->bd_disk ? disk_devt(bdev->bd_disk) : dev;
+        pg_original_ro[slot] = pg_device_ro(bdev);
+        pg_resolved_masks[slot] = pg_path_masks[i];
+        smp_store_release(&pg_resolved_count, slot + 1);
     }
+    return pg_resolved_count ? 0 : -ENOENT;
+}
 
-    if (update_ro && pg_ro_failures) {
-        pr_warn("partition_guard: %u block-device RO updates failed\n", pg_ro_failures);
+static int pg_update_ro_locked(bool readonly)
+{
+    u32 i;
+
+    pg_ro_failures = 0;
+    for (i = 0; i < pg_resolved_count; i++) {
+        struct block_device *bdev = I_BDEV(pg_block_files[i]->f_mapping->host);
+        bool target = readonly || pg_original_ro[i];
+
+        if (readonly) {
+            if (!(pg_resolved_masks[i] & ~(PG_MUTABLE_MASK | KSU_PARTITION_GUARD_ALL_RAW)))
+                continue;
+            /* Record before the operation so a partial failure is restored. */
+            pg_ro_changed[i] = true;
+        } else if (!pg_ro_changed[i]) {
+            continue;
+        }
+        pg_set_device_ro(bdev, target);
+        if (pg_device_ro(bdev) != target)
+            pg_ro_failures++;
+        if (!readonly && pg_device_ro(bdev) == target)
+            pg_ro_changed[i] = false;
     }
-    return pg_path_count && !pg_resolved_count ? -ENOENT : 0;
+    return pg_ro_failures ? -EIO : 0;
+}
+
+static void pg_release_devices_locked(void)
+{
+    while (pg_resolved_count) {
+        u32 slot = --pg_resolved_count;
+
+        filp_close(pg_block_files[slot], NULL);
+        pg_block_files[slot] = NULL;
+        pg_ro_changed[slot] = false;
+        pg_devices[slot] = 0;
+        pg_parent_devices[slot] = 0;
+    }
 }
 
 static bool pg_protected(dev_t dev)
 {
     u32 i;
-    u32 count;
+    u32 count = smp_load_acquire(&pg_resolved_count);
 
-    if (!READ_ONCE(pg_enabled)) {
-        return false;
-    }
-    smp_rmb();
-    count = READ_ONCE(pg_resolved_count);
     for (i = 0; i < count; i++) {
-        if (READ_ONCE(pg_devices[i]) == dev) {
+        if (READ_ONCE(pg_devices[i]) == dev || READ_ONCE(pg_parent_devices[i]) == dev)
             return true;
-        }
     }
     return false;
 }
 
-/* A partition can also be modified by writing its parent whole-disk device at
- * an offset. Block that alias too, without making unrelated partitions RO. */
-static bool pg_block_write_denied(dev_t dev, struct block_device *bdev)
+/* Compare device numbers only. Permission hooks receive a devtmpfs inode,
+ * not the internal block inode required by I_BDEV(). */
+static bool pg_block_write_denied(dev_t dev)
 {
-    u32 i;
-    if (!READ_ONCE(pg_enabled)) {
-        return false;
-    }
-    if (pg_protected(dev)) {
-        return true;
-    }
-    if (!bdev || !bdev->bd_disk || dev != disk_devt(bdev->bd_disk)) {
-        return false;
-    }
-    for (i = 0; i < READ_ONCE(pg_resolved_count); i++) {
-        if (READ_ONCE(pg_parent_devices[i]) == dev) {
-            return true;
-        }
-    }
-    return false;
+    bool denied;
+
+    rcu_read_lock();
+    denied = (smp_load_acquire(&pg_enabled) || READ_ONCE(pg_activating)) && pg_protected(dev);
+    rcu_read_unlock();
+    return denied;
 }
 
 static int pg_deny(dev_t dev, const char *operation)
@@ -453,7 +507,7 @@ static int pg_inode_permission_entry(struct inode *inode, int mask)
     if (ksu_partition_guard_files_denied(inode, mask)) {
         return pg_deny(inode->i_sb->s_dev, "filesystem:write");
     }
-    if (S_ISBLK(inode->i_mode) && (mask & MAY_WRITE) && pg_block_write_denied(inode->i_rdev, I_BDEV(inode))) {
+    if (S_ISBLK(inode->i_mode) && (mask & MAY_WRITE) && pg_block_write_denied(inode->i_rdev)) {
         return pg_deny(inode->i_rdev, "inode_permission:write");
     }
     return original ? original(inode, mask) : 0;
@@ -469,7 +523,7 @@ static int pg_file_permission_entry(struct file *file, int mask)
     if (ksu_partition_guard_files_denied(inode, mask)) {
         return pg_deny(inode->i_sb->s_dev, "filesystem:write");
     }
-    if (S_ISBLK(inode->i_mode) && (mask & MAY_WRITE) && pg_block_write_denied(inode->i_rdev, I_BDEV(inode))) {
+    if (S_ISBLK(inode->i_mode) && (mask & MAY_WRITE) && pg_block_write_denied(inode->i_rdev)) {
         return pg_deny(inode->i_rdev, "file_permission:write");
     }
     return original ? original(file, mask) : 0;
@@ -493,7 +547,7 @@ static bool pg_shared_write_mapping_denied(struct file *file, unsigned long prot
         return true;
     }
     smp_rmb();
-    return pg_block_write_denied(inode->i_rdev, I_BDEV(inode));
+    return pg_block_write_denied(inode->i_rdev);
 }
 
 static int pg_mmap_file_entry(struct file *file, unsigned long reqprot, unsigned long prot, unsigned long flags)
@@ -528,31 +582,42 @@ static int pg_file_ioctl_entry(struct file *file, unsigned int cmd, unsigned lon
 {
     pg_file_ioctl_t original = (pg_file_ioctl_t)pg_ioctl_hook.original;
     struct inode *inode = file_inode(file);
-    bool dangerous = false;
+    bool dangerous = true;
 
+    /* Unknown block ioctls include vendor/SCSI pass-through writes. Only
+     * standard read-only geometry/status requests are allowed while frozen. */
     switch (cmd) {
-#ifdef BLKROSET
-    case BLKROSET:
+#ifdef BLKROGET
+    case BLKROGET:
 #endif
-#ifdef BLKRRPART
-    case BLKRRPART:
+#ifdef BLKGETSIZE
+    case BLKGETSIZE:
 #endif
-#ifdef BLKPG
-    case BLKPG:
+#ifdef BLKGETSIZE64
+    case BLKGETSIZE64:
 #endif
-#ifdef BLKFLSBUF
-    case BLKFLSBUF:
+#ifdef BLKSSZGET
+    case BLKSSZGET:
 #endif
-#ifdef BLKDISCARD
-    case BLKDISCARD:
+#ifdef BLKPBSZGET
+    case BLKPBSZGET:
 #endif
-#ifdef BLKSECDISCARD
-    case BLKSECDISCARD:
+#ifdef BLKIOMIN
+    case BLKIOMIN:
 #endif
-#ifdef BLKZEROOUT
-    case BLKZEROOUT:
+#ifdef BLKIOOPT
+    case BLKIOOPT:
 #endif
-        dangerous = true;
+#ifdef BLKALIGNOFF
+    case BLKALIGNOFF:
+#endif
+#ifdef BLKSECTGET
+    case BLKSECTGET:
+#endif
+#ifdef BLKRAGET
+    case BLKRAGET:
+#endif
+        dangerous = false;
         break;
     default:
         break;
@@ -560,7 +625,7 @@ static int pg_file_ioctl_entry(struct file *file, unsigned int cmd, unsigned lon
     if (ksu_partition_guard_files_ioctl_denied(inode)) {
         return pg_deny(inode->i_sb->s_dev, "filesystem:ioctl");
     }
-    if (dangerous && S_ISBLK(inode->i_mode) && pg_block_write_denied(inode->i_rdev, I_BDEV(inode))) {
+    if (dangerous && S_ISBLK(inode->i_mode) && pg_block_write_denied(inode->i_rdev)) {
         return pg_deny(inode->i_rdev, "file_ioctl:write");
     }
     return original ? original(file, cmd, arg) : 0;
@@ -620,19 +685,36 @@ fail:
     return ret;
 }
 
-static void pg_disable_locked(bool clear_ro)
+static void pg_uninstall_hooks_locked(void)
 {
-    WRITE_ONCE(pg_enabled, false);
+    if (!pg_hooks_installed)
+        return;
+    ksu_lsm_unhook(&pg_ioctl_hook);
+    ksu_lsm_unhook(&pg_mprotect_hook);
+    ksu_lsm_unhook(&pg_mmap_hook);
+    ksu_lsm_unhook(&pg_file_hook);
+    ksu_lsm_unhook(&pg_inode_hook);
+    pg_hooks_installed = false;
+}
+
+static int pg_disable_locked(bool clear_ro)
+{
+    int ret = 0;
+
+    smp_store_release(&pg_enabled, false);
     WRITE_ONCE(pg_activating, false);
-    smp_wmb();
     synchronize_rcu();
     ksu_partition_guard_files_disable();
-    if (clear_ro && pg_path_count) {
-        pg_resolve_locked(true, false);
-    }
+    if (clear_ro)
+        ret = pg_update_ro_locked(false);
+    /* Retain references on a failed restore so another disable can retry the
+     * original objects. Do not silently report successful restoration. */
+    if (!ret)
+        pg_release_devices_locked();
+    pg_uninstall_hooks_locked();
     pg_path_count = 0;
-    pg_resolved_count = 0;
     pg_missing_count = 0;
+    return ret;
 }
 
 static int pg_enable_locked(u64 protected_mask)
@@ -648,16 +730,20 @@ static int pg_enable_locked(u64 protected_mask)
     if (!protected_mask) {
         return -EINVAL;
     }
-    if (!pg_set_device_ro) {
+    if (pg_resolved_count) {
+        ret = pg_disable_locked(true);
+        if (ret)
+            return ret;
+    }
+    if (!ksu_partition_guard_key_available()) {
         return -EOPNOTSUPP;
     }
     ret = pg_install_hooks_locked();
     if (ret) {
         return ret;
     }
-    /* Existing writable shared mappings cannot be revoked reliably. Refuse
-     * them during resolution, and close the scan-to-enable race by rejecting
-     * new shared writable block mappings until pg_enabled takes over. */
+    /* Atomic mapping-deny references serialize with mmap_region. A writable
+     * mapping in flight either wins first (EBUSY), or loses to our reference. */
     WRITE_ONCE(pg_activating, true);
     smp_wmb();
 
@@ -682,25 +768,25 @@ static int pg_enable_locked(u64 protected_mask)
     memcpy(pg_paths, paths, sizeof(pg_paths));
     memcpy(pg_path_masks, masks, sizeof(pg_path_masks));
     pg_path_count = scan.matched_count;
-    ret = pg_resolve_locked(false, true);
-    /* init_boot does not exist on many older devices. Missing aliases are
-     * reported in statistics; activation fails only when none can be resolved. */
+    ret = pg_resolve_locked();
+    /* Missing partition classes were excluded during discovery. Every alias
+     * actually selected must now resolve, or activation fails closed. */
     if (ret) {
-        goto clear_activation;
+        goto out;
     }
 
     ret = ksu_partition_guard_files_prepare(pg_devices, pg_resolved_count, protected_mask);
     if (ret) {
-        goto clear_activation;
+        goto out;
     }
 
-    ret = pg_resolve_locked(true, true);
+    ret = pg_update_ro_locked(true);
     if (ret || pg_ro_failures) {
         /* Best-effort rollback before reporting failure. Never expose a
          * partially protected set as an enabled guard. */
-        pg_resolve_locked(true, false);
+        pg_update_ro_locked(false);
         ret = ret ? ret : -EIO;
-        goto clear_activation;
+        goto out;
     }
 
     pg_protected_mask = protected_mask;
@@ -711,15 +797,11 @@ static int pg_enable_locked(u64 protected_mask)
             (unsigned long long)protected_mask);
     goto out;
 
-clear_activation:
-    ksu_partition_guard_files_disable();
-    pg_path_count = 0;
-    pg_resolved_count = 0;
-    pg_missing_count = 0;
-    pg_ro_failures = 0;
 out:
     WRITE_ONCE(pg_activating, false);
     smp_wmb();
+    if (ret)
+        pg_disable_locked(true);
     kfree(paths);
     return ret;
 }
@@ -734,10 +816,10 @@ static int pg_set_enabled(bool enabled, u64 protected_mask)
         mutex_lock(&pg_lock);
         pg_bypassed = true;
         pg_protected_mask = protected_mask;
-        pg_disable_locked(true);
+        ret = pg_disable_locked(true);
         mutex_unlock(&pg_lock);
         pr_warn("partition_guard: physical safe-mode bypass latched for this boot\n");
-        return 0;
+        return ret;
     }
 
     mutex_lock(&pg_lock);
@@ -746,7 +828,7 @@ static int pg_set_enabled(bool enabled, u64 protected_mask)
     } else if (enabled) {
         ret = pg_enable_locked(protected_mask);
     } else {
-        pg_disable_locked(true);
+        ret = pg_disable_locked(true);
         pg_protected_mask = protected_mask;
     }
     mutex_unlock(&pg_lock);
@@ -766,7 +848,7 @@ static int pg_feature_set(u64 value)
     if (value > 1) {
         return -EINVAL;
     }
-    if (!value && !is_manager()) {
+    if (!is_manager() && (!value || READ_ONCE(ksu_boot_completed))) {
         return -EPERM;
     }
     if (value && ksu_is_safe_mode()) {
@@ -780,7 +862,7 @@ static int pg_feature_set(u64 value)
         ret = pg_enable_locked(pg_protected_mask);
     } else {
         /* The boolean feature ABI never changes the selected partition set. */
-        pg_disable_locked(true);
+        ret = pg_disable_locked(true);
     }
     mutex_unlock(&pg_lock);
     return ret;
@@ -843,7 +925,7 @@ int ksu_partition_guard_set(void __user *arg)
         (cmd.protected_mask & ~KSU_PARTITION_GUARD_KNOWN_MASK) || !pg_reserved_ok(&cmd)) {
         return -EINVAL;
     }
-    if (!cmd.enabled && !is_manager()) {
+    if (!is_manager() && (!cmd.enabled || READ_ONCE(ksu_boot_completed))) {
         return -EPERM;
     }
     saved_cred = override_creds(ksu_cred);
@@ -853,6 +935,11 @@ int ksu_partition_guard_set(void __user *arg)
     return ret;
 }
 
+bool ksu_partition_guard_enabled(void)
+{
+    return smp_load_acquire(&pg_enabled);
+}
+
 bool ksu_partition_guard_active(void)
 {
     return smp_load_acquire(&pg_enabled) || READ_ONCE(pg_activating);
@@ -860,11 +947,13 @@ bool ksu_partition_guard_active(void)
 
 void ksu_partition_guard_physical_bypass(void)
 {
+    int ret;
+
     mutex_lock(&pg_lock);
     pg_bypassed = true;
-    pg_disable_locked(true);
+    ret = pg_disable_locked(true);
     mutex_unlock(&pg_lock);
-    ksu_sulog_emit_kernel_event(0, "partition_guard", "boot-volume-down-bypass", GFP_KERNEL);
+    ksu_sulog_emit_kernel_event(ret, "partition_guard", "boot-volume-down-bypass", GFP_KERNEL);
     pr_warn("partition_guard: volume-down held for two seconds; bypassed for this boot\n");
 }
 
@@ -875,10 +964,6 @@ void __init ksu_partition_guard_init(void)
     if (ret) {
         pr_err("partition_guard: physical bypass unavailable: %d\n", ret);
     }
-    pg_set_device_ro = (pg_set_device_ro_t)find_kernel_symbol_exact("set_device_ro");
-    if (!pg_set_device_ro) {
-        pr_warn("partition_guard: set_device_ro is unavailable\n");
-    }
     if (ksu_register_feature_handler(&pg_feature)) {
         pr_err("partition_guard: failed to register feature handler\n");
     }
@@ -888,15 +973,9 @@ void __exit ksu_partition_guard_exit(void)
 {
     ksu_partition_guard_key_exit();
     mutex_lock(&pg_lock);
-    pg_disable_locked(true);
-    if (pg_hooks_installed) {
-        ksu_lsm_unhook(&pg_ioctl_hook);
-        ksu_lsm_unhook(&pg_mprotect_hook);
-        ksu_lsm_unhook(&pg_mmap_hook);
-        ksu_lsm_unhook(&pg_file_hook);
-        ksu_lsm_unhook(&pg_inode_hook);
-        pg_hooks_installed = false;
-    }
+    if (pg_disable_locked(true))
+        pr_err("partition_guard: failed to restore original block RO flags at exit\n");
+    pg_release_devices_locked();
     mutex_unlock(&pg_lock);
     ksu_partition_guard_files_exit();
     ksu_unregister_feature_handler(KSU_FEATURE_PARTITION_GUARD);

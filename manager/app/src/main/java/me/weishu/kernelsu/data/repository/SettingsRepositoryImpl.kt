@@ -235,6 +235,51 @@ class SettingsRepositoryImpl : SettingsRepository {
 
     override fun setSelinuxHideEnabled(enabled: Boolean): Int = Natives.setSelinuxHideEnabled(enabled)
 
+    override suspend fun getPartitionGuardStatus(): Natives.PartitionGuardState? =
+        withContext(Dispatchers.IO) { Natives.getPartitionGuardStatus() }
+
+    override fun setPartitionGuardEnabled(enabled: Boolean): PartitionGuardSwitchResult {
+        if (enabled) {
+            // Physical safe mode explicitly skips this boot. Never overwrite
+            // the saved intent or try to arm against the kernel's -EPERM.
+            if (Natives.getPartitionGuardStatus()?.bypassed == true) {
+                return PartitionGuardSwitchResult.BYPASSED
+            }
+            // Persist the reboot intent before the guard can freeze /data.
+            // A shell timeout may still leave the atomic write committed, so
+            // report an uncertain intent instead of a clean failure.
+            if (!execKsud("feature persist partition_guard 1", true)) {
+                return PartitionGuardSwitchResult.FAILED_PENDING_ENABLE
+            }
+            if (Natives.setPartitionGuardEnabled(true)) {
+                return PartitionGuardSwitchResult.SUCCESS
+            }
+            // The bypass can be latched between the pre-check and the SET.
+            // In that case keep the intent untouched and let the next boot use it.
+            if (Natives.getPartitionGuardStatus()?.bypassed == true) {
+                return PartitionGuardSwitchResult.BYPASSED
+            }
+            // Activation failed; data is not frozen, so undo the intent. If even
+            // that fails, tell the caller the reboot will retry enabling.
+            return if (execKsud("feature persist partition_guard 0", true)) {
+                PartitionGuardSwitchResult.FAILED
+            } else {
+                PartitionGuardSwitchResult.FAILED_PENDING_ENABLE
+            }
+        }
+
+        // Disable through the authenticated driver fd first. Only after the
+        // guard has released its freezes may we write the persisted intent.
+        if (!Natives.setPartitionGuardEnabled(false)) {
+            return PartitionGuardSwitchResult.FAILED
+        }
+        return if (execKsud("feature persist partition_guard 0", true)) {
+            PartitionGuardSwitchResult.SUCCESS
+        } else {
+            PartitionGuardSwitchResult.RUNTIME_ONLY
+        }
+    }
+
     override suspend fun getSusfsEnabled(): Boolean? = withContext(Dispatchers.IO) {
         val result = runCatching {
             getRootShell().newJob()

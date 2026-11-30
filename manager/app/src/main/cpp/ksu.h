@@ -65,6 +65,17 @@ bool set_uts_spoof(uid_t uid, bool enabled, const std::string &release, const st
 // -1 when the kernel rejected the ioctl (older kernel).
 int get_uts_spoof(uid_t uid, std::string &release, std::string &version);
 
+// Partition-guard status (XECKernelPro extension, ioctl 117). The manager
+// reads this through the authenticated driver fd; boot replay is a separate
+// ksud path.
+bool get_partition_guard(struct ksu_partition_guard_cmd *cmd, bool *enabled, bool *supported);
+
+// Authenticated direct SET (ioctl 118). Enabling uses the complete default
+// mask; disabling repeats the active mask for consistency (the kernel's
+// disable path does not depend on it). The manager must persist the enable
+// intent before calling this, because a successful enable may freeze /data.
+bool set_partition_guard_enabled(bool enabled);
+
 int get_app_profile(app_profile *profile);
 
 // Su compat
