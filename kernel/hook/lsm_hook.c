@@ -19,7 +19,7 @@ struct ksu_lsm_hook_entry {
 };
 
 static DEFINE_MUTEX(ksu_lsm_hook_lock);
-static struct ksu_lsm_hook_entry ksu_lsm_hook_entries[16];
+static struct ksu_lsm_hook_entry ksu_lsm_hook_entries[64];
 static int ksu_lsm_hook_count;
 
 static bool ksu_lsm_hook_is_tracked(struct ksu_lsm_hook *hook)
@@ -212,7 +212,7 @@ int ksu_lsm_hook(struct ksu_lsm_hook *hook)
             selected_entry = entry;
             selected_scall = scall;
             selected_slot = slot;
-            selected_origin = current_origin;
+            selected_origin = READ_ONCE(*slot);
         } else {
             size_t hook_idx = (i / lsm_max_cnt + hook->offset) * lsm_max_cnt;
             if (hook_idx >= scalls_count) {
@@ -313,7 +313,7 @@ int ksu_lsm_hook(struct ksu_lsm_hook *hook)
                         (unsigned long)head - heads_addr, hook->head_offset);
                 selected_entry = entry;
                 selected_slot = slot;
-                selected_origin = current_origin;
+                selected_origin = READ_ONCE(*slot);
                 break;
             }
         }

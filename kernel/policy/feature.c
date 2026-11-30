@@ -1,4 +1,5 @@
 #include "policy/feature.h"
+#include "feature/partition_guard.h"
 #include "klog.h" // IWYU pragma: keep
 
 #include <linux/bitmap.h>
@@ -15,6 +16,7 @@ static const char *const feature_names[KSU_FEATURE_MAX] = {
     [KSU_FEATURE_SU_COMPAT] = "su_compat", [KSU_FEATURE_KERNEL_UMOUNT] = "kernel_umount", [KSU_FEATURE_SULOG] = "sulog",
     [KSU_FEATURE_ADB_ROOT] = "adb_root",   [KSU_FEATURE_SELINUX_HIDE] = "selinux_hide",
     [KSU_FEATURE_SHELL_SU_ADB_ONLY] = "shell_su_adb_only",
+    [KSU_FEATURE_PARTITION_GUARD] = "partition_guard",
 };
 
 // Features forced by boot config. Written only while parsing module params
@@ -202,6 +204,10 @@ out:
 
 int ksu_set_feature(u32 feature_id, u64 value)
 {
+    if (feature_id == KSU_FEATURE_SELINUX_HIDE && ksu_partition_guard_active()) {
+        return -EBUSY;
+    }
+
     int ret = 0;
     const struct ksu_feature_handler *handler;
 

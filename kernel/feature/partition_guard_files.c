@@ -1,0 +1,344 @@
+// File-content protection complements raw block protection. It is a denial
+// policy, not a snapshot: existing data remains in place and reads keep working.
+#include <linux/cred.h>
+#include <linux/fs.h>
+#include <linux/mm.h>
+#include <linux/mount.h>
+#include <linux/namei.h>
+#include <linux/rcupdate.h>
+#include <linux/slab.h>
+#include <linux/version.h>
+
+#include "feature/partition_guard.h"
+#include "hook/lsm_hook.h"
+#include "sulog/event.h"
+#include "uapi/supercall.h"
+#include "klog.h"
+
+#define PG_MAX_SUPERS 128
+static struct super_block *pg_supers[PG_MAX_SUPERS];
+static u32 pg_super_count;
+static bool pg_files_preparing;
+static bool pg_files_ready;
+static bool pg_files_hooks_installed;
+static const dev_t *pg_prepare_devices;
+static u32 pg_prepare_device_count;
+static int pg_prepare_error;
+
+static bool pg_selected_super(struct super_block *sb)
+{
+    u32 i;
+
+    if (!sb)
+        return false;
+    for (i = 0; i < READ_ONCE(pg_super_count); i++) {
+        if (READ_ONCE(pg_supers[i]) == sb)
+            return true;
+    }
+    return false;
+}
+
+static bool pg_file_protected(struct inode *inode)
+{
+    bool protected = false;
+
+    if (!inode)
+        return false;
+    rcu_read_lock();
+    if ((smp_load_acquire(&pg_files_ready) || smp_load_acquire(&pg_files_preparing)) &&
+        (READ_ONCE(pg_files_preparing) || ksu_partition_guard_active()))
+    protected = pg_selected_super(inode->i_sb);
+    rcu_read_unlock();
+    return protected;
+}
+
+bool ksu_partition_guard_files_denied(struct inode *inode, int mask)
+{
+    // Character-device payloads are not files on the protected filesystem.
+    // Binder, input, display and the manager's control fd must keep working.
+    return (mask & (MAY_WRITE | MAY_APPEND)) && pg_file_protected(inode) &&
+           (S_ISREG(inode->i_mode) || S_ISDIR(inode->i_mode) || S_ISLNK(inode->i_mode));
+}
+
+bool ksu_partition_guard_files_mapping_denied(struct inode *inode)
+{
+    return inode && S_ISREG(inode->i_mode) && pg_file_protected(inode);
+}
+
+bool ksu_partition_guard_files_ioctl_denied(struct inode *inode)
+{
+    // Filesystem-specific mutating ioctls have no universal allowlist. Refuse
+    // all regular-file/directory ioctls while frozen, including read-only ones.
+    return pg_file_protected(inode) && (S_ISREG(inode->i_mode) || S_ISDIR(inode->i_mode));
+}
+
+static int pg_file_deny(struct inode *inode, const char *operation)
+{
+    char object[64];
+
+    scnprintf(object, sizeof(object), "fs/%u:%u/inode/%lu", MAJOR(inode->i_sb->s_dev), MINOR(inode->i_sb->s_dev),
+              inode->i_ino);
+    ksu_sulog_emit_kernel_event(-EPERM, object, operation, GFP_ATOMIC);
+    return -EPERM;
+}
+
+static struct ksu_lsm_hook pg_setattr_hook, pg_setxattr_hook, pg_removexattr_hook;
+static struct ksu_lsm_hook pg_mount_hook, pg_umount_hook, pg_remount_hook, pg_move_hook;
+
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 3, 0)
+#define PG_ATTR_PREFIX struct mnt_idmap *idmap,
+#define PG_ATTR_ARGS idmap,
+#else
+#define PG_ATTR_PREFIX
+#define PG_ATTR_ARGS
+#endif
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 3, 0)
+#define PG_XATTR_PREFIX struct mnt_idmap *idmap,
+#define PG_XATTR_ARGS idmap,
+#elif LINUX_VERSION_CODE >= KERNEL_VERSION(5, 12, 0)
+#define PG_XATTR_PREFIX struct user_namespace *mnt_userns,
+#define PG_XATTR_ARGS mnt_userns,
+#else
+#define PG_XATTR_PREFIX
+#define PG_XATTR_ARGS
+#endif
+
+typedef int (*pg_setattr_t)(PG_ATTR_PREFIX struct dentry *, struct iattr *);
+static int pg_setattr_entry(PG_ATTR_PREFIX struct dentry *dentry, struct iattr *attr)
+{
+    struct inode *inode = d_backing_inode(dentry);
+    pg_setattr_t original = (pg_setattr_t)pg_setattr_hook.original;
+
+    if (pg_file_protected(inode))
+        return pg_file_deny(inode, "inode:setattr");
+    return original ? original(PG_ATTR_ARGS dentry, attr) : 0;
+}
+
+typedef int (*pg_setxattr_t)(PG_XATTR_PREFIX struct dentry *, const char *, const void *, size_t, int);
+static int pg_setxattr_entry(PG_XATTR_PREFIX struct dentry *dentry, const char *name, const void *value, size_t size,
+                             int flags)
+{
+    struct inode *inode = d_backing_inode(dentry);
+    pg_setxattr_t original = (pg_setxattr_t)pg_setxattr_hook.original;
+
+    if (pg_file_protected(inode))
+        return pg_file_deny(inode, "inode:setxattr");
+    return original ? original(PG_XATTR_ARGS dentry, name, value, size, flags) : 0;
+}
+
+typedef int (*pg_removexattr_t)(PG_XATTR_PREFIX struct dentry *, const char *);
+static int pg_removexattr_entry(PG_XATTR_PREFIX struct dentry *dentry, const char *name)
+{
+    struct inode *inode = d_backing_inode(dentry);
+    pg_removexattr_t original = (pg_removexattr_t)pg_removexattr_hook.original;
+
+    if (pg_file_protected(inode))
+        return pg_file_deny(inode, "inode:removexattr");
+    return original ? original(PG_XATTR_ARGS dentry, name) : 0;
+}
+
+typedef int (*pg_mount_t)(const char *, const struct path *, const char *, unsigned long, void *);
+static int pg_mount_entry(const char *device, const struct path *path, const char *type, unsigned long flags,
+                          void *data)
+{
+    pg_mount_t original = (pg_mount_t)pg_mount_hook.original;
+    struct inode *inode = d_backing_inode(path->dentry);
+
+    if (pg_file_protected(inode))
+        return pg_file_deny(inode, "mount:cover");
+    return original ? original(device, path, type, flags, data) : 0;
+}
+
+typedef int (*pg_umount_t)(struct vfsmount *, int);
+static int pg_umount_entry(struct vfsmount *mnt, int flags)
+{
+    pg_umount_t original = (pg_umount_t)pg_umount_hook.original;
+    struct inode *inode = d_backing_inode(mnt->mnt_root);
+
+    if (pg_file_protected(inode))
+        return pg_file_deny(inode, "mount:umount");
+    return original ? original(mnt, flags) : 0;
+}
+
+typedef int (*pg_remount_t)(struct super_block *, void *);
+static int pg_remount_entry(struct super_block *sb, void *data)
+{
+    pg_remount_t original = (pg_remount_t)pg_remount_hook.original;
+    struct inode *inode = d_backing_inode(sb->s_root);
+
+    if (pg_file_protected(inode))
+        return pg_file_deny(inode, "mount:remount");
+    return original ? original(sb, data) : 0;
+}
+
+typedef int (*pg_move_t)(const struct path *, const struct path *);
+static int pg_move_entry(const struct path *from, const struct path *to)
+{
+    pg_move_t original = (pg_move_t)pg_move_hook.original;
+    struct inode *source = d_backing_inode(from->dentry);
+    struct inode *target = d_backing_inode(to->dentry);
+
+    if (pg_file_protected(source))
+        return pg_file_deny(source, "mount:move-source");
+    if (pg_file_protected(target))
+        return pg_file_deny(target, "mount:move-target");
+    return original ? original(from, to) : 0;
+}
+
+static struct ksu_lsm_hook *const pg_file_hooks[] = {
+    &pg_setattr_hook, &pg_setxattr_hook, &pg_removexattr_hook, &pg_mount_hook,
+    &pg_umount_hook,  &pg_remount_hook,  &pg_move_hook,
+};
+
+static int pg_install_file_hooks(void)
+{
+    u32 i;
+    int ret;
+
+    if (pg_files_hooks_installed)
+        return 0;
+#define PG_INIT(member, variable, callback)                                                                            \
+    variable = (struct ksu_lsm_hook)KSU_LSM_HOOK_INIT(member, "selinux_" #member, callback, 0)
+    PG_INIT(inode_setattr, pg_setattr_hook, pg_setattr_entry);
+    PG_INIT(inode_setxattr, pg_setxattr_hook, pg_setxattr_entry);
+    PG_INIT(inode_removexattr, pg_removexattr_hook, pg_removexattr_entry);
+    PG_INIT(sb_mount, pg_mount_hook, pg_mount_entry);
+    PG_INIT(sb_umount, pg_umount_hook, pg_umount_entry);
+    PG_INIT(sb_remount, pg_remount_hook, pg_remount_entry);
+    PG_INIT(move_mount, pg_move_hook, pg_move_entry);
+#undef PG_INIT
+    for (i = 0; i < ARRAY_SIZE(pg_file_hooks); i++) {
+        ret = ksu_lsm_hook(pg_file_hooks[i]);
+        if (ret) {
+            while (i)
+                ksu_lsm_unhook(pg_file_hooks[--i]);
+            return ret;
+        }
+    }
+    pg_files_hooks_installed = true;
+    return 0;
+}
+
+static void pg_keep_super(struct super_block *sb)
+{
+    if (pg_selected_super(sb) || pg_prepare_error)
+        return;
+    if (pg_super_count == PG_MAX_SUPERS) {
+        pg_prepare_error = -E2BIG;
+        return;
+    }
+    if (!atomic_inc_not_zero(&sb->s_active)) {
+        pg_prepare_error = -EBUSY;
+        return;
+    }
+    pg_supers[pg_super_count++] = sb;
+}
+
+static void pg_find_super(struct super_block *sb, void *unused)
+{
+    u32 i;
+
+    for (i = 0; i < pg_prepare_device_count; i++) {
+        if (sb->s_dev == pg_prepare_devices[i]) {
+            pg_keep_super(sb);
+            return;
+        }
+    }
+}
+
+static bool pg_super_has_writable_mapping(struct super_block *sb)
+{
+    struct inode *inode;
+    bool mapped = false;
+
+    spin_lock(&sb->s_inode_list_lock);
+    list_for_each_entry (inode, &sb->s_inodes, i_sb_list) {
+        if (S_ISREG(inode->i_mode) && mapping_writably_mapped(inode->i_mapping)) {
+            mapped = true;
+            break;
+        }
+    }
+    spin_unlock(&sb->s_inode_list_lock);
+    return mapped;
+}
+
+int ksu_partition_guard_files_prepare(const dev_t *devices, u32 count, u64 mask)
+{
+    // Resolve the live filesystems, including existing overlay mounts. Never
+    // replace their contents with a factory baseline.
+    static const char *const anchors[] = {
+        "/", "/data", "/system", "/vendor", "/dev", "/product", "/system_ext", "/odm", "/metadata", "/mnt", "/persist",
+    };
+    u32 i;
+    int ret;
+
+    if (!(mask & KSU_PARTITION_GUARD_FILES))
+        return 0;
+    ret = pg_install_file_hooks();
+    if (ret)
+        return ret;
+    pg_prepare_error = 0;
+    pg_prepare_devices = devices;
+    pg_prepare_device_count = count;
+    iterate_supers(pg_find_super, NULL);
+    for (i = 0; i < ARRAY_SIZE(anchors); i++) {
+        struct path path;
+
+        ret = kern_path(anchors[i], LOOKUP_FOLLOW, &path);
+        if (ret) {
+            // /data and /dev are mandatory for a full protection claim.
+            if (i == 1 || i == 4)
+                pg_prepare_error = ret;
+            continue;
+        }
+        pg_keep_super(path.dentry->d_sb);
+        path_put(&path);
+    }
+    if (pg_prepare_error) {
+        ret = pg_prepare_error;
+        goto fail;
+    }
+    // Close the scan-to-enable mapping race. Existing shared writable maps
+    // cannot be safely revoked by an LKM, so activation refuses them.
+    smp_store_release(&pg_files_preparing, true);
+    synchronize_rcu();
+    for (i = 0; i < pg_super_count; i++) {
+        if (pg_super_has_writable_mapping(pg_supers[i])) {
+            ret = -EBUSY;
+            goto fail;
+        }
+    }
+    smp_store_release(&pg_files_ready, true);
+    return 0;
+fail:
+    ksu_partition_guard_files_disable();
+    return ret;
+}
+
+void ksu_partition_guard_files_disable(void)
+{
+    u32 count = pg_super_count;
+
+    smp_store_release(&pg_files_preparing, false);
+    smp_store_release(&pg_files_ready, false);
+    synchronize_rcu();
+    ksu_partition_guard_files_exit();
+    WRITE_ONCE(pg_super_count, 0);
+    while (count) {
+        struct super_block *sb = pg_supers[--count];
+
+        pg_supers[count] = NULL;
+        deactivate_super(sb);
+    }
+}
+
+void ksu_partition_guard_files_exit(void)
+{
+    u32 count = ARRAY_SIZE(pg_file_hooks);
+
+    if (pg_files_hooks_installed) {
+        while (count)
+            ksu_lsm_unhook(pg_file_hooks[--count]);
+        pg_files_hooks_installed = false;
+    }
+}

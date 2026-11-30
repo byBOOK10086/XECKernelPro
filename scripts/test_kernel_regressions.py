@@ -40,6 +40,25 @@ def function(path: str, name: str) -> str:
 
 
 CASES = {
+    "partition_guard": [
+        ("kernel/feature/partition_guard.c", "pg_protected"),
+        ("kernel/feature/partition_guard.c", "pg_block_write_denied"),
+        ("kernel/feature/partition_guard.c", "pg_enable_locked"),
+        ("kernel/feature/partition_guard.c", "pg_set_enabled"),
+        ("kernel/feature/partition_guard.c", "pg_feature_set"),
+    ],
+    "partition_files": [
+        ("kernel/feature/partition_guard_files.c", "pg_selected_super"),
+        ("kernel/feature/partition_guard_files.c", "pg_file_protected"),
+        ("kernel/feature/partition_guard_files.c", "ksu_partition_guard_files_denied"),
+        ("kernel/feature/partition_guard_files.c", "ksu_partition_guard_files_mapping_denied"),
+        ("kernel/feature/partition_guard_files.c", "ksu_partition_guard_files_ioctl_denied"),
+    ],
+    "partition_key": [
+        ("kernel/feature/partition_guard_key.c", "pg_hold_check"),
+        ("kernel/feature/partition_guard_key.c", "pg_key_event"),
+    ],
+
     "selinux_audit": [
         ("kernel/selinux/sepolicy.c", "ksu_exists"),
         ("kernel/selinux/sepolicy.c", "ksu_dontaudit"),

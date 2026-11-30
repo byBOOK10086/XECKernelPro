@@ -329,6 +329,43 @@ int ksu_sulog_emit_grant_root(int retval, __u32 uid, __u32 euid, gfp_t gfp)
     return 0;
 }
 
+/* LSM denial paths have kernel pointers rather than userspace execve args. */
+int ksu_sulog_emit_kernel_event(int retval, const char *object, const char *operation, gfp_t gfp)
+{
+    struct ksu_sulog_pending_event *pending;
+    struct ksu_sulog_event *event;
+    char *filename_buf;
+    char *argv_buf;
+    __u32 remaining;
+
+    pending = kzalloc(sizeof(*pending), gfp);
+    if (!pending) {
+        ksu_event_queue_drop(&sulog_queue);
+        return -ENOMEM;
+    }
+    pending->payload = kzalloc(KSU_SULOG_MAX_PAYLOAD_LEN, gfp);
+    if (!pending->payload) {
+        kfree(pending);
+        ksu_event_queue_drop(&sulog_queue);
+        return -ENOMEM;
+    }
+
+    event = pending->payload;
+    ksu_sulog_fill_task_info(event, KSU_SULOG_EVENT_PARTITION_GUARD, retval);
+    remaining = KSU_SULOG_MAX_PAYLOAD_LEN - sizeof(*event);
+    filename_buf = (char *)pending->payload + sizeof(*event);
+    strscpy(filename_buf, object ?: "", min(remaining, KSU_SULOG_MAX_FILENAME_LEN));
+    event->filename_len = strlen(filename_buf) + 1;
+    remaining -= event->filename_len;
+    argv_buf = filename_buf + event->filename_len;
+    strscpy(argv_buf, operation ?: "", remaining);
+    event->argv_len = strlen(argv_buf) + 1;
+    pending->event_type = KSU_SULOG_EVENT_PARTITION_GUARD;
+    pending->payload_len = sizeof(*event) + event->filename_len + event->argv_len;
+    ksu_sulog_emit_pending(pending, retval, gfp);
+    return 0;
+}
+
 struct ksu_event_queue *ksu_sulog_get_queue(void)
 {
     return &sulog_queue;
