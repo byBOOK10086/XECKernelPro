@@ -235,9 +235,9 @@ object ThemeCodec {
             }
         }
         spec.modeBadge?.font?.let { name ->
-            if (spec.modeBadgeFont(files) == null) {
-                throw InvalidTheme("模式牌字体 \"$name\" 不在主题包里")
-            }
+            val font = spec.modeBadgeFont(files)
+                ?: throw InvalidTheme("模式牌字体 \"$name\" 不在主题包里")
+            ThemeFont.validateHeader(font)
         }
         spec.globalFont?.let { name ->
             val font = byNameIn(files, name) ?: throw InvalidTheme("Missing global font: $name")
@@ -390,7 +390,8 @@ object ThemeCodec {
         val font = obj.optString("font", "").trim().takeIf { it.isNotEmpty() }
         val dim = obj.optDouble("dim", 0.30).takeIf { it.isFinite() }?.toFloat()?.coerceIn(0f, 0.75f) ?: 0.30f
         val blur = obj.optDouble("blur", 0.0).takeIf { it.isFinite() }?.toFloat()?.coerceIn(0f, 16f) ?: 0f
-        if (prefix.isEmpty() && suffix.isEmpty() && textColor == null && image == null && font == null) {
+        if (prefix.isEmpty() && suffix.isEmpty() && textColor == null && image == null && font == null &&
+            dim == ModeBadgeSpec().dim && blur == ModeBadgeSpec().blur) {
             return null
         }
         return ModeBadgeSpec(

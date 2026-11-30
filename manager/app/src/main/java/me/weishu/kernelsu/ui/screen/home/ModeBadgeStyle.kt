@@ -62,7 +62,8 @@ data class ModeBadgeStyle(
 
     /** 没有任何自定义 → 渲染走旧路径（逐字节一致）。 */
     fun isDefault(): Boolean =
-        prefix.isEmpty() && suffix.isEmpty() && bgUri == null && fontPath == null && textColor == null
+        prefix.isEmpty() && suffix.isEmpty() && bgUri == null && fontPath == null && textColor == null &&
+            dim == 0.30f && blur == 0f
 
     companion object {
         /** 前后缀清洗唯一真源在 [ThemeCodec.sanitizeBadgeText]，这里只是别名。 */

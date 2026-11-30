@@ -38,6 +38,36 @@ class ThemeContentTest {
         assertEquals(spec.textOverrides, ThemeRepository.find(context, "content-copy")!!.spec.textOverrides)
     }
 
+    @Test fun modeBadgeImageAndFontSurviveExportReimportAndSameIdClear() = runBlocking {
+        val image = java.util.Base64.getDecoder().decode(
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+        )
+        val original = ThemeCodec.Spec("badge-content", "Badge",
+            modeBadge = ThemeCodec.ModeBadgeSpec(prefix = "Root: ", suffix = " /",
+                textColor = "#FFFFFFFF", image = "badge.jpg", font = "badge.otf", dim = .45f, blur = 3f))
+        ThemeRepository.install(context, original, ThemeCodec.Assets(mapOf("badge.jpg" to image, "badge.otf" to font())))
+        val exported = ThemeRepository.export(context, original.id)
+        val pkg = ThemeCodec.read(exported)
+        assertArrayEquals(image, pkg.assets.byName(pkg.spec.modeBadge?.image))
+        assertArrayEquals(font(), pkg.assets.byName(pkg.spec.modeBadge?.font))
+        assertEquals(.45f, pkg.spec.modeBadge?.dim)
+        assertEquals(3f, pkg.spec.modeBadge?.blur)
+        ThemeRepository.install(context, pkg.spec.copy(id = "badge-content-copy"), pkg.assets)
+        assertEquals(original.modeBadge?.prefix, ThemeRepository.find(context, "badge-content-copy")!!.spec.modeBadge?.prefix)
+        ThemeRepository.install(context, original.copy(modeBadge = original.modeBadge?.copy(image = null, font = null)))
+        val cleared = ThemeCodec.read(ThemeRepository.export(context, original.id))
+        assertNull(cleared.spec.modeBadge?.image)
+        assertNull(cleared.spec.modeBadge?.font)
+        assertNull(cleared.assets.byName("mode-badge-image"))
+        assertNull(cleared.assets.byName("mode-badge-font"))
+
+        val dimOnly = ThemeCodec.Spec("badge-dim", "Dim only",
+            modeBadge = ThemeCodec.ModeBadgeSpec(dim = .55f, blur = 2f))
+        val parsed = ThemeCodec.parseSpec(ThemeCodec.toJson(dimOnly))
+        assertEquals(.55f, parsed.modeBadge?.dim)
+        assertEquals(2f, parsed.modeBadge?.blur)
+    }
+
     @Test fun switchAndSameIdEditReplaceTextAndFontCompletely() = runBlocking {
         val spec = ThemeCodec.Spec("content-switch", "Content", globalFont = ThemeFont.ASSET,
             textOverrides = mapOf("confirm" to "First"))

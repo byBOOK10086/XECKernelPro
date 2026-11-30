@@ -13,12 +13,14 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import me.weishu.kernelsu.data.theme.ThemeApplier
 import me.weishu.kernelsu.data.theme.ThemeCodec
+import me.weishu.kernelsu.data.theme.ThemeFont
 import me.weishu.kernelsu.data.theme.ThemeRepository
 import me.weishu.kernelsu.ksuApp
 import me.weishu.kernelsu.ui.design.token.XcBlocks
 import me.weishu.kernelsu.ui.screen.theme.ThemeEditorState
 import me.weishu.kernelsu.ui.screen.theme.ThemeUiState
 import me.weishu.kernelsu.ui.screen.remote.RemoteUploader
+import me.weishu.kernelsu.ui.util.WallpaperStore
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -60,6 +62,10 @@ class ThemeViewModel : ViewModel() {
         /** `onSetBlockNumber` 认的两个 token（界面上就是这两行步进）。 */
         private const val BLOCK_TOKEN_OPACITY = "opacity"
         private const val BLOCK_TOKEN_DIM = "dim"
+        private const val BADGE_TOKEN_DIM = "dim"
+        private const val BADGE_TOKEN_BLUR = "blur"
+        const val BADGE_IMAGE_ASSET = "mode-badge-image"
+        const val BADGE_FONT_ASSET = "mode-badge-font"
     }
 
     init {
@@ -175,6 +181,7 @@ class ThemeViewModel : ViewModel() {
     fun startNew() {
         if (_ui.value.busy) return
         clearPendingFont()
+        clearPendingBadgeAssets()
         pendingDark = null
         pendingLight = null
         val now = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US).format(Date())
@@ -200,6 +207,7 @@ class ThemeViewModel : ViewModel() {
     fun editFrom(id: String) {
         if (_ui.value.busy) return
         clearPendingFont()
+        clearPendingBadgeAssets()
         val entry = ThemeRepository.find(context, id) ?: return
         pendingDark = ThemeRepository.backgroundDark(context, id)?.absolutePath
         pendingLight = ThemeRepository.backgroundLight(context, id)?.absolutePath
@@ -220,6 +228,10 @@ class ThemeViewModel : ViewModel() {
                     pendingBlocks = pendingBlocks,
                     pendingFont = entry.spec.globalFont?.let { File(entry.dir, it).absolutePath },
                     fontLabel = entry.spec.globalFont,
+                    pendingBadgeImage = entry.spec.modeBadge?.image?.let { File(entry.dir, it).absolutePath },
+                    pendingBadgeFont = entry.spec.modeBadge?.font?.let { File(entry.dir, it).absolutePath },
+                    badgeImageLabel = entry.spec.modeBadge?.image,
+                    badgeFontLabel = entry.spec.modeBadge?.font,
                 ),
             )
         }
@@ -289,6 +301,128 @@ class ThemeViewModel : ViewModel() {
         spec.copy(textOverrides = if (text == null) spec.textOverrides - key else spec.textOverrides + (key to text))
     }
 
+    /** 底图先在后台解码、按方向校正并重编码，不能只在界面上假装已选中。 */
+    fun pickBadgeImage(uri: Uri, onDone: (Boolean, String?) -> Unit = { _, _ -> }) {
+        if (_ui.value.busy) return
+        _ui.update { it.copy(busy = true) }
+        viewModelScope.launch {
+            val slot = "theme-badge-${System.nanoTime()}"
+            val result = runCatching {
+                withContext(Dispatchers.IO) {
+                    val name = WallpaperStore.import(context, uri, slot)
+                    val source = WallpaperStore.fileOf(context, name)
+                    val target = File.createTempFile("theme-badge-image-", ".jpg", context.cacheDir)
+                    try {
+                        source.inputStream().use { input -> target.outputStream().use { input.copyTo(it) } }
+                        target
+                    } catch (e: Exception) {
+                        target.delete()
+                        throw e
+                    } finally {
+                        WallpaperStore.discardSlot(context, slot)
+                    }
+                }
+            }
+            result.getOrNull()?.let { file ->
+                deleteBadgeTemp(_ui.value.editor.pendingBadgeImage)
+                _ui.update { state ->
+                    val old = state.editor.spec?.modeBadge ?: ThemeCodec.ModeBadgeSpec()
+                    state.copy(editor = state.editor.copy(
+                        spec = state.editor.spec?.copy(modeBadge = old.copy(image = BADGE_IMAGE_ASSET)),
+                        pendingBadgeImage = file.absolutePath,
+                        badgeImageLabel = uri.lastPathSegment?.substringAfterLast('/') ?: BADGE_IMAGE_ASSET,
+                        dirty = true,
+                    ))
+                }
+            }
+            _ui.update { it.copy(busy = false) }
+            onDone(result.isSuccess, result.exceptionOrNull()?.let { it.message ?: it.toString() })
+        }
+    }
+
+    fun pickBadgeFont(uri: Uri, onDone: (Boolean, String?) -> Unit = { _, _ -> }) {
+        if (_ui.value.busy) return
+        _ui.update { it.copy(busy = true) }
+        viewModelScope.launch {
+            val result = runCatching {
+                withContext(Dispatchers.IO) {
+                    val bytes = context.contentResolver.openInputStream(uri)?.use { ThemeFont.read(it) }
+                        ?: error("Cannot read font")
+                    val file = File.createTempFile("theme-badge-font-", ".ttf", context.cacheDir)
+                    try {
+                        file.writeBytes(bytes)
+                        ThemeFont.validateFile(file)
+                        file
+                    } catch (e: Exception) {
+                        file.delete()
+                        throw e
+                    }
+                }
+            }
+            result.getOrNull()?.let { file ->
+                deleteBadgeTemp(_ui.value.editor.pendingBadgeFont)
+                _ui.update { state ->
+                    val old = state.editor.spec?.modeBadge ?: ThemeCodec.ModeBadgeSpec()
+                    state.copy(editor = state.editor.copy(
+                        spec = state.editor.spec?.copy(modeBadge = old.copy(font = BADGE_FONT_ASSET)),
+                        pendingBadgeFont = file.absolutePath,
+                        badgeFontLabel = uri.lastPathSegment?.substringAfterLast('/') ?: "TTF / OTF",
+                        dirty = true,
+                    ))
+                }
+            }
+            _ui.update { it.copy(busy = false) }
+            onDone(result.isSuccess, result.exceptionOrNull()?.let { it.message ?: it.toString() })
+        }
+    }
+
+    fun clearBadgeImage() {
+        if (_ui.value.busy) return
+        deleteBadgeTemp(_ui.value.editor.pendingBadgeImage)
+        _ui.update { state ->
+            state.copy(editor = state.editor.copy(
+                spec = state.editor.spec?.copy(modeBadge = state.editor.spec.modeBadge?.copy(image = null)),
+                pendingBadgeImage = null, badgeImageLabel = null, dirty = true,
+            ))
+        }
+    }
+
+    fun clearBadgeFont() {
+        if (_ui.value.busy) return
+        deleteBadgeTemp(_ui.value.editor.pendingBadgeFont)
+        _ui.update { state ->
+            state.copy(editor = state.editor.copy(
+                spec = state.editor.spec?.copy(modeBadge = state.editor.spec.modeBadge?.copy(font = null)),
+                pendingBadgeFont = null, badgeFontLabel = null, dirty = true,
+            ))
+        }
+    }
+
+    fun setBadgeNumber(token: String, step: Int) = mutateSpec { spec ->
+        val old = spec.modeBadge ?: ThemeCodec.ModeBadgeSpec()
+        val next = when (token) {
+            BADGE_TOKEN_DIM -> old.copy(dim = stepNumber(old.dim, step).coerceAtMost(0.75f))
+            BADGE_TOKEN_BLUR -> old.copy(blur = (old.blur + step).coerceIn(0f, 16f))
+            else -> old
+        }
+        spec.copy(modeBadge = next)
+    }
+
+    private fun deleteBadgeTemp(path: String?) {
+        val file = path?.let(::File) ?: return
+        if (file.parentFile == context.cacheDir &&
+            (file.name.startsWith("theme-badge-image-") || file.name.startsWith("theme-badge-font-"))) file.delete()
+    }
+
+    private fun clearPendingBadgeAssets() {
+        deleteBadgeTemp(_ui.value.editor.pendingBadgeImage)
+        deleteBadgeTemp(_ui.value.editor.pendingBadgeFont)
+        _ui.update { it.copy(editor = it.editor.copy(
+            pendingBadgeImage = null, pendingBadgeFont = null,
+            badgeImageLabel = null, badgeFontLabel = null,
+        )) }
+    }
+
     fun setColor(isDark: Boolean, token: String, hex: String) = mutateSpec { spec ->
         if (isDark) spec.copy(dark = spec.dark + (token to hex)) else spec.copy(light = spec.light + (token to hex))
     }
@@ -301,12 +435,13 @@ class ThemeViewModel : ViewModel() {
     fun editBadge(prefix: String?, suffix: String?, textColor: String?) = mutateSpec { spec ->
         val old = spec.modeBadge ?: ThemeCodec.ModeBadgeSpec()
         val next = old.copy(
-            prefix = (prefix ?: old.prefix).trim(),
-            suffix = (suffix ?: old.suffix).trim(),
+            prefix = ThemeCodec.sanitizeBadgeText(prefix ?: old.prefix),
+            suffix = ThemeCodec.sanitizeBadgeText(suffix ?: old.suffix),
             textColor = textColor ?: old.textColor,
         )
         val cleared = next.prefix.isBlank() && next.suffix.isBlank() &&
-            next.textColor.isNullOrBlank() && next.image.isNullOrEmpty() && next.font.isNullOrEmpty()
+            next.textColor.isNullOrBlank() && next.image.isNullOrEmpty() && next.font.isNullOrEmpty() &&
+            next.dim == ThemeCodec.ModeBadgeSpec().dim && next.blur == ThemeCodec.ModeBadgeSpec().blur
         spec.copy(modeBadge = if (cleared) null else next)
     }
 
@@ -449,7 +584,18 @@ class ThemeViewModel : ViewModel() {
                     }
                     draft.globalFont?.let { name ->
                         val path = editor.pendingFont ?: error("Select a font before saving")
-                        assets[name] = File(path).inputStream().use { me.weishu.kernelsu.data.theme.ThemeFont.read(it) }
+                        assets[name] = File(path).inputStream().use { ThemeFont.read(it) }
+                    }
+                    // 新资源覆盖从原主题继承的同名资源；清空资源时 spec 已为 null，不会误带回来。
+                    draft.modeBadge?.image?.let { name ->
+                        val path = editor.pendingBadgeImage ?: error("Select a mode badge image before saving")
+                        val file = File(path)
+                        require(file.isFile && file.length() in 1..ThemeCodec.MAX_ASSET_BYTES) { "Invalid mode badge image" }
+                        assets[name] = file.readBytes()
+                    }
+                    draft.modeBadge?.font?.let { name ->
+                        val path = editor.pendingBadgeFont ?: error("Select a mode badge font before saving")
+                        assets[name] = File(path).inputStream().use { ThemeFont.read(it) }
                     }
 
                     pendingDark?.let { path ->
@@ -517,6 +663,7 @@ class ThemeViewModel : ViewModel() {
             val saved = result.getOrNull()
             if (saved != null) {
                 clearPendingFont()
+                clearPendingBadgeAssets()
                 // 紧接着再保存一次时不能再读那两个 content://（一次性读权限已经用过了）：
                 // 改成指向刚落地的那份文件，与 editFrom 的形态一致。
                 pendingDark = ThemeRepository.backgroundDark(context, saved.id)?.absolutePath
@@ -530,6 +677,10 @@ class ThemeViewModel : ViewModel() {
                             spec = saved,
                             basedOn = saved.id,
                             pendingFont = saved.globalFont?.let { File(ThemeRepository.themeDir(context, saved.id), it).absolutePath },
+                            pendingBadgeImage = saved.modeBadge?.image?.let { File(ThemeRepository.themeDir(context, saved.id), it).absolutePath },
+                            pendingBadgeFont = saved.modeBadge?.font?.let { File(ThemeRepository.themeDir(context, saved.id), it).absolutePath },
+                            badgeImageLabel = saved.modeBadge?.image,
+                            badgeFontLabel = saved.modeBadge?.font,
                             pendingBlocks = emptyMap(),
                             dirty = false,
                             savedAt = System.currentTimeMillis(),

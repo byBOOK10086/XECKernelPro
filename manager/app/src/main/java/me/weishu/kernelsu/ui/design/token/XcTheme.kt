@@ -76,7 +76,10 @@ fun XcTheme(
         // 之后所有 `xcDuration()` / `xcSpec()` 读 local —— 避免每个调用点各注册一个观察者。
         LocalXcReducedMotion provides rememberReducedMotion(),
         LocalXcElevations provides XcElevationsDefault,
-        LocalXcTypography provides XcTypographyDefault.withFont(theme?.fontFamily),
+        // 主题内嵌字体优先；未指定时才使用本机字体预设。
+        LocalXcTypography provides XcTypographyDefault.withFont(
+            theme?.fontFamily ?: me.weishu.kernelsu.ui.theme.ThemeFonts.current,
+        ),
         content = content,
     )
 }
