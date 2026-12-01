@@ -4,7 +4,7 @@
 
 ---
 
-## v31457 · 2026-12-01 · 首次安装即完美：keybox 供应链自愈（社区目录回退）
+## v31457 · 2026-12-01 · 首次安装即完美：keybox 供应链自愈 + 分区保护容量修复
 
 > 类型：供应链通用化 + 首次安装自愈（无 UAPI 变更；本轮真机复测待重新 root 后执行）
 
@@ -40,6 +40,25 @@ Maple 的 TEE／引导状态类项目拿到真实未锁 TEE，大面积报红。
 `builtin/tricky_store/keybox.xml` 与 `manager/.../assets/xec_keybox.xml` 换成当前可用的
 TAKR-48（6 天）+ TAKR-47（3 天）两箱池；发布门禁
 `python scripts/check_keybox_freshness.py` 通过（主箱 6 天、末箱 3 天，链/密钥/吊销均过）。
+
+### 分区保护（管理器开关，默认关）：把扫描器从固定小表里放出来
+
+12-01 真机开保护直接返回 `retval=-75`（`-EOVERFLOW`）。根因是扫描器把保护对象塞进
+192 条 ×32 字节的表：本机 `/dev/block` 去重后 **222 个名字**、且 mapper 里有 2 个名字
+≥32 字节，必然溢出。改动：
+
+- 去掉 192/32 表，改为**按路径**记录候选（512 条、名字上限 255、路径 511），同名不同
+  父目录不再互相顶掉，交给 `dev_t` 解析阶段合并。
+- `partition_count` 改记「发现的目录条目数」，`matched_count` 记候选路径数，
+  `resolved_count` 仍是唯一设备数；未命中保护位的名字不再占用容量。
+- 扫描状态与激活临时数组改用 `kvzalloc/kvcalloc`（前者约 330 KB，栈上放不下），
+  两处临时数组对称释放；首个 open/iterate/长度/容量错误保留 errno，GET 仍可读
+  `scan_errors`，SET 继续 fail-closed。
+- `tests/kernel/partition_guard_test.c` 的分配器 mock 同步换成 `kvcalloc/kvfree`。
+
+已知限制（本轮未变）：受保护 superblock 上存在**可写共享 mmap** 时 `pg_super_preflight()`
+仍返回 `-EBUSY`；开机重放路径通常没有这类映射，运行态点开关可能被拒。设备侧「开保护→
+建文件失败」「先放行再开保护→写入失败」两项仍未复测（设备已恢复出厂、root 未装）。
 
 ### 验证
 

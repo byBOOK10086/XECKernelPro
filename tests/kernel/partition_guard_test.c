@@ -49,10 +49,13 @@ static int hooks_error, resolve_error, files_error;
 static bool rescue_available = true;
 static bool ksu_partition_guard_key_available(void) { return rescue_available; }
 static int pg_install_hooks_locked(void) { return hooks_error; }
-static void *kcalloc(size_t count, size_t size, int flags) {
+/* The activation buffers outgrew the kernel stack once the scanner stopped
+ * bounding itself to a 192-entry table; the real code allocates them with the
+ * kv* helpers so large kmalloc() requests fall back to vmalloc(). */
+static void *kvcalloc(size_t count, size_t size, int flags) {
   return allocation_fails ? NULL : calloc(count, size);
 }
-static void kfree(void *p) { free(p); }
+static void kvfree(void *p) { free(p); }
 static int pg_collect_stats(u64 mask, struct ksu_partition_guard_cmd *cmd,
                             char paths[PG_MAX_PATHS][PG_PATH_LEN], u64 *masks) {
   cmd->matched_count = 1;

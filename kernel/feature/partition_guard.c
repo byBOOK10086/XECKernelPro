@@ -31,11 +31,10 @@
 
 #define PG_MAX_DEPTH 8
 #define PG_MAX_DIRS 128
-#define PG_MAX_NAMES 192
-#define PG_NAME_LEN 32
-#define PG_SCAN_PATH_LEN 256
-#define PG_MAX_PATHS PG_MAX_NAMES
-#define PG_PATH_LEN 128
+#define PG_NAME_LEN 256
+#define PG_SCAN_PATH_LEN 512
+#define PG_MAX_PATHS 512
+#define PG_PATH_LEN 512
 
 #define PG_MUTABLE_MASK                                                                                                \
     (KSU_PARTITION_GUARD_SYSTEM | KSU_PARTITION_GUARD_VENDOR | KSU_PARTITION_GUARD_DATA | KSU_PARTITION_GUARD_DEV)
@@ -121,13 +120,12 @@ struct pg_scan_state {
     char pending[PG_MAX_DIRS][PG_SCAN_PATH_LEN];
     u8 pending_depth[PG_MAX_DIRS];
     u32 pending_count;
-    char names[PG_MAX_NAMES][PG_NAME_LEN];
-    u32 name_count;
     char selected_paths[PG_MAX_PATHS][PG_PATH_LEN];
     u64 selected_masks[PG_MAX_PATHS];
     u32 partition_count;
     u32 matched_count;
     u32 scan_errors;
+    int first_error;
     u64 protected_mask;
     u64 matched_mask;
 };
@@ -161,15 +159,20 @@ static u64 pg_partition_bit(const char *name, int namelen)
     return 0;
 }
 
-static bool pg_name_seen(struct pg_scan_state *state, const char *name, int namelen)
+static void pg_scan_error(struct pg_scan_state *state, int error)
+{
+    state->scan_errors++;
+    if (!state->first_error)
+        state->first_error = error;
+}
+
+static bool pg_path_seen(struct pg_scan_state *state, const char *path)
 {
     u32 i;
-    size_t name_len = namelen;
 
-    for (i = 0; i < state->name_count; i++) {
-        if (strlen(state->names[i]) == name_len && !memcmp(state->names[i], name, name_len)) {
+    for (i = 0; i < state->matched_count; i++) {
+        if (!strcmp(state->selected_paths[i], path))
             return true;
-        }
     }
     return false;
 }
@@ -177,43 +180,36 @@ static bool pg_name_seen(struct pg_scan_state *state, const char *name, int name
 static void pg_record_name(struct pg_scan_state *state, const char *parent, const char *name, int namelen)
 {
     char path[PG_PATH_LEN];
-    size_t name_len;
     u64 bit;
     int len;
 
-    if (namelen <= 0 || namelen >= PG_NAME_LEN) {
-        state->scan_errors++;
+    if (namelen <= 0) {
+        pg_scan_error(state, -EINVAL);
         return;
     }
-    if (pg_name_seen(state, name, namelen)) {
-        return;
-    }
-    if (state->name_count >= PG_MAX_NAMES) {
-        state->scan_errors++;
-        return;
-    }
-
-    name_len = namelen;
-    memcpy(state->names[state->name_count], name, name_len);
-    state->names[state->name_count][name_len] = '\0';
-    state->name_count++;
+    /* This is a count of discovered directory entries, not unique devices.
+     * Unselected names must not consume the selected-path capacity. */
     state->partition_count++;
-
     bit = pg_partition_bit(name, namelen) & state->protected_mask;
-    if (state->protected_mask & KSU_PARTITION_GUARD_ALL_RAW) {
+    if (state->protected_mask & KSU_PARTITION_GUARD_ALL_RAW)
         bit |= KSU_PARTITION_GUARD_ALL_RAW;
-    }
-    if (!bit) {
+    if (!bit)
+        return;
+    if (namelen >= PG_NAME_LEN) {
+        pg_scan_error(state, -ENAMETOOLONG);
         return;
     }
-    if (state->matched_count >= PG_MAX_PATHS) {
-        state->scan_errors++;
-        return;
-    }
-
     len = snprintf(path, sizeof(path), "%s/%.*s", parent, namelen, name);
     if (len < 0 || len >= (int)sizeof(path)) {
-        state->scan_errors++;
+        pg_scan_error(state, -ENAMETOOLONG);
+        return;
+    }
+    /* Equal basenames can refer to different devices in different parents.
+     * Only identical paths are redundant here; resolver merges held dev_t. */
+    if (pg_path_seen(state, path))
+        return;
+    if (state->matched_count >= PG_MAX_PATHS) {
+        pg_scan_error(state, -EOVERFLOW);
         return;
     }
     strscpy(state->selected_paths[state->matched_count], path, sizeof(state->selected_paths[0]));
@@ -229,16 +225,17 @@ static void pg_enqueue_dir(struct pg_scan_state *state, const char *parent, u32 
     u32 slot;
 
     if (depth > PG_MAX_DEPTH) {
+        pg_scan_error(state, -EOVERFLOW);
         return;
     }
     if (state->pending_count >= PG_MAX_DIRS) {
-        state->scan_errors++;
+        pg_scan_error(state, -EOVERFLOW);
         return;
     }
 
     len = snprintf(path, sizeof(path), "%s/%.*s", parent, namelen, name);
     if (len < 0 || len >= (int)sizeof(path)) {
-        state->scan_errors++;
+        pg_scan_error(state, -ENAMETOOLONG);
         return;
     }
 
@@ -260,7 +257,7 @@ static PG_FILLDIR_RETURN pg_actor(struct dir_context *ctx, const char *name, int
         if (d_type == DT_BLK || d_type == DT_LNK || d_type == DT_UNKNOWN) {
             pg_record_name(dir->state, dir->path, name, namelen);
         }
-    } else if ((d_type == DT_DIR || d_type == DT_UNKNOWN) && dir->depth < PG_MAX_DEPTH) {
+    } else if (d_type == DT_DIR || d_type == DT_UNKNOWN) {
         pg_enqueue_dir(dir->state, dir->path, dir->depth + 1, name, namelen);
     }
 
@@ -288,13 +285,13 @@ static void pg_scan_dir(struct pg_scan_state *state, const char *path, u32 depth
 
     file = ksu_filp_open_nonotify(path, O_RDONLY | O_NOFOLLOW | O_NOATIME | O_DIRECTORY);
     if (IS_ERR(file)) {
-        state->scan_errors++;
+        pg_scan_error(state, PTR_ERR(file));
         return;
     }
 
     ret = iterate_dir(file, &ctx.ctx);
     if (ret) {
-        state->scan_errors++;
+        pg_scan_error(state, ret);
     }
     filp_close(file, NULL);
 }
@@ -304,8 +301,9 @@ static int pg_collect_stats(u64 protected_mask, struct ksu_partition_guard_cmd *
 {
     struct pg_scan_state *state;
     u32 index;
+    int ret;
 
-    state = kzalloc(sizeof(*state), GFP_KERNEL);
+    state = kvzalloc(sizeof(*state), GFP_KERNEL);
     if (!state) {
         return -ENOMEM;
     }
@@ -313,9 +311,8 @@ static int pg_collect_stats(u64 protected_mask, struct ksu_partition_guard_cmd *
     strscpy(state->pending[0], "/dev/block", sizeof(state->pending[0]));
     state->pending_count = 1;
 
-    /* Breadth-first traversal avoids nested iterate_dir calls. Generic,
-     * platform by-name and mapper directories can expose the same alias;
-     * keep the first path and count that name only once. */
+    /* Breadth-first traversal avoids nested iterate_dir calls. Keep
+     * distinct candidate paths until resolution can merge device identities. */
     for (index = 0; index < state->pending_count; index++) {
         pg_scan_dir(state, state->pending[index], state->pending_depth[index]);
     }
@@ -330,8 +327,9 @@ static int pg_collect_stats(u64 protected_mask, struct ksu_partition_guard_cmd *
     if (selected_masks) {
         memcpy(selected_masks, state->selected_masks, sizeof(state->selected_masks));
     }
-    kfree(state);
-    return 0;
+    ret = selected_paths ? state->first_error : 0;
+    kvfree(state);
+    return ret;
 }
 
 static struct address_space *pg_bdev_mapping(struct block_device *bdev)
@@ -754,8 +752,8 @@ static int pg_disable_locked(bool clear_ro)
 static int pg_enable_locked(u64 protected_mask)
 {
     struct ksu_partition_guard_cmd scan = {};
-    char(*paths)[PG_PATH_LEN];
-    u64 masks[PG_MAX_PATHS];
+    char (*paths)[PG_PATH_LEN];
+    u64 *masks = NULL;
     int ret;
 
     if (pg_enabled) {
@@ -781,8 +779,9 @@ static int pg_enable_locked(u64 protected_mask)
     WRITE_ONCE(pg_activating, true);
     smp_wmb();
 
-    paths = kcalloc(PG_MAX_PATHS, PG_PATH_LEN, GFP_KERNEL);
-    if (!paths) {
+    paths = kvcalloc(PG_MAX_PATHS, PG_PATH_LEN, GFP_KERNEL);
+    masks = kvcalloc(PG_MAX_PATHS, sizeof(*masks), GFP_KERNEL);
+    if (!paths || !masks) {
         ret = -ENOMEM;
         goto out;
     }
@@ -836,7 +835,8 @@ out:
     smp_wmb();
     if (ret)
         pg_disable_locked(true);
-    kfree(paths);
+    kvfree(masks);
+    kvfree(paths);
     return ret;
 }
 
