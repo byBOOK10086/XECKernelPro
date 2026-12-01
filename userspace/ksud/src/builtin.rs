@@ -26,7 +26,7 @@ use std::{
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
-use crate::{assets, defs, module, utils};
+use crate::{assets, defs, module, unlock_audit, utils};
 
 /// Stamp file written into every module this installer owns.
 ///
@@ -165,6 +165,54 @@ fn remove_tree_if_tee_disabled(module_id: &str) {
     match fs::remove_dir_all(&tree) {
         Ok(()) => info!("built-in TEE/TS engine off, removed {}", tree.display()),
         Err(error) => warn!("failed to remove {}: {error:#}", tree.display()),
+    }
+}
+
+/// Apply the boot-time unlock audit to the bundled engine switch.
+///
+/// A locked device already presents a verified, green, locked boot state to every
+/// attestation client, so the spoofing engine cannot improve it and a forged
+/// chain would only introduce a contradiction. The audit therefore writes
+/// `.tee_engine_off` (which both the install path and the stage-script path
+/// honour) and remembers that *we* wrote it. Once the device reports unlocked
+/// again, that remembered switch is removed; a switch the user turned off
+/// themselves is left untouched.
+pub fn apply_unlock_audit(audit: &unlock_audit::Audit) {
+    let switch = tee_engine_switch_path();
+
+    if audit.unlocked {
+        if audit.auto_switch && switch.exists() {
+            match fs::remove_file(&switch) {
+                Ok(()) => {
+                    info!("unlock audit: device unlocked again, engine re-enabled");
+                    let mut cleared = audit.clone();
+                    cleared.auto_switch = false;
+                    unlock_audit::persist(&cleared);
+                }
+                Err(error) => warn!("unlock audit: cannot re-enable engine: {error}"),
+            }
+        }
+        return;
+    }
+
+    if switch.exists() {
+        // Already off (user choice, or a previous audit). Nothing to write.
+        return;
+    }
+    if let Some(parent) = switch.parent()
+        && let Err(error) = fs::create_dir_all(parent)
+    {
+        warn!("unlock audit: cannot create {}: {error}", parent.display());
+        return;
+    }
+    match fs::write(&switch, b"1\n") {
+        Ok(()) => {
+            info!("unlock audit: device locked/unknown, bundled engine kept off");
+            let mut marked = audit.clone();
+            marked.auto_switch = true;
+            unlock_audit::persist(&marked);
+        }
+        Err(error) => warn!("unlock audit: cannot write {}: {error}", switch.display()),
     }
 }
 

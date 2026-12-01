@@ -33,6 +33,16 @@ pub fn on_post_fs_data() -> Result<()> {
 
     utils::umask(0);
 
+    // The bundled engine only ships to unlocked devices: a locked device already
+    // reports a verified, green, locked boot state, so a spoofed chain cannot
+    // improve it. This has to run *before* the locked-view rewrite below, which
+    // is why the audit reads the original bootconfig/cmdline itself and memoises
+    // the decision per boot.
+    if !mount_state {
+        let audit = crate::unlock_audit::capture_and_log();
+        crate::builtin::apply_unlock_audit(&audit);
+    }
+
     // Locked-view properties first: the module scripts below (and every integrity
     // check that follows) read them, and zygote snapshots Build.* from the same
     // property area once post-fs-data returns.

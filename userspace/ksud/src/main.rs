@@ -119,6 +119,8 @@ mod susfs_module;
 #[cfg(target_os = "android")]
 mod unload;
 #[cfg(target_os = "android")]
+mod unlock_audit;
+#[cfg(target_os = "android")]
 mod utils;
 
 #[cfg(target_os = "android")]

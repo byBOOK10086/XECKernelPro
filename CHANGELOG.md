@@ -4,6 +4,49 @@
 
 ---
 
+## v31458 · 2026-12-01 · 装 KMI 前先审解锁状态：锁机不启用引擎
+
+> 类型：新增审计闸门（无 UAPI 变更；真机复测待设备接上）
+
+### 为什么要在装的时候就判断
+
+内置 TEE 引擎的作用是**在解锁机上伪造一条"已锁"的证明链**。如果设备本来就锁着
+（`verifiedbootstate=green`、`flash.locked=1`、`vbmeta.device_state=locked`），真实 TEE
+给出的就是"已验证、已锁"，引擎再插一脚没有任何收益，反而会制造"属性说已锁 / 证明链
+来自伪造箱"的自相矛盾——那正是检测器最爱抓的项。
+
+所以这一版加了一道**开机审计**：先看设备解锁状态，再决定内置引擎要不要落地、要不要跑。
+
+### 审计怎么读（顺序很重要）
+
+`bootstate::apply()` 会把属性与 cmdline 改写成"已锁视图"，所以审计必须跑在它**之前**：
+
+- 位置：`init_event::on_post_fs_data()` 里、`bootstate::apply()` 之前（仅内核态）
+- 来源顺序：`/proc/bootconfig` → `/proc/cmdline` → 属性（`ro.boot.*`），读原始值
+- 判定：`verifiedbootstate=orange` / `flash.locked=0` / `vbmeta.device_state=unlocked`
+  任一命中即**解锁**；全部未命中（含读不到）即**锁机/未知**
+- 记忆：按 `/proc/sys/kernel/random/boot_id` 落盘到 `/data/adb/ksu/.unlock_audit`，
+  之后 CLI、安装路径读的都是同一份，不会被已改写的值翻盘
+
+### 闸门行为
+
+- **锁机/未知**：写入 `/data/adb/ksu/.tee_engine_off`（并在审计文件里记
+  `auto_switch=1`）。安装路径与 stage 执行路径本来就认这个开关——两棵 TEE 树既不装、
+  存量还会被清掉、`service.sh` 也不会跑。
+- **解锁**：如果开关是**审计自己**写的（`auto_switch=1`），删掉它恢复引擎；用户自己
+  关掉的不动。
+- 显式覆盖：管理器「一键修复」`xudc builtin start` 在锁机上会因开关关闭而报错，需要
+  用户先 `xudc builtin tee on`——这是有意的"明确表态"，审计不会替用户做这个决定。
+- 新增诊断：`xudc builtin unlock-audit` 打印判定、来源与当前引擎开关状态。
+
+### 验证
+
+- 新增 `userspace/ksud/src/unlock_audit.rs`，内含 host 单测：cmdline 分词、bootconfig
+  `key = value` 两种格式解析、解锁/锁机信号判定（含全空 → 锁机）。
+- 本轮只做了代码与静态检查；KMI 构建、锁机/解锁两种真机的闸门行为待 CI 与真机复测。
+
+---
+
 ## v31457 · 2026-12-01 · 首次安装即完美：keybox 供应链自愈 + 分区保护容量修复
 
 > 类型：供应链通用化 + 首次安装自愈（无 UAPI 变更；本轮真机复测待重新 root 后执行）

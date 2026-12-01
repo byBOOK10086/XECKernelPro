@@ -459,6 +459,13 @@ enum BuiltinCmd {
         /// on or off; omit to print the current state
         value: Option<String>,
     },
+
+    /// Print the boot-time unlock audit and how it gated the bundled engine
+    ///
+    /// 开机会在改写启动态属性之前先读原始 bootconfig/cmdline：解锁 → 允许引擎；
+    /// 未解锁或读不到 → 写 .tee_engine_off，内置 TEE 两棵树既不安装也不执行。
+    #[command(name = "unlock-audit")]
+    UnlockAudit,
 }
 
 #[derive(clap::Subcommand, Debug)]
@@ -1007,6 +1014,19 @@ pub fn run() -> Result<()> {
                         println!("force_boot={}", if now { "on" } else { "off" });
                     }
                 }
+                Ok(())
+            }
+            BuiltinCmd::UnlockAudit => {
+                let audit = crate::unlock_audit::capture();
+                println!("{}", crate::unlock_audit::describe(&audit));
+                println!(
+                    "engine={}",
+                    if builtin::tee_engine_enabled() {
+                        "on"
+                    } else {
+                        "off"
+                    }
+                );
                 Ok(())
             }
         },
