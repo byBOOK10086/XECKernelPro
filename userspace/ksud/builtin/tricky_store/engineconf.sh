@@ -137,9 +137,11 @@ _target_covers() {
 }
 
 log_target_coverage() {
-    local covered=no vvb=no route=unknown box=none
+    local covered=no vvb=no maple=no route=unknown box=none
     _target_covers 'wu\.keyChain\.test' && covered=yes
     _target_covers 'io\.github\.vvb2060\.keyattestation' && vvb=yes
+    # Maple 是当前最主要的验收对象；它不在表里时引擎完全不接管，扫描必红。
+    _target_covers 'com\.maple\.detect' && maple=yes
     [ -f "$RUNTIME/.detector_route" ] && route=$(cat "$RUNTIME/.detector_route" 2>/dev/null)
     # 现在生效的是哪份箱子（多箱选择的产物）：只写短 sha/角色/天数，不含密钥材料。
     if [ -f "$RUNTIME/.keybox_selected" ]; then
@@ -147,7 +149,7 @@ log_target_coverage() {
             < "$RUNTIME/.keybox_selected" 2>/dev/null
         [ -n "$_kb_sha" ] && box="$(printf '%s' "$_kb_sha" | cut -c1-12)/${_kb_role:-?}/${_kb_days:-?}d/${_kb_root:-?}"
     fi
-    log_line "INFO target.txt: $(_target_count) entr(y/ies), bundled checker covered=$covered, vvb2060 keyattestation covered=$vvb, verifier route=${route:-unknown}, keybox=$box"
+    log_line "INFO target.txt: $(_target_count) entr(y/ies), bundled checker covered=$covered, vvb2060 keyattestation covered=$vvb, maple covered=$maple, verifier route=${route:-unknown}, keybox=$box"
 }
 
 # ---------------------------------------------------------------------------
@@ -183,8 +185,58 @@ luna.safe.luna
 icu.nullptr.nativetest
 com.android.nativetest'
 
+# 2026-12-01：检测器不只认上面这张固定表。Maple 3.1.x 之后改包名、出分身版、
+# 或者别的机型预装同族检测器时，固定表会漏掉整类应用——而"不在 target/scoop 里"
+# 等于引擎完全不接管它，它拿到的是真实 TEE，这是 Maple 红的主因之一。
+# 所以每次重算路由时按名字族再扫一遍已安装包，命中的一起纳入（同样带 `!`）。
+# 结果缓存 15 分钟：`pm list packages` 会拉起 Java 进程，是 Maple syscall 计时
+# 项的噪声源，不能每 15s 跑一次。缓存只增不减，卸载后残留的条目仍能被剥离。
+_DETECTOR_PATTERN='maple|duckdetect|chunqiu|momo|keyattestation|nativecheck|nativetest|hunter|riskdetect|luna|integritycheck|tbsafety|playintegrity'
+
+_detector_pkgs() {
+    local cache="$RUNTIME/.detector_pkgs" tmp now age
+    now=$(date +%s 2>/dev/null || echo 0)
+    age=$((now - $(stat -c %Y "$cache" 2>/dev/null || echo 0)))
+    if [ ! -s "$cache" ] || [ "$age" -ge 900 ] || [ "$age" -lt 0 ]; then
+        tmp="${cache}.tmp.$$"
+        {
+            cat "$cache" 2>/dev/null
+            printf '%s\n' $DETECTOR_PKGS
+            if command -v timeout >/dev/null 2>&1; then
+                timeout 10 pm list packages 2>/dev/null
+            else
+                pm list packages 2>/dev/null
+            fi | sed -n 's/^package://p' | grep -Ei "$_DETECTOR_PATTERN"
+        } | grep -E '^[A-Za-z0-9_]+(\.[A-Za-z0-9_]+)+$' | sort -u > "$tmp" 2>/dev/null
+        if [ -s "$tmp" ]; then
+            chmod 644 "$tmp" 2>/dev/null
+            mv -f "$tmp" "$cache" 2>/dev/null
+        fi
+        rm -f "$tmp" 2>/dev/null
+    fi
+    if [ -s "$cache" ]; then
+        cat "$cache"
+    else
+        printf '%s\n' $DETECTOR_PKGS
+    fi
+}
+
 _detector_re() {
-    printf '%s\n' $DETECTOR_PKGS | tr '\n' '|' | sed -e 's/|$//' -e 's/\./\\./g'
+    _detector_pkgs | sed -e 's/\./\\./g' | tr '\n' '|' | sed -e 's/|$//'
+}
+
+# 只在日志里点出"固定表之外、按名字族补进来的"包，便于别的机型反馈时直接看到
+# 我们漏了哪个 id；没有额外命中就什么都不写，保持日志安静。
+_log_detector_extras() {
+    local extras
+    extras=$(_detector_pkgs | grep -vxF -e com.eltavine.duckdetector -e com.studio.duckdetector \
+        -e com.chunqiunativecheck -e chunqiu.safe.detector -e com.maple.detect \
+        -e io.github.vvb2060.keyattestation -e io.github.vvb2060.mahoshojo \
+        -e io.github.qwq233.keyattestation -e com.reveny.nativecheck -e com.zhenxi.hunter \
+        -e io.liankong.riskdetector -e luna.safe.luna -e icu.nullptr.nativetest \
+        -e com.android.nativetest 2>/dev/null | tr '\n' ' ')
+    [ -n "$extras" ] && log_line "INFO target.txt: extra detectors covered: $extras"
+    return 0
 }
 
 # 定位 ta-enhanced 可执行文件。2026-11-18 修：原来只有 module 根下 `bin/ta-enhanced`
@@ -324,7 +376,8 @@ apply_detector_routing() {
         if [ "$_want" = "on" ]; then
             # 必须带 `!`：强制 GENERATE，才会用 keybox 现签一条 Google 根的链；
             # 裸名（AUTO）在 TEE 可用时走 PATCH，链还是厂商根，检测工具不认。
-            for _pkg in $DETECTOR_PKGS; do
+            # 列表来自 _detector_pkgs：固定表 + 运行时按名字族发现的同族包。
+            for _pkg in $(_detector_pkgs); do
                 printf '%s!\n' "$_pkg" >> "$_tmp"
             done
         fi
@@ -340,6 +393,8 @@ apply_detector_routing() {
         printf '%s %s\n' "$_want" "$_reason" > "$RUNTIME/.detector_route" 2>/dev/null
         log_line "INFO target.txt: verifier routing $_want ($_reason)"
     fi
+    [ "$_want" = "on" ] && _log_detector_extras
+    return 0
 }
 
 # ---------------------------------------------------------------------------

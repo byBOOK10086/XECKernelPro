@@ -41,6 +41,27 @@ Maple 的 TEE／引导状态类项目拿到真实未锁 TEE，大面积报红。
 TAKR-48（6 天）+ TAKR-47（3 天）两箱池；发布门禁
 `python scripts/check_keybox_freshness.py` 通过（主箱 6 天、末箱 3 天，链/密钥/吊销均过）。
 
+### 检测器覆盖：固定表之外再按名字族发现（target / scoop 那一环）
+
+引擎的拦截是**白名单**：不在 `target.txt`（进而不在 `injector.toml` 的 `scoop`）里的应用
+会被整包跳过，直接拿真实 TEE——这正是 Maple 那类工具报 TEE／启动状态矛盾的主因之一。
+旧实现只认 `DETECTOR_PKGS` 里的 14 个固定包名，Maple 改包名、出分身版或别的机型预装
+同族检测器时会整类漏掉。改动：
+
+- `_detector_pkgs()`：固定表 **∪** 已安装且命中名字族（`maple|duckdetect|chunqiu|momo|
+  keyattestation|nativecheck|nativetest|hunter|riskdetect|luna|integritycheck|tbsafety|
+  playintegrity`）的包；命中项与固定表一样带 `!` 写入（强制 GENERATE，才会用 keybox 现签
+  Google 根的链）。
+- 结果缓存在 `$RUNTIME/.detector_pkgs`（15 分钟、只增不减）：`pm list packages` 会拉起
+  Java 进程，是 Maple syscall 计时项的噪声源，不能每 15s 跑一次；缓存累积还能保证卸载
+  后残留的 `包名!` 仍会被 `_detector_re` 剥掉。
+- 路由关闭时（keybox 不健康）按同一份动态正则把三种写法（裸名 / `!` / `?`）全部剥掉，
+  不会留下"指向过期链"的注入项。
+- `.engine.log` 的覆盖取证新增 `maple covered=yes/no`，并单独打出固定表之外补进来的包名，
+  别的机型反馈时可直接看出漏了哪个 id。
+- 回归：`scripts/test_tee_reliability.py` 新增 `DetectorRoutingTests`（健康路由覆盖已知+
+  未来 id、非健康路由剥净、`pm` 坏掉时仍用缓存），CI 的 TEE 载体回归里一起跑。
+
 ### 分区保护（管理器开关，默认关）：把扫描器从固定小表里放出来
 
 12-01 真机开保护直接返回 `retval=-75`（`-EOVERFLOW`）。根因是扫描器把保护对象塞进

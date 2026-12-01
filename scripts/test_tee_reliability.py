@@ -172,5 +172,100 @@ bash "$FIXTURE/injection-status.sh"
         self.assertEqual(self.probe('normal maps', pids=''), 1)
 
 
+class DetectorRoutingTests(unittest.TestCase):
+    """apply_detector_routing() must own every detector, including unknown ids.
+
+    A detector that is missing from target.txt (and therefore from the engine's
+    scoop) is skipped entirely and sees the real TEE, which is the usual reason
+    Maple reports TEE/boot-state contradictions. The fixed list cannot cover a
+    renamed or forked build, so routing also discovers installed packages by
+    name family; this pins that behaviour.
+    """
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory(prefix='detector-test-')
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name)
+        for name in ['runtime', 'data', 'module', 'bin']:
+            (self.root / name).mkdir()
+        for name in ['engineconf.sh', 'keybox-feed.sh']:
+            (self.root / 'module' / name).write_text(
+                (CARRIER / name).read_text(encoding='utf-8'), encoding='utf-8', newline='\n'
+            )
+        self.write_pm(['com.maple.detect', 'com.maple.detect.next', 'com.android.chrome'])
+
+    def write_pm(self, packages):
+        body = '#!/bin/sh\n' + ''.join('echo "package:%s"\n' % p for p in packages) + 'exit 0\n'
+        (self.root / 'bin' / 'pm').write_text(body, encoding='utf-8', newline='\n')
+        (self.root / 'bin' / 'pm').chmod(0o755)
+
+    def route(self, route_text, target='wu.keyChain.test\ncom.example.keep\n'):
+        self.write('runtime/target.txt', target)
+        self.write('data/target.txt', target)
+        script = r'''
+RUNTIME="$FIXTURE/runtime"
+DATA="$FIXTURE/data"
+MODPATH="$FIXTURE/module"
+OMK_DIR="$FIXTURE/omk"
+PATH="$(cygpath -u "$FIXTURE" 2>/dev/null || printf "%s" "$FIXTURE")/bin:$PATH"
+export RUNTIME DATA MODPATH OMK_DIR PATH
+log_line() { :; }
+. "$MODPATH/engineconf.sh"
+_route_decision() { echo "ROUTE_TEXT"; }
+apply_detector_routing
+sync_scoop
+'''.replace('ROUTE_TEXT', route_text)
+        result = self.run_shell(script)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return result
+
+    def write(self, name, value):
+        (self.root / name).write_text(value, encoding='utf-8', newline='\n')
+
+    def run_shell(self, code):
+        self.write('run.sh', code)
+        env = dict(os.environ, FIXTURE=self.root.as_posix())
+        return subprocess.run(
+            [BASH, (self.root / 'run.sh').as_posix()],
+            env=env, capture_output=True, text=True, timeout=60,
+        )
+
+    def target(self):
+        return (self.root / 'runtime' / 'target.txt').read_text(encoding='utf-8').splitlines()
+
+    def scoop(self):
+        text = (self.root / 'omk' / 'injector.toml').read_text(encoding='utf-8')
+        body = text.split('scoop = [', 1)[1].split(']', 1)[0]
+        return [line.strip().strip(',').strip('"') for line in body.splitlines() if '"' in line]
+
+    def test_healthy_route_covers_known_and_future_detector_ids(self):
+        self.route('on 6 google_rkp')
+        target = self.target()
+        self.assertIn('com.maple.detect!', target)
+        self.assertIn('com.maple.detect.next!', target)
+        self.assertIn('com.example.keep', target)
+        scoop = self.scoop()
+        self.assertIn('com.maple.detect', scoop)
+        self.assertIn('com.maple.detect.next', scoop)
+        self.assertIn('wu.keyChain.test', scoop)
+
+    def test_unhealthy_route_strips_every_detector_variant(self):
+        target = 'com.maple.detect!\nio.github.vvb2060.keyattestation?\ncom.example.keep\n'
+        self.route('off keybox-invalid', target=target)
+        lines = self.target()
+        self.assertEqual(lines, ['com.example.keep'])
+        self.assertNotIn('com.maple.detect', self.scoop())
+
+    def test_detector_cache_survives_a_broken_pm(self):
+        self.route('on 6 google_rkp')
+        cache = self.root / 'runtime' / '.detector_pkgs'
+        self.assertTrue(cache.is_file())
+        # A later routing pass must not depend on pm succeeding again.
+        (self.root / 'bin' / 'pm').write_text('#!/bin/sh\nexit 1\n', encoding='utf-8', newline='\n')
+        (self.root / 'bin' / 'pm').chmod(0o755)
+        self.route('on 6 google_rkp')
+        self.assertIn('com.maple.detect.next!', self.target())
+
+
 if __name__ == '__main__':
     unittest.main(verbosity=2)
