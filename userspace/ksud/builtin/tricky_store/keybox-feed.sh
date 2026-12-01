@@ -245,6 +245,53 @@ refresh_keybox_if_stale() (
         feed_status installed-runtime-unconfirmed
         return 0
     done
+    # Community fallback (2026-12-01): every configured mirror source was
+    # rejected, but public catalogs keep rotating short-lived RKP boxes. Only a
+    # box that our own validator + denylist accepts is installed, and only when
+    # the live copy is still what the caller observed (no concurrent edits).
+    if [ -f "$MODPATH/keybox-community.sh" ]; then
+        community="$work/community"
+        rm -rf "$community"
+        community_report=$(sh "$MODPATH/keybox-community.sh" "$community" 2>/dev/null) || community_report=
+        if [ -n "$community_report" ] && [ -s "$community/keybox.xml" ]; then
+            set -- $community_report
+            pick_days=${2:--999}
+            pick_root=${3:-unknown}
+            pick_role=${4:-community}
+            payload="$community/keybox.xml"
+            if cmp -s "$payload" "$live"; then
+                feed_status community-current
+                return 0
+            fi
+            if feed_validate "$payload"; then
+                candidate=$(feed_sha "$payload") || candidate=
+                if [ -n "$candidate" ] && [ "$(feed_sha "$live")" = "$live_sha" ]; then
+                    cp -p "$live" "$RUNTIME/.keybox-feed.backup" || return 1
+                    rm -f "$RUNTIME/.keybox-feed.owner-backup"
+                    if [ -f "$RUNTIME/.keybox_feed.installed" ]; then
+                        cp -p "$RUNTIME/.keybox_feed.installed" "$RUNTIME/.keybox-feed.owner-backup" || return 1
+                    fi
+                    printf '%s\n' "$candidate" > "$RUNTIME/.keybox-feed.pending" || return 1
+                    cp -f "$payload" "$work/live.new" && chmod 644 "$work/live.new" || { feed_recover; return 1; }
+                    mv -f "$work/live.new" "$live" || { feed_recover; return 1; }
+                    _mirror_keybox_unlocked || { feed_recover; return 1; }
+                    printf '%s\n' "$candidate" > "$RUNTIME/.keybox_feed.installed" || { feed_recover; return 1; }
+                    rm -f "$RUNTIME/.keybox-feed.pending"
+                    printf '%s\n' "$now" > "$RUNTIME/.keybox-feed.last-install"
+                    report_now=$(_keybox_health_line) || report_now=
+                    if [ -n "$report_now" ]; then
+                        set -- $report_now
+                        _keybox_stamp_write "$candidate" "${2:--999}" "${3:-unknown}" "community" "community" "$(feed_sha "$MODPATH/keybox.xml")"
+                    else
+                        _keybox_stamp_write "$candidate" "$pick_days" "$pick_root" "community" "community" "$(feed_sha "$MODPATH/keybox.xml")"
+                    fi
+                    log_line "INFO keybox: installed community fallback ($pick_role $pick_days d root=$pick_root)"
+                    feed_status installed-runtime-unconfirmed
+                    return 0
+                fi
+            fi
+        fi
+    fi
     feed_status no-usable-candidate
     return 1
 )
@@ -281,7 +328,7 @@ refresh_keybox_if_stale() (
 
 KEYBOX_MIN_DAYS=${KEYBOX_MIN_DAYS:-1}            # 可用下限：剩不到 1 整天的箱子不再拿来签名
 KEYBOX_IMPROVE_DAYS=${KEYBOX_IMPROVE_DAYS:-3}    # 换箱必须带来的剩余天数增量（防抖）
-KEYBOX_FEED_MIN_DAYS=${KEYBOX_FEED_MIN_DAYS:-7}  # 从镜像拉到的新箱至少要剩这么多天
+KEYBOX_FEED_MIN_DAYS=${KEYBOX_FEED_MIN_DAYS:-2}  # 镜像/社区候选下限；RKP 箱只活 12~14 天，7 天门槛会把可用新箱全部拒掉
 
 # 已知被吊销的叶子序列号（小写十六进制，无前导零；与 ta 输出的 leaf_serial 同格式）。
 _xec_denylist() {

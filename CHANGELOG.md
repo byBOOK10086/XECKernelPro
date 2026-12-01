@@ -4,6 +4,52 @@
 
 ---
 
+## v31457 · 2026-12-01 · 首次安装即完美：keybox 供应链自愈（社区目录回退）
+
+> 类型：供应链通用化 + 首次安装自愈（无 UAPI 变更；本轮真机复测待重新 root 后执行）
+
+### 背景：新用户装完就是红的
+
+内置池的两份箱子到 12-01 双双不可用：`Yurikey72` 叶子 2026-12-01 02:19 UTC 到期，
+`Yurikey58` 链签名校验失败（hop 0→1）。`scripts/check_keybox_freshness.py` 直接判
+「不可用于发布」。也就是说任何人这时候刷进来，`service.sh` 首启只能 seed 这一池死箱，
+`ta-enhanced` health 判 expired/invalid → `apply_detector_routing` 落 `off` →
+Maple 的 TEE／引导状态类项目拿到真实未锁 TEE，大面积报红。上一版 31456 修的是
+「有可用箱时不要误判 off」，这一版补的是「根本没有可用箱时怎么办」。
+
+### keybox 社区目录回退（新增 `builtin/tricky_store/keybox-community.sh`）
+
+- 当**所有**配置的镜像源都被拒绝（或首启 seed 失败、live 缺失）时，从公共 Spectre 目录
+  （Integrity-Box 同源）取一份新的 RKP 箱：解乱序 base64 → `ta-enhanced keybox validate`
+  → 复核 `root_type`/剩余天数 → 才落盘；`revoked`/`softbanned`/非 RKP 直接跳过。
+- 只在自己仍是「调用者看到的那份 live」时才写（sha 比对 + `.keybox-feed.pending` 日志 +
+  `feed_recover` 回滚），不会覆盖用户手放的箱子；安装成功后仍走 `mirror_keybox` →
+  OMK，并写 `.keybox_feed.installed` / stamp，路由由 worker 在换箱后立即重算。
+- 挂了不会影响开机：拿不到就保持原状，`feed_status` 记 `no-usable-candidate`，60s 后
+  worker 再试（首启每 4 个 tick 一轮），网络晚到也能自愈。
+
+### 其余两处让「装完就可用」成立的修复
+
+- `KEYBOX_FEED_MIN_DAYS` 默认 `7` → `2`：RKP 社区箱通常只剩 12~14 天，7 天门槛会把
+  刚上游换下来的可用新箱全部判成 candidate-too-short（12-01 实测 TAKR-48/47 被拒）。
+- `service.sh` seed 增加直接 `cp` 重试（3 次）：`stage_file` 偶发失败会把首启 live 留空，
+  是 12-01「failed to seed from bundled copy」的直接原因；重试后仍失败才交给上面的社区回退。
+
+### 随包池刷新
+
+`builtin/tricky_store/keybox.xml` 与 `manager/.../assets/xec_keybox.xml` 换成当前可用的
+TAKR-48（6 天）+ TAKR-47（3 天）两箱池；发布门禁
+`python scripts/check_keybox_freshness.py` 通过（主箱 6 天、末箱 3 天，链/密钥/吊销均过）。
+
+### 验证
+
+- 本地：`check_keybox_freshness.py` 对两份内嵌池均为 0 error；池文件与 feed 产物
+  `_scratch/keybox-mirror/spectre-feed/xec-pool.xml` 一致（sha 参与 CI 门禁）。
+- 设备侧脚本（spectre 目录→解码→validate）此前已在真机跑通（`ok 6 google_rkp TAKR 48`）；
+  本轮因设备恢复出厂、root 未装，**首启全自动路径与 Maple 全绿复测未执行**，列为下一步。
+
+---
+
 ## v31456 · 2026-11-30 · 现场事故修复：keybox 到期窗口 / syscall 时延边界
 
 > 类型：故障修复 + 时序侧信道处置（无 UAPI 变更；真机未验证）

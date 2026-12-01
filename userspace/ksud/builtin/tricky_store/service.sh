@@ -247,11 +247,44 @@ _KB_STAMP="$RUNTIME/.keybox_shipped"
 _KB_OMK="$OMK/keybox.xml"
 
 if [ ! -f "$_KB_LIVE" ]; then
+    seeded=0
     if stage_file "$_KB_SHIPPED" "$_KB_LIVE" 644; then
+        seeded=1
+    else
+        # 2026-12-01 device regression: stage_file occasionally failed while a
+        # concurrent worker touched the same directory. Retry with a direct
+        # copy before declaring the seed lost.
+        for _ in 1 2 3; do
+            sleep 1
+            if cp -f "$_KB_SHIPPED" "$_KB_LIVE" 2>/dev/null && chmod 644 "$_KB_LIVE" 2>/dev/null; then
+                seeded=1
+                break
+            fi
+        done
+    fi
+    if [ "$seeded" = 1 ]; then
         log_line "INFO keybox: seeded from bundled pool ($(_kb_box_count "$_KB_LIVE") box(es), first DeviceID=$(_kb_device_id "$_KB_LIVE") sha=$(_kb_sha "$_KB_LIVE"))"
     else
         log_line "ERROR keybox: failed to seed from bundled copy"
     fi
+fi
+if [ ! -f "$_KB_LIVE" ] && [ -f "$MODPATH/keybox-community.sh" ]; then
+    # The bundled pool may contain only expired/broken boxes (the exact 12-01
+    # incident). Do not leave the engine without a keybox: fetch one from the
+    # community fallback now; selection/routing below will use it.
+    community_dir="$RUNTIME/.community-seed.$$"
+    rm -rf "$community_dir"
+    community_report=$(sh "$MODPATH/keybox-community.sh" "$community_dir" 2>/dev/null) || community_report=
+    if [ -n "$community_report" ] && [ -s "$community_dir/keybox.xml" ]; then
+        if cp -f "$community_dir/keybox.xml" "$_KB_LIVE" 2>/dev/null && chmod 644 "$_KB_LIVE" 2>/dev/null; then
+            log_line "INFO keybox: seeded from community fallback ($community_report)"
+        else
+            log_line "ERROR keybox: community fallback copy failed"
+        fi
+    else
+        log_line "WARN keybox: community fallback unavailable"
+    fi
+    rm -rf "$community_dir"
 fi
 _kb_ship_sha=$(_kb_sha "$_KB_SHIPPED")
 _kb_prev_ship=$(cat "$_KB_STAMP" 2>/dev/null)
