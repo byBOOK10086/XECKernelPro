@@ -57,6 +57,17 @@ CASES = {
         ("kernel/feature/partition_guard.c", "pg_device_ro"),
         ("kernel/feature/partition_guard.c", "pg_set_device_ro"),
     ],
+    "partition_scan": [
+        ("kernel/feature/partition_guard.c", "pg_partition_bit"),
+        ("kernel/feature/partition_guard.c", "pg_scan_error"),
+        ("kernel/feature/partition_guard.c", "pg_path_seen"),
+        ("kernel/feature/partition_guard.c", "pg_record_name"),
+        ("kernel/feature/partition_guard.c", "pg_enqueue_dir"),
+        ("kernel/feature/partition_guard.c", "pg_actor"),
+        ("kernel/feature/partition_guard.c", "pg_is_partition_alias_path"),
+        ("kernel/feature/partition_guard.c", "pg_scan_dir"),
+        ("kernel/feature/partition_guard.c", "pg_collect_stats"),
+    ],
     "partition_devices": [
         ("kernel/feature/partition_guard.c", "pg_resolve_locked"),
         ("kernel/feature/partition_guard.c", "pg_update_ro_locked"),
