@@ -14,6 +14,10 @@ pub enum FeatureId {
     SelinuxHide = 4,
     // 5 was webview_zygote_umount (v3.3.0), keep it unused so stale configs don't apply
     ShellSuAdbOnly = 6,
+    // Registered by kernel/policy/superkey.c and driven by the manager over JNI.
+    // Deliberately absent from `ALL`: the guard is volatile (a reboot disarms
+    // it), so replaying it from the feature config would silently re-arm it.
+    SuperkeyGuard = 7,
     PartitionGuard = 8,
 }
 
@@ -36,6 +40,7 @@ impl FeatureId {
             3 => Some(Self::AdbRoot),
             4 => Some(Self::SelinuxHide),
             6 => Some(Self::ShellSuAdbOnly),
+            7 => Some(Self::SuperkeyGuard),
             8 => Some(Self::PartitionGuard),
             _ => None,
         }
@@ -49,6 +54,7 @@ impl FeatureId {
             Self::AdbRoot => "adb_root",
             Self::SelinuxHide => "selinux_hide",
             Self::ShellSuAdbOnly => "shell_su_adb_only",
+            Self::SuperkeyGuard => "superkey_guard",
             Self::PartitionGuard => "partition_guard",
         }
     }
@@ -71,6 +77,9 @@ impl FeatureId {
             Self::ShellSuAdbOnly => {
                 "Shell SU ADB Only - when shell is granted root, additionally require the process to be spawned by adbd or a KernelSU root process (ksu domain)"
             }
+            Self::SuperkeyGuard => {
+                "Superkey Guard - require superkey authentication on the driver fd before policy-mutating ioctls; volatile, a reboot disarms it"
+            }
             Self::PartitionGuard => {
                 "Partition Guard - protect the full discovered partition set, aliases and mounted system/vendor/data contents; devtmpfs stays writable but /dev block aliases remain raw-write-only. Boot scripts run before protection is armed, and volume-down safe mode skips it for one boot without changing the saved intent"
             }
@@ -86,6 +95,7 @@ pub fn parse_feature_id(name: &str) -> Result<FeatureId> {
         "adb_root" | "3" => Ok(FeatureId::AdbRoot),
         "selinux_hide" | "4" => Ok(FeatureId::SelinuxHide),
         "shell_su_adb_only" | "6" => Ok(FeatureId::ShellSuAdbOnly),
+        "superkey_guard" | "7" => Ok(FeatureId::SuperkeyGuard),
         "partition_guard" | "8" => Ok(FeatureId::PartitionGuard),
         _ => bail!("Unknown feature: {name}"),
     }

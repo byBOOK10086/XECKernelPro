@@ -53,11 +53,19 @@ pub fn capture() -> State {
         && matches!(verified.as_str(), "orange" | "red")
         && vbmeta.eq_ignore_ascii_case("unlocked");
 
-    let state = if unlocked {
+    let verdict = if unlocked {
         State::Unlocked
     } else {
         State::Locked
     };
+    // The property view is rewritten to the locked view by bootstate::apply(),
+    // so a second capture in the same boot (late-load after the pass ran, a
+    // manual `late-load` rerun) would read the spoofed triple. Never downgrade
+    // an unlocked verdict that this very boot already produced.
+    if verdict == State::Locked && state() == State::Unlocked {
+        info!("boot_gate: keeping the unlocked verdict captured earlier this boot");
+        return State::Unlocked;
+    }
     let boot_id = current_boot_id();
     let body = format!(
         "unlocked={}\nboot_id={boot_id}\nflash={flash}\nverified={verified}\nvbmeta={vbmeta}\n",
@@ -68,9 +76,9 @@ pub fn capture() -> State {
     }
     info!(
         "boot_gate: {} (flash.locked={flash:?} verifiedbootstate={verified:?} vbmeta={vbmeta:?})",
-        state.as_str()
+        verdict.as_str()
     );
-    state
+    verdict
 }
 
 /// Gate verdict captured on this boot. A missing file, an unreadable one, or a
