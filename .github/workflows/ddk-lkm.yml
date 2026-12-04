@@ -109,6 +109,9 @@ jobs:
 
     - name: Upload kernelsu.ko artifact
       uses: actions/upload-artifact@v7
+      # Artifact storage quota is an account-level limit, not a compiler result:
+      # let the x64 build and the other KMIs run even when the upload is refused.
+      continue-on-error: true
       with:
         name: aarch64-${{ inputs.kmi }}-lkm
         path: /github/workspace/out/aarch64/${{ inputs.kmi }}_kernelsu.ko
@@ -214,6 +217,7 @@ jobs:
         
     - name: Upload x64 kernelsu.ko artifact
       uses: actions/upload-artifact@v7
+      continue-on-error: true
       with:
         name: x86_64-${{ inputs.kmi }}-lkm
         path: /github/workspace/out/x86_64/${{ inputs.kmi }}_kernelsu.ko
