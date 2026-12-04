@@ -31,15 +31,15 @@
 #include "util.h"
 
 #define PG_MAX_DEPTH 4
-#define PG_MAX_DIRS 24
+#define PG_MAX_DIRS 128
 /* 222 distinct by-name aliases were observed on a real device; the old 192
  * limit silently truncated the set and still armed the guard (fail-open). */
-#define PG_MAX_NAMES 256
+#define PG_MAX_NAMES 768
 /* Linux allows NAME_MAX=255; mapper names of 32/35 bytes were rejected by the
  * old 32-byte limit. Only the basename is stored, never the full path. */
 #define PG_NAME_LEN 64
 #define PG_SCAN_PATH_LEN 256
-#define PG_MAX_PATHS 64
+#define PG_MAX_PATHS 512
 #define PG_PATH_LEN 128
 #define PG_MAX_FS 8
 
@@ -135,6 +135,7 @@ struct pg_scan_state {
     u8 *pending_depth;
     u32 pending_count;
     char (*names)[PG_NAME_LEN];
+    const char **name_parent;
     u32 name_count;
     char (*selected_paths)[PG_PATH_LEN];
     u64 *selected_masks;
@@ -176,13 +177,17 @@ static u64 pg_partition_bit(const char *name, int namelen)
     return 0;
 }
 
-static bool pg_name_seen(struct pg_scan_state *state, const char *name, int namelen)
+/* Deduplicate only within the same directory. Two different directories (or the
+ * root /dev/block listing) may legitimately expose the same basename for two
+ * distinct block devices; the resolver merges by dev_t afterwards. */
+static bool pg_name_seen(struct pg_scan_state *state, const char *parent, const char *name, int namelen)
 {
     u32 i;
     size_t name_len = namelen;
 
     for (i = 0; i < state->name_count; i++) {
-        if (strlen(state->names[i]) == name_len && !memcmp(state->names[i], name, name_len)) {
+        if (state->name_parent[i] == parent && strlen(state->names[i]) == name_len &&
+            !memcmp(state->names[i], name, name_len)) {
             return true;
         }
     }
@@ -203,7 +208,7 @@ static void pg_record_name(struct pg_scan_state *state, const char *parent, cons
         state->scan_errors++;
         return;
     }
-    if (pg_name_seen(state, name, namelen)) {
+    if (pg_name_seen(state, parent, name, namelen)) {
         return;
     }
     if (state->name_count >= PG_MAX_NAMES) {
@@ -215,6 +220,7 @@ static void pg_record_name(struct pg_scan_state *state, const char *parent, cons
     name_len = namelen;
     memcpy(state->names[state->name_count], name, name_len);
     state->names[state->name_count][name_len] = '\0';
+    state->name_parent[state->name_count] = parent;
     state->name_count++;
     state->partition_count++;
 
@@ -279,6 +285,9 @@ static PG_FILLDIR_RETURN pg_actor(struct dir_context *ctx, const char *name, int
         if (d_type != DT_DIR) {
             pg_record_name(dir->state, dir->path, name, namelen);
         }
+    } else if (d_type == DT_BLK && dir->depth == 0) {
+        /* Partitions exposed directly as /dev/block/sdX with no alias dir. */
+        pg_record_name(dir->state, dir->path, name, namelen);
     } else if ((d_type == DT_DIR || d_type == DT_UNKNOWN) && dir->depth < PG_MAX_DEPTH) {
         pg_enqueue_dir(dir->state, dir->path, dir->depth + 1, name, namelen);
     }
@@ -356,6 +365,7 @@ static void pg_scan_state_free(struct pg_scan_state *state)
     kvfree(state->pending);
     kvfree(state->pending_depth);
     kvfree(state->names);
+    kvfree(state->name_parent);
     kvfree(state->selected_paths);
     kvfree(state->selected_masks);
     kfree(state);
@@ -374,10 +384,11 @@ static int pg_scan_state_alloc(struct pg_scan_state **out)
     state->pending = kvmalloc_array(PG_MAX_DIRS, PG_SCAN_PATH_LEN, GFP_KERNEL);
     state->pending_depth = kvmalloc_array(PG_MAX_DIRS, sizeof(u8), GFP_KERNEL);
     state->names = kvmalloc_array(PG_MAX_NAMES, PG_NAME_LEN, GFP_KERNEL);
+    state->name_parent = kvmalloc_array(PG_MAX_NAMES, sizeof(*state->name_parent), GFP_KERNEL);
     state->selected_paths = kvmalloc_array(PG_MAX_PATHS, PG_PATH_LEN, GFP_KERNEL);
     state->selected_masks = kvmalloc_array(PG_MAX_PATHS, sizeof(u64), GFP_KERNEL);
-    if (!state->pending || !state->pending_depth || !state->names || !state->selected_paths ||
-        !state->selected_masks) {
+    if (!state->pending || !state->pending_depth || !state->names || !state->name_parent ||
+        !state->selected_paths || !state->selected_masks) {
         pg_scan_state_free(state);
         return -ENOMEM;
     }
@@ -719,42 +730,6 @@ static bool pg_block_write_denied(dev_t dev)
     return pg_disk_has_protected(dev);
 }
 
-/* FILES bit: freeze normal writes on the mounted system/vendor/data filesystems
- * that sit on protected partitions. Root and the manager stay writable so the
- * module pipeline, boot scripts and the UI can still turn the guard off. */
-static bool pg_file_write_denied(struct inode *inode, int mask)
-{
-    u32 i;
-    u32 count;
-    dev_t sb_dev;
-
-    if (!(mask & MAY_WRITE) || !inode || S_ISBLK(inode->i_mode)) {
-        return false;
-    }
-    if (!READ_ONCE(pg_enabled)) {
-        return false;
-    }
-    if (!(READ_ONCE(pg_armed_mask) & KSU_PARTITION_GUARD_FILES)) {
-        return false;
-    }
-    if (!inode->i_sb) {
-        return false;
-    }
-    /* Contract: the mounted protected content is frozen for every caller. Any
-     * exemption here (root, manager, inode owner) would let the protected set be
-     * rewritten, so there is none. The escape hatch is the two-second
-     * volume-down rescue or disabling the feature, not a per-uid bypass. */
-    smp_rmb();
-    sb_dev = inode->i_sb->s_dev;
-    count = READ_ONCE(pg_fs_dev_count);
-    for (i = 0; i < count; i++) {
-        if (READ_ONCE(pg_fs_devts[i]) == sb_dev) {
-            return true;
-        }
-    }
-    return false;
-}
-
 static DEFINE_RATELIMIT_STATE(pg_deny_rl, HZ, 10);
 
 static int pg_deny(dev_t dev, const char *operation)
@@ -795,6 +770,12 @@ static struct ksu_lsm_hook pg_file_hook;
 static struct ksu_lsm_hook pg_mmap_hook;
 static struct ksu_lsm_hook pg_mprotect_hook;
 static struct ksu_lsm_hook pg_ioctl_hook;
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 8, 0)
+/* 6.8 split compat ioctls into their own LSM entry. Best effort: if the symbol
+ * is absent on a given KMI the native hook still covers the 64-bit path. */
+static struct ksu_lsm_hook pg_compat_ioctl_hook;
+static bool pg_compat_ioctl_installed;
+#endif
 
 static int pg_inode_permission_entry(struct inode *inode, int mask)
 {
@@ -806,8 +787,8 @@ static int pg_inode_permission_entry(struct inode *inode, int mask)
     if (S_ISBLK(inode->i_mode) && (mask & MAY_WRITE) && pg_block_write_denied(inode->i_rdev)) {
         return pg_deny(inode->i_rdev, "inode_permission:write");
     }
-    if (pg_file_write_denied(inode, mask)) {
-        return pg_deny_file("inode_permission:file_write");
+    if (ksu_partition_guard_files_denied(inode, mask)) {
+        return pg_deny_file("inode_permission:filesystem");
     }
     return original ? original(inode, mask) : 0;
 }
@@ -830,8 +811,8 @@ static int pg_file_permission_entry(struct file *file, int mask)
     if (S_ISBLK(inode->i_mode) && (mask & MAY_WRITE) && pg_block_write_denied(inode->i_rdev)) {
         return pg_deny(inode->i_rdev, "file_permission:write");
     }
-    if (pg_file_write_denied(inode, mask)) {
-        return pg_deny_file("file_permission:file_write");
+    if (ksu_partition_guard_files_denied(inode, mask)) {
+        return pg_deny_file("file_permission:filesystem");
     }
     return original ? original(file, mask) : 0;
 }
@@ -854,7 +835,7 @@ static bool pg_shared_write_mapping_denied(struct file *file, unsigned long prot
         smp_rmb();
         return pg_block_write_denied(inode->i_rdev);
     }
-    return pg_file_write_denied(inode, MAY_WRITE);
+    return ksu_partition_guard_files_mapping_denied(inode);
 }
 
 static int pg_mmap_file_entry(struct file *file, unsigned long reqprot, unsigned long prot, unsigned long flags)
@@ -907,6 +888,9 @@ static int pg_file_ioctl_entry(struct file *file, unsigned int cmd, unsigned lon
     inode = file_inode(file);
     if (!inode) {
         return original ? original(file, cmd, arg) : 0;
+    }
+    if (ksu_partition_guard_files_ioctl_denied(inode)) {
+        return pg_deny_file("file_ioctl:filesystem");
     }
 
     switch (cmd) {
@@ -979,6 +963,15 @@ static int pg_install_hooks_locked(void)
     if (ret) {
         goto fail_mprotect;
     }
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 8, 0)
+    pg_compat_ioctl_hook = (struct ksu_lsm_hook)KSU_LSM_HOOK_INIT(file_ioctl_compat, "selinux_file_ioctl_compat",
+                                                                 pg_file_ioctl_entry, 0);
+    if (ksu_lsm_hook(&pg_compat_ioctl_hook) == 0) {
+        pg_compat_ioctl_installed = true;
+    } else {
+        pr_warn("partition_guard: compat ioctl hook unavailable on this kernel\n");
+    }
+#endif
 
     pg_hooks_installed = true;
     return 0;
@@ -1001,6 +994,12 @@ static void pg_uninstall_hooks_locked(void)
     if (!pg_hooks_installed) {
         return;
     }
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 8, 0)
+    if (pg_compat_ioctl_installed) {
+        ksu_lsm_unhook(&pg_compat_ioctl_hook);
+        pg_compat_ioctl_installed = false;
+    }
+#endif
     ksu_lsm_unhook(&pg_ioctl_hook);
     ksu_lsm_unhook(&pg_mprotect_hook);
     ksu_lsm_unhook(&pg_mmap_hook);
@@ -1017,6 +1016,7 @@ static int pg_disable_locked(bool clear_ro)
     WRITE_ONCE(pg_activating, false);
     smp_wmb();
     ksu_partition_guard_key_window(false);
+    ksu_partition_guard_files_disable();
     if (clear_ro && pg_resolved_count) {
         ret = pg_update_ro_locked(false);
     }
@@ -1163,8 +1163,9 @@ static int pg_enable_locked(u64 protected_mask)
     WRITE_ONCE(pg_activating, true);
     smp_wmb();
 
-    paths = kcalloc(PG_MAX_PATHS, PG_PATH_LEN, GFP_KERNEL);
-    if (!paths) {
+    paths = kvmalloc_array(PG_MAX_PATHS, PG_PATH_LEN, GFP_KERNEL);
+    masks = kvmalloc_array(PG_MAX_PATHS, sizeof(*masks), GFP_KERNEL);
+    if (!paths || !masks) {
         ret = -ENOMEM;
         goto out;
     }
@@ -1236,6 +1237,16 @@ static int pg_enable_locked(u64 protected_mask)
         }
         goto clear_activation;
     }
+    ret = ksu_partition_guard_files_prepare(pg_fs_devts, pg_fs_dev_count, protected_mask);
+    if (ret) {
+        int rb = pg_update_ro_locked(false);
+
+        if (rb) {
+            pr_err("partition_guard: file-layer rollback incomplete (%d); keeping references\n", rb);
+            keep_refs = true;
+        }
+        goto clear_activation;
+    }
     for (i = 0; i < pg_resolved_count; i++) {
         struct block_device *bdev = I_BDEV(pg_block_files[i]->f_mapping->host);
 
@@ -1286,7 +1297,8 @@ clear_activation:
 out:
     WRITE_ONCE(pg_activating, false);
     smp_wmb();
-    kfree(paths);
+    kvfree(paths);
+    kvfree(masks);
     return ret;
 }
 
@@ -1446,6 +1458,7 @@ int ksu_partition_guard_set(void __user *arg)
     saved_cred = override_creds(ksu_cred);
     ret = pg_set_enabled(cmd.enabled != 0, cmd.protected_mask);
     revert_creds(saved_cred);
+    ksu_sulog_emit_kernel_event(ret, "partition_guard", cmd.enabled ? "enable" : "disable", GFP_KERNEL);
     return ret;
 }
 
@@ -1475,6 +1488,7 @@ void __exit ksu_partition_guard_exit(void)
         pg_hooks_installed = false;
     }
     mutex_unlock(&pg_lock);
+    ksu_partition_guard_files_exit();
     ksu_partition_guard_key_exit();
     ksu_unregister_feature_handler(KSU_FEATURE_PARTITION_GUARD);
 }
