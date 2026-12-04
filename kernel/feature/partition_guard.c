@@ -101,6 +101,9 @@ static bool pg_hooks_installed;
  * never valid, so every bdev below is derived from file->f_mapping->host. */
 static struct file *pg_block_files[PG_MAX_PATHS];
 static bool pg_ro_changed[PG_MAX_PATHS];
+/* True only for devices where deny_write_access() succeeded, so the release
+ * path never calls allow_write_access() without a matching deny. */
+static bool pg_denied_writes[PG_MAX_PATHS];
 
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 1, 0)
 #define PG_FILLDIR_RETURN bool
@@ -581,7 +584,10 @@ static void pg_release_devices_locked(void)
         u32 slot = --pg_resolved_count;
 
         if (pg_block_files[slot]) {
-            allow_write_access(pg_block_files[slot]);
+            if (pg_denied_writes[slot]) {
+                allow_write_access(pg_block_files[slot]);
+                pg_denied_writes[slot] = false;
+            }
             filp_close(pg_block_files[slot], NULL);
             pg_block_files[slot] = NULL;
         }
@@ -1158,27 +1164,31 @@ static int pg_enable_locked(u64 protected_mask)
         }
         goto clear_activation;
     }
-    pg_protected_mask = protected_mask;
-    WRITE_ONCE(pg_armed_mask, protected_mask);
     for (i = 0; i < pg_resolved_count; i++) {
-        if (pg_block_files[i] && deny_write_access(pg_block_files[i])) {
-            /* Somebody already holds write access to a protected device: the
-             * check-to-arm window is not settled, so fail closed. */
+        struct block_device *bdev = I_BDEV(pg_block_files[i]->f_mapping->host);
+
+        /* If a shared writable mapping registered between the preflight check and
+         * here, the denial window was crossed: fail closed. deny_write_access()
+         * then keeps new writable opens out for the armed lifetime. */
+        if (mapping_writably_mapped(pg_bdev_mapping(bdev)) || deny_write_access(pg_block_files[i])) {
             ret = -EBUSY;
+            break;
         }
+        pg_denied_writes[i] = true;
     }
     if (ret) {
-        u32 slot;
+        int rb = pg_update_ro_locked(false);
 
-        pg_update_ro_locked(false);
-        for (slot = 0; slot < pg_resolved_count; slot++) {
-            allow_write_access(pg_block_files[slot]);
-            filp_close(pg_block_files[slot], NULL);
-            pg_block_files[slot] = NULL;
+        if (rb) {
+            pr_err("partition_guard: arm rollback incomplete (%d); keeping device references\n", rb);
+            keep_refs = true;
+        } else {
+            pg_release_devices_locked();
         }
-        pg_resolved_count = 0;
         goto clear_activation;
     }
+    pg_protected_mask = protected_mask;
+    WRITE_ONCE(pg_armed_mask, protected_mask);
     smp_wmb();
     WRITE_ONCE(pg_enabled, true);
     smp_wmb();
@@ -1190,6 +1200,8 @@ static int pg_enable_locked(u64 protected_mask)
 clear_activation:
     if (!keep_refs) {
         pg_release_devices_locked();
+    } else {
+        pr_err("partition_guard: keeping %u held device references for retry\n", pg_resolved_count);
     }
     pg_path_count = 0;
     pg_missing_count = 0;

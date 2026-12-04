@@ -153,10 +153,30 @@ free:
 static void pg_key_disconnect(struct input_handle *handle)
 {
     struct pg_key_handle *key = container_of(handle, struct pg_key_handle, handle);
+    unsigned long flags;
 
-    spin_lock_irq(&pg_key_lock);
+    spin_lock_irqsave(&pg_key_lock, flags);
+    /* Remove this device's contribution before it disappears: an input device
+     * can vanish (USB/BT keys, dock) while a key is held, and a stale down count
+     * would fire the rescue on its own. */
+    if (key->down && pg_down_devices) {
+        pg_down_devices--;
+    }
+    if (key->up && pg_up_devices) {
+        pg_up_devices--;
+    }
+    key->down = false;
+    key->up = false;
     list_del(&key->node);
-    spin_unlock_irq(&pg_key_lock);
+    if (pg_key_window) {
+        if (pg_down_devices && !pg_up_devices) {
+            pg_key_pressed_at = jiffies;
+            mod_delayed_work(system_wq, &pg_hold_work, msecs_to_jiffies(PG_HOLD_MS));
+        } else {
+            cancel_delayed_work(&pg_hold_work);
+        }
+    }
+    spin_unlock_irqrestore(&pg_key_lock, flags);
     if (test_bit(KEY_VOLUMEDOWN, handle->dev->keybit) && atomic_read(&pg_key_devices) > 0) {
         atomic_dec(&pg_key_devices);
     }
@@ -182,9 +202,12 @@ bool ksu_partition_guard_key_available(void)
     return READ_ONCE(pg_key_registered) && atomic_read(&pg_key_devices) > 0;
 }
 
-/* Open the rescue window exactly while the guard is armed. Closing it resets all
- * per-handle key state so a press held across close/reopen cannot swallow the
- * next rescue gesture. The worker is cancelled without waiting: this runs under
+/* Open the rescue window exactly while the guard is armed.
+ *
+ * Physical key state (per handle) is *not* cleared: a volume-up key held before
+ * the window opens must still veto the rescue, so the counts are recomputed from
+ * the real state instead of being zeroed. Closing only abandons the pending
+ * gesture; the worker is cancelled without waiting because this runs under
  * pg_lock and the worker takes that same lock for the bypass. */
 void ksu_partition_guard_key_window(bool open)
 {
@@ -196,10 +219,19 @@ void ksu_partition_guard_key_window(bool open)
     pg_down_devices = 0;
     pg_up_devices = 0;
     list_for_each_entry(key, &pg_key_handles, node) {
-        key->down = false;
-        key->up = false;
+        if (key->down) {
+            pg_down_devices++;
+        }
+        if (key->up) {
+            pg_up_devices++;
+        }
     }
-    cancel_delayed_work(&pg_hold_work);
+    if (open && pg_down_devices && !pg_up_devices) {
+        pg_key_pressed_at = jiffies;
+        mod_delayed_work(system_wq, &pg_hold_work, msecs_to_jiffies(PG_HOLD_MS));
+    } else {
+        cancel_delayed_work(&pg_hold_work);
+    }
     spin_unlock_irqrestore(&pg_key_lock, flags);
 }
 
