@@ -483,7 +483,7 @@ static bool pg_device_ro(struct block_device *bdev)
 #elif LINUX_VERSION_CODE >= KERNEL_VERSION(5, 11, 0)
     return READ_ONCE(bdev->bd_read_only);
 #else
-    return READ_ONCE(bdev->bd_part->policy);
+    return bdev->bd_part ? READ_ONCE(bdev->bd_part->policy) : false;
 #endif
 }
 
@@ -497,7 +497,10 @@ static void pg_set_device_ro(struct block_device *bdev, int readonly)
 #elif LINUX_VERSION_CODE >= KERNEL_VERSION(5, 11, 0)
     WRITE_ONCE(bdev->bd_read_only, !!readonly);
 #else
-    WRITE_ONCE(bdev->bd_part->policy, !!readonly);
+    /* 5.10 keeps the policy on hd_struct; a whole-disk bdev has no bd_part and
+     * is never part of the RO pass anyway. */
+    if (bdev->bd_part)
+        WRITE_ONCE(bdev->bd_part->policy, !!readonly);
 #endif
 }
 
@@ -562,6 +565,10 @@ static void pg_drop_mapping_refs(u32 slot, struct block_device *bdev)
         pg_denied_mappings[slot] = false;
     }
 }
+
+/* Defined below with the other dev_t hash helpers; the resolver records both
+ * partitions and parent disks while it holds the open block files. */
+static void pg_hash_add(dev_t dev);
 
 /* Arm-time pass: open and hold every selected block device, remember its
  * original RO flag and parent disk, and refuse pre-existing writable mappings.
@@ -763,29 +770,36 @@ static void pg_hash_clear(void)
     memset(pg_dev_hash, 0, sizeof(pg_dev_hash));
 }
 
-/* Resolve a dev_t without opening the device node: needed because LSM hooks get
- * a devtmpfs inode, which must never be fed to I_BDEV(). */
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 11, 0)
-static struct block_device *pg_bdev_no_open(dev_t dev)
+/* Resolve the driver name of a dev_t through /sys/dev/block/MAJ:MIN.
+ *
+ * There is no version-portable way to map a dev_t to a struct block_device
+ * from a loadable module: blkdev_get_no_open() is not exported on any KMI,
+ * bdget() is static in 5.10, blkdev_get_by_dev() changed signature in 6.6 and
+ * bdev_file_open_by_dev() only appears in 6.12. The sysfs symlink is a stable
+ * ABI: it resolves to the gendisk/partition kobject and its final dentry name
+ * is the driver name ("zram0", "loop3", "sda1"). Only a path walk is needed,
+ * no device open, so nothing here can recurse into the block layer. */
+static bool pg_pseudo_dev_lookup(dev_t dev)
 {
-    return blkdev_get_no_open(dev);
-}
+    struct path path;
+    char *name;
+    bool pseudo = false;
 
-static void pg_bdev_no_open_put(struct block_device *bdev)
-{
-    blkdev_put_no_open(bdev);
-}
-#else
-static struct block_device *pg_bdev_no_open(dev_t dev)
-{
-    return bdget(dev);
-}
+    name = kasprintf(GFP_KERNEL, "/sys/dev/block/%u:%u", MAJOR(dev), MINOR(dev));
+    if (!name) {
+        return false;
+    }
+    if (kern_path(name, LOOKUP_FOLLOW, &path) == 0) {
+        const char *base = path.dentry->d_name.name;
 
-static void pg_bdev_no_open_put(struct block_device *bdev)
-{
-    bdput(bdev);
+        if (base && (!strncmp(base, "zram", 4) || !strncmp(base, "loop", 4) || !strncmp(base, "ram", 3))) {
+            pseudo = true;
+        }
+        path_put(&path);
+    }
+    kfree(name);
+    return pseudo;
 }
-#endif
 
 /* Memory-backed pseudo devices (zram swap, loop images) are not partitions and
  * blocking them breaks swap and loop mounts, so ALL_RAW must not cover them. */
@@ -793,22 +807,6 @@ static void pg_bdev_no_open_put(struct block_device *bdev)
 static dev_t pg_allow_cache[PG_ALLOW_CACHE_SIZE];
 static u32 pg_allow_cache_count;
 static DEFINE_SPINLOCK(pg_allow_lock);
-
-static bool pg_pseudo_dev_lookup(dev_t dev)
-{
-    struct block_device *bdev = pg_bdev_no_open(dev);
-    bool pseudo = false;
-
-    if (!IS_ERR_OR_NULL(bdev)) {
-        const char *name = bdev->bd_disk ? bdev->bd_disk->disk_name : NULL;
-
-        if (name && (!strncmp(name, "zram", 4) || !strncmp(name, "loop", 4) || !strncmp(name, "ram", 3))) {
-            pseudo = true;
-        }
-        pg_bdev_no_open_put(bdev);
-    }
-    return pseudo;
-}
 
 static bool pg_pseudo_dev(dev_t dev)
 {
@@ -1280,7 +1278,7 @@ static int pg_enable_locked(u64 protected_mask, bool strict)
 {
     struct pg_scan_result scan = {};
     char (*paths)[PG_PATH_LEN];
-    u64 masks[PG_MAX_PATHS];
+    u64 *masks;
     bool keep_refs = false;
     u32 i;
     int ret;
@@ -1333,7 +1331,7 @@ static int pg_enable_locked(u64 protected_mask, bool strict)
         /* The FILES bit is not only a block discovery hint: a raw-only or
          * files-only selection must still install the file-content layer,
          * otherwise FILES silently protects nothing. */
-        ret = ksu_partition_guard_files_prepare(pg_fs_devts, pg_fs_dev_count, protected_mask, strict);
+        ret = ksu_partition_guard_files_prepare(protected_mask, strict);
         if (ret) {
             ksu_partition_guard_files_disable();
             pg_uninstall_hooks_locked();
@@ -1434,7 +1432,7 @@ static int pg_enable_locked(u64 protected_mask, bool strict)
         }
         goto clear_activation;
     }
-    ret = ksu_partition_guard_files_prepare(pg_fs_devts, pg_fs_dev_count, protected_mask, strict);
+    ret = ksu_partition_guard_files_prepare(protected_mask, strict);
     if (ret) {
         int rb = pg_update_ro_locked(false);
 
@@ -1584,7 +1582,7 @@ static int pg_feature_set(u64 value)
         return -EPERM;
     }
     if (value && ksu_is_safe_mode()) {
-        return pg_set_enabled(true, mask);
+        return pg_set_enabled(true, mask, false);
     }
 
     mutex_lock(&pg_lock);

@@ -6,6 +6,7 @@
 #include <linux/mount.h>
 #include <linux/namei.h>
 #include <linux/rcupdate.h>
+#include <linux/sched.h>
 #include <linux/slab.h>
 #include <linux/version.h>
 
@@ -54,8 +55,6 @@ static bool pg_data_super_held;
 static bool pg_files_preparing;
 static bool pg_files_ready;
 static bool pg_files_hooks_installed;
-static const dev_t *pg_prepare_devices;
-static u32 pg_prepare_device_count;
 static int pg_prepare_error;
 
 static bool pg_selected_super(struct super_block *sb)
@@ -123,7 +122,11 @@ static int pg_file_deny(struct inode *inode, const char *operation)
 static struct ksu_lsm_hook pg_setattr_hook, pg_setxattr_hook, pg_removexattr_hook;
 static struct ksu_lsm_hook pg_mount_hook, pg_umount_hook, pg_remount_hook, pg_move_hook;
 
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 3, 0)
+/* inode_setattr only gained the mnt_idmap argument in 6.9; the xattr hooks got
+ * it earlier (6.3) because the idmapped-mount work started there. Keeping the
+ * two thresholds separate matters: a replacement function whose prototype does
+ * not match the LSM slot passes compilation and then corrupts every argument. */
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 9, 0)
 #define PG_ATTR_PREFIX struct mnt_idmap *idmap,
 #define PG_ATTR_ARGS idmap,
 #else
@@ -237,14 +240,21 @@ static int pg_install_file_hooks(void)
         return 0;
 #define PG_INIT(member, variable, callback)                                                                            \
     variable = (struct ksu_lsm_hook)KSU_LSM_HOOK_INIT(member, "selinux_" #member, callback, 0)
+/* SELinux registers its sb_mount/sb_umount slots as selinux_mount() and
+ * selinux_umount(), not selinux_sb_mount()/selinux_sb_umount(). Hooking the
+ * derived name fails at runtime and takes the whole file layer (and therefore
+ * the default guard mask) down with it. */
+#define PG_INIT_TARGET(member, variable, callback, target)                                                             \
+    variable = (struct ksu_lsm_hook)KSU_LSM_HOOK_INIT(member, target, callback, 0)
     PG_INIT(inode_setattr, pg_setattr_hook, pg_setattr_entry);
     PG_INIT(inode_setxattr, pg_setxattr_hook, pg_setxattr_entry);
     PG_INIT(inode_removexattr, pg_removexattr_hook, pg_removexattr_entry);
-    PG_INIT(sb_mount, pg_mount_hook, pg_mount_entry);
-    PG_INIT(sb_umount, pg_umount_hook, pg_umount_entry);
+    PG_INIT_TARGET(sb_mount, pg_mount_hook, pg_mount_entry, "selinux_mount");
+    PG_INIT_TARGET(sb_umount, pg_umount_hook, pg_umount_entry, "selinux_umount");
     PG_INIT(sb_remount, pg_remount_hook, pg_remount_entry);
     PG_INIT(move_mount, pg_move_hook, pg_move_entry);
 #undef PG_INIT
+#undef PG_INIT_TARGET
     for (i = 0; i < ARRAY_SIZE(pg_file_hooks); i++) {
         ret = ksu_lsm_hook(pg_file_hooks[i]);
         if (ret) {
@@ -270,18 +280,6 @@ static void pg_keep_super(struct super_block *sb)
         return;
     }
     pg_supers[pg_super_count++] = sb;
-}
-
-static void pg_find_super(struct super_block *sb, void *unused)
-{
-    u32 i;
-
-    for (i = 0; i < pg_prepare_device_count; i++) {
-        if (sb->s_dev == pg_prepare_devices[i]) {
-            pg_keep_super(sb);
-            return;
-        }
-    }
 }
 
 /* Called only while pg_lock serializes activation and teardown. Holding
@@ -376,7 +374,7 @@ static void pg_release_mappings(void)
     pg_mapping_count = 0;
 }
 
-int ksu_partition_guard_files_prepare(const dev_t *devices, u32 count, u64 mask, bool strict)
+int ksu_partition_guard_files_prepare(u64 mask, bool strict)
 {
     // Resolve the live filesystems, including existing overlay mounts. Never
     // replace their contents with a factory baseline.
@@ -422,9 +420,6 @@ int ksu_partition_guard_files_prepare(const dev_t *devices, u32 count, u64 mask,
             pg_prepare_error = -ENODEV;
         }
     }
-    pg_prepare_devices = devices;
-    pg_prepare_device_count = count;
-    iterate_supers(pg_find_super, NULL);
     for (i = 0; i < ARRAY_SIZE(anchors); i++) {
         struct path path;
 
