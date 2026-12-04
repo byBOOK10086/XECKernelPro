@@ -116,6 +116,11 @@ static bool pg_bypassed;
 static bool pg_strict;
 static bool pg_hooks_installed;
 
+bool ksu_partition_guard_enabled(void)
+{
+    return READ_ONCE(pg_enabled);
+}
+
 /* Open block files keep the internal block inode and disk alive for the whole
  * armed window. Device-node inodes belong to devtmpfs: I_BDEV(node_inode) is
  * never valid, so every bdev below is derived from file->f_mapping->host. */
@@ -1281,7 +1286,18 @@ static int pg_enable_locked(u64 protected_mask, bool strict)
     int ret;
 
     if (pg_enabled) {
-        return protected_mask == pg_protected_mask ? 0 : -EBUSY;
+        if (protected_mask != pg_protected_mask) {
+            return -EBUSY;
+        }
+        /* A live strict-mode switch only changes the exemption policy; the
+         * armed devices, mappings and block gate stay exactly as they are.
+         * Compatible-to-strict cannot revoke mappings that were tolerated at
+         * arm time, so those stay until they are unmapped by their owners. */
+        if (strict != READ_ONCE(pg_strict)) {
+            WRITE_ONCE(pg_strict, strict);
+            pr_info("partition_guard: strict mode switched while armed\n");
+        }
+        return 0;
     }
     if (!protected_mask) {
         return -EINVAL;
@@ -1314,7 +1330,17 @@ static int pg_enable_locked(u64 protected_mask, bool strict)
             pg_uninstall_hooks_locked();
             return ret;
         }
+        /* The FILES bit is not only a block discovery hint: a raw-only or
+         * files-only selection must still install the file-content layer,
+         * otherwise FILES silently protects nothing. */
+        ret = ksu_partition_guard_files_prepare(pg_fs_devts, pg_fs_dev_count, protected_mask, strict);
+        if (ret) {
+            ksu_partition_guard_files_disable();
+            pg_uninstall_hooks_locked();
+            return ret;
+        }
         pg_protected_mask = protected_mask;
+        pg_strict = strict;
         WRITE_ONCE(pg_armed_mask, protected_mask);
         smp_wmb();
         WRITE_ONCE(pg_enabled, true);
@@ -1434,8 +1460,7 @@ static int pg_enable_locked(u64 protected_mask, bool strict)
                 ret = -EBUSY;
                 break;
             }
-            pr_warn("partition_guard: compatible mode tolerates an existing writable mapping on %u:%u
-",
+            pr_warn("partition_guard: compatible mode tolerates an existing writable mapping on %u:%u\n",
                     MAJOR(pg_devices[i]), MINOR(pg_devices[i]));
         }
         if (deny_write_access(pg_block_files[i])) {
@@ -1470,6 +1495,10 @@ static int pg_enable_locked(u64 protected_mask, bool strict)
     goto out;
 
 clear_activation:
+    /* A failure after the file layer was prepared must tear it down as well:
+     * otherwise the held superblocks, the per-inode mapping denies and the
+     * pg_files_preparing state leak into a not-armed guard. */
+    ksu_partition_guard_files_disable();
     if (!keep_refs) {
         pg_release_devices_locked();
     } else {

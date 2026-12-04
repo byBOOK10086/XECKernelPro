@@ -286,7 +286,7 @@ static void pg_find_super(struct super_block *sb, void *unused)
 
 /* Called only while pg_lock serializes activation and teardown. Holding
  * the inode pins its address_space until the matching allow on rollback. */
-int ksu_partition_guard_mapping_hold(struct inode *inode)
+static int ksu_partition_guard_mapping_hold(struct inode *inode)
 {
     struct pg_mapping_guard *guard;
     int ret;
@@ -411,6 +411,12 @@ int ksu_partition_guard_files_prepare(const dev_t *devices, u32 count, u64 mask,
             if (atomic_inc_not_zero(&data_sb->s_active)) {
                 pg_data_super = data_sb;
                 pg_data_super_held = true;
+            } else {
+                /* Without a live reference the identity of the userdata
+                 * superblock is not stable, and selecting it by dev_t could
+                 * file-freeze /data. Refuse to prepare instead of risking the
+                 * one filesystem the contract keeps writable. */
+                pg_prepare_error = -EBUSY;
             }
         } else {
             pg_prepare_error = -ENODEV;

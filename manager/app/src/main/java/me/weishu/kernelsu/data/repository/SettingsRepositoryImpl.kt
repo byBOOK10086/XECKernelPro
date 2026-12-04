@@ -240,7 +240,19 @@ class SettingsRepositoryImpl : SettingsRepository {
 
     override suspend fun setPartitionGuardStrict(strict: Boolean): Boolean =
         withContext(Dispatchers.IO) {
-            execKsud("feature strict ${if (strict) 1 else 0}", true)
+            // The intent file is what the next boot replays, so persist it first.
+            if (!execKsud("feature strict ${if (strict) 1 else 0}", true)) {
+                return@withContext false
+            }
+            // The switch is presented as an immediate setting: apply it to the
+            // live guard too. While armed the kernel only changes the exemption
+            // policy here; devices, mappings and the block gate stay armed.
+            val state = Natives.getPartitionGuardStatus()
+            if (state?.enabled == true) {
+                Natives.setPartitionGuardEnabled(true, strict)
+            } else {
+                true
+            }
         }
 
     override fun setPartitionGuardEnabled(enabled: Boolean, strict: Boolean): PartitionGuardSwitchResult {

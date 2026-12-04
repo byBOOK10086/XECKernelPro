@@ -8,6 +8,8 @@ struct inode;
 
 int ksu_partition_guard_get(void __user *arg);
 int ksu_partition_guard_set(void __user *arg);
+/* Armed state shared with the file layer (partition_guard_files.c). */
+bool ksu_partition_guard_enabled(void);
 
 void ksu_partition_guard_init(void);
 void ksu_partition_guard_exit(void);

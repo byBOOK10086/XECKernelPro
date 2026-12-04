@@ -311,22 +311,22 @@ bool get_partition_guard(struct ksu_partition_guard_cmd *cmd, bool *enabled, boo
 
 bool set_partition_guard_enabled(bool enabled, bool strict) {
     struct ksu_partition_guard_cmd cmd = {};
+    struct ksu_partition_guard_cmd current = {};
+    bool current_enabled = false;
+    bool supported = false;
     uint64_t mask = KSU_PARTITION_GUARD_DEFAULT_MASK;
 
     cmd.version = KSU_PARTITION_GUARD_VERSION;
     cmd.enabled = enabled ? 1 : 0;
 
-    // Enabling always restores the complete default protection set. Disabling
-    // reports the active mask for consistency; the kernel's disable path does
-    // not validate or require the mask.
-    if (!enabled) {
-        struct ksu_partition_guard_cmd current = {};
-        bool current_enabled = false;
-        bool supported = false;
-        if (get_partition_guard(&current, &current_enabled, &supported) && supported &&
-            current.protected_mask != 0) {
-            mask = current.protected_mask;
-        }
+    // When the guard is already armed, reuse the live mask: a strict-mode
+    // switch must not trip the kernel's EBUSY mask-change guard, and a custom
+    // mask selected through the CLI must survive a manager-side re-set.
+    // Disabling reports the active mask for consistency; the kernel's disable
+    // path does not require it.
+    if (get_partition_guard(&current, &current_enabled, &supported) && supported &&
+        current.protected_mask != 0 && (!enabled || current_enabled)) {
+        mask = current.protected_mask;
     }
     cmd.protected_mask = mask;
     if (enabled && strict) {

@@ -9,6 +9,7 @@
 // the bypass. The synchronous cancel therefore lives in key_exit() only, where
 // no guard lock is held.
 #include <linux/atomic.h>
+#include <linux/errno.h>
 #include <linux/input.h>
 #include <linux/jiffies.h>
 #include <linux/list.h>
