@@ -1,0 +1,5 @@
+# Self-contained host tests (compile against tests/kernel/stubs only).
+# Other tests in this directory require the external extraction harness and are
+# not part of this runner.
+partition_guard_uapi_test.c
+partition_guard_key_test.c
