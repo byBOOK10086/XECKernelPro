@@ -660,15 +660,10 @@ static bool pg_file_write_denied(struct inode *inode, int mask)
     if (!inode->i_sb) {
         return false;
     }
-    if (current_uid().val == 0 || is_manager()) {
-        return false;
-    }
-    /* Each app keeps writing its own files (that is what keeps Android usable);
-     * what gets frozen is modification of files owned by somebody else, i.e.
-     * the system image and other apps' data. */
-    if (uid_eq(inode->i_uid, current_fsuid())) {
-        return false;
-    }
+    /* Contract: the mounted protected content is frozen for every caller. Any
+     * exemption here (root, manager, inode owner) would let the protected set be
+     * rewritten, so there is none. The escape hatch is the two-second
+     * volume-down rescue or disabling the feature, not a per-uid bypass. */
     smp_rmb();
     sb_dev = inode->i_sb->s_dev;
     count = READ_ONCE(pg_fs_dev_count);
@@ -928,6 +923,7 @@ static int pg_disable_locked(bool clear_ro)
     WRITE_ONCE(pg_enabled, false);
     WRITE_ONCE(pg_activating, false);
     smp_wmb();
+    ksu_partition_guard_key_window(false);
     if (clear_ro && pg_resolved_count) {
         ret = pg_update_ro_locked(false);
     }
@@ -952,15 +948,19 @@ static int pg_disable_locked(bool clear_ro)
  * the FILES bit can match with a single pointer-free comparison. devtmpfs (/dev)
  * is deliberately absent: the docs keep /dev writable and freeze only its block
  * nodes through ALL_RAW. */
-static void pg_collect_fs_devs(u64 mask)
+/* Optional roots may legitimately be absent on a given device; /data may not,
+ * and a selection that ends up covering nothing is a discovery failure, not an
+ * enabled guard. */
+static int pg_collect_fs_devs(u64 mask)
 {
     static const char *const roots[] = { "/data", "/system", "/vendor", "/system_ext", "/product", "/odm" };
+    bool data_seen = false;
     u32 i;
     u32 j;
 
     pg_fs_dev_count = 0;
     if (!(mask & KSU_PARTITION_GUARD_FILES)) {
-        return;
+        return 0;
     }
     for (i = 0; i < ARRAY_SIZE(roots) && pg_fs_dev_count < PG_MAX_FS; i++) {
         struct path path;
@@ -968,10 +968,18 @@ static void pg_collect_fs_devs(u64 mask)
         bool dup = false;
 
         if (kern_path(roots[i], LOOKUP_FOLLOW, &path)) {
+            if (!strcmp(roots[i], "/data")) {
+                pr_err("partition_guard: %s is unavailable; refusing to claim file protection\n",
+                       roots[i]);
+                return -ENODEV;
+            }
             continue;
         }
         dev = path.dentry->d_sb->s_dev;
         path_put(&path);
+        if (!strcmp(roots[i], "/data")) {
+            data_seen = true;
+        }
         for (j = 0; j < pg_fs_dev_count; j++) {
             if (pg_fs_devts[j] == dev) {
                 dup = true;
@@ -982,7 +990,13 @@ static void pg_collect_fs_devs(u64 mask)
             pg_fs_devts[pg_fs_dev_count++] = dev;
         }
     }
+    if (!data_seen || !pg_fs_dev_count) {
+        pr_err("partition_guard: no protected filesystem discovered (data_seen=%u count=%u)\n",
+               data_seen ? 1u : 0u, pg_fs_dev_count);
+        return -ENOENT;
+    }
     pr_info("partition_guard: file-freeze covers %u filesystems\n", pg_fs_dev_count);
+    return 0;
 }
 
 static int pg_enable_locked(u64 protected_mask)
@@ -990,6 +1004,7 @@ static int pg_enable_locked(u64 protected_mask)
     struct pg_scan_result scan = {};
     char (*paths)[PG_PATH_LEN];
     u64 masks[PG_MAX_PATHS];
+    bool keep_refs = false;
     int ret;
 
     if (pg_enabled) {
@@ -1007,6 +1022,13 @@ static int pg_enable_locked(u64 protected_mask)
             return ret;
         }
     }
+    /* The contract requires a two-second volume-down rescue. Without a
+     * registered input device there is no way out of a bad freeze, so refusing
+     * to arm is safer than arming without one. */
+    if (!ksu_partition_guard_key_available()) {
+        pr_err("partition_guard: no volume-down rescue input device; refusing to arm\n");
+        return -EOPNOTSUPP;
+    }
     /* A selection without any block class (raw-only, files-only, or both) has
      * nothing to discover or make read-only, so arm it directly. */
     if (!(protected_mask & ~(KSU_PARTITION_GUARD_ALL_RAW | KSU_PARTITION_GUARD_FILES))) {
@@ -1014,12 +1036,17 @@ static int pg_enable_locked(u64 protected_mask)
         if (ret) {
             return ret;
         }
-        pg_collect_fs_devs(protected_mask);
+        ret = pg_collect_fs_devs(protected_mask);
+        if (ret) {
+            pg_uninstall_hooks_locked();
+            return ret;
+        }
         pg_protected_mask = protected_mask;
         WRITE_ONCE(pg_armed_mask, protected_mask);
         smp_wmb();
         WRITE_ONCE(pg_enabled, true);
         smp_wmb();
+        ksu_partition_guard_key_window(true);
         pr_info("partition_guard: classless protection armed (mask=0x%llx, files=%u)\n",
                 (unsigned long long)protected_mask, pg_fs_dev_count);
         return 0;
@@ -1076,10 +1103,16 @@ static int pg_enable_locked(u64 protected_mask)
 
     ret = pg_update_ro_locked(true);
     if (ret || pg_ro_failures) {
-        /* Best-effort rollback before reporting failure. Never expose a
-         * partially protected set as an enabled guard. */
-        pg_update_ro_locked(false);
+        /* Rollback before reporting failure. If the rollback itself fails some
+         * devices are still read-only; keep the held references and the state a
+         * later disable() needs to retry the original objects. */
+        int rb = pg_update_ro_locked(false);
+
         ret = ret ? ret : -EIO;
+        if (rb) {
+            pr_err("partition_guard: enable rollback incomplete (%d); keeping device references\n", rb);
+            keep_refs = true;
+        }
         goto clear_activation;
     }
 
@@ -1090,18 +1123,25 @@ static int pg_enable_locked(u64 protected_mask)
     pg_cached_scan.scan_errors = scan.scan_errors;
     pg_cached_scan.matched_mask = scan.matched_mask;
     pg_cached_scan_valid = true;
-    pg_collect_fs_devs(protected_mask);
+    ret = pg_collect_fs_devs(protected_mask);
+    if (ret) {
+        pg_update_ro_locked(false);
+        goto clear_activation;
+    }
     pg_protected_mask = protected_mask;
     WRITE_ONCE(pg_armed_mask, protected_mask);
     smp_wmb();
     WRITE_ONCE(pg_enabled, true);
     smp_wmb();
+    ksu_partition_guard_key_window(true);
     pr_info("partition_guard: protecting %u aliases (mask=0x%llx, raw=%u files=%u)\n", pg_resolved_count,
             (unsigned long long)protected_mask, pg_disk_count, pg_fs_dev_count);
     goto out;
 
 clear_activation:
-    pg_release_devices_locked();
+    if (!keep_refs) {
+        pg_release_devices_locked();
+    }
     pg_path_count = 0;
     pg_missing_count = 0;
     pg_ro_failures = 0;
@@ -1237,6 +1277,8 @@ int ksu_partition_guard_get(void __user *arg)
 int ksu_partition_guard_set(void __user *arg)
 {
     struct ksu_partition_guard_cmd cmd;
+    const struct cred *saved_cred;
+    int ret;
 
     if (copy_from_user(&cmd, arg, sizeof(cmd))) {
         return -EFAULT;
@@ -1251,11 +1293,17 @@ int ksu_partition_guard_set(void __user *arg)
     if (!is_manager() && (!cmd.enabled || READ_ONCE(ksu_boot_completed))) {
         return -EPERM;
     }
-    return pg_set_enabled(cmd.enabled != 0, cmd.protected_mask);
+    saved_cred = override_creds(ksu_cred);
+    ret = pg_set_enabled(cmd.enabled != 0, cmd.protected_mask);
+    revert_creds(saved_cred);
+    return ret;
 }
 
 void __init ksu_partition_guard_init(void)
 {
+    if (ksu_partition_guard_key_init()) {
+        pr_err("partition_guard: volume-down rescue unavailable\n");
+    }
     if (ksu_register_feature_handler(&pg_feature)) {
         pr_err("partition_guard: failed to register feature handler\n");
     }
@@ -1277,5 +1325,6 @@ void __exit ksu_partition_guard_exit(void)
         pg_hooks_installed = false;
     }
     mutex_unlock(&pg_lock);
+    ksu_partition_guard_key_exit();
     ksu_unregister_feature_handler(KSU_FEATURE_PARTITION_GUARD);
 }

@@ -1,0 +1,201 @@
+// An independent input handler leaves key delivery and bootloader behavior
+// untouched. The rescue window follows the guard state: it is open exactly while
+// the partition guard is armed, so a two-second volume-down hold at any time
+// releases the freeze (this is the recovery path promised by the contract).
+#include <linux/atomic.h>
+#include <linux/input.h>
+#include <linux/jiffies.h>
+#include <linux/slab.h>
+#include <linux/spinlock.h>
+#include <linux/workqueue.h>
+
+#include "feature/partition_guard.h"
+#include "klog.h"
+
+#define PG_HOLD_MS 2000
+
+static DEFINE_SPINLOCK(pg_key_lock);
+static bool pg_key_window;
+static bool pg_key_registered;
+static atomic_t pg_key_devices = ATOMIC_INIT(0);
+static unsigned long pg_key_pressed_at;
+static unsigned int pg_down_devices;
+static unsigned int pg_up_devices;
+static struct delayed_work pg_hold_work;
+
+struct pg_key_handle {
+    struct input_handle handle;
+    bool down;
+    bool up;
+};
+
+static void pg_hold_check(struct work_struct *work)
+{
+    unsigned long flags;
+    bool rescue;
+
+    spin_lock_irqsave(&pg_key_lock, flags);
+    rescue = pg_key_window && pg_down_devices && !pg_up_devices &&
+             time_after_eq(jiffies, pg_key_pressed_at + msecs_to_jiffies(PG_HOLD_MS));
+    if (rescue) {
+        pg_key_window = false;
+    }
+    spin_unlock_irqrestore(&pg_key_lock, flags);
+    if (rescue) {
+        pr_warn("partition_guard: volume-down held for two seconds; bypassing for this boot\n");
+        ksu_partition_guard_physical_bypass();
+    }
+}
+
+static void pg_key_event(struct input_handle *handle, unsigned int type, unsigned int code, int value)
+{
+    struct pg_key_handle *key = container_of(handle, struct pg_key_handle, handle);
+    unsigned long flags;
+
+    if (type != EV_KEY || (code != KEY_VOLUMEDOWN && code != KEY_VOLUMEUP) || value == 2) {
+        return;
+    }
+    spin_lock_irqsave(&pg_key_lock, flags);
+    if (!pg_key_window) {
+        goto out;
+    }
+    if (code == KEY_VOLUMEUP) {
+        if (!!value != key->up) {
+            key->up = !!value;
+            if (value) {
+                pg_up_devices++;
+            } else if (pg_up_devices) {
+                pg_up_devices--;
+            }
+        }
+        /* A simultaneous two-volume-key combination is never the rescue gesture. */
+        cancel_delayed_work(&pg_hold_work);
+        if (!pg_up_devices && pg_down_devices) {
+            pg_key_pressed_at = jiffies;
+            mod_delayed_work(system_wq, &pg_hold_work, msecs_to_jiffies(PG_HOLD_MS));
+        }
+        goto out;
+    }
+    if (!!value == key->down) {
+        goto out;
+    }
+    key->down = !!value;
+    if (value) {
+        if (!pg_down_devices++) {
+            pg_key_pressed_at = jiffies;
+            if (!pg_up_devices) {
+                mod_delayed_work(system_wq, &pg_hold_work, msecs_to_jiffies(PG_HOLD_MS));
+            }
+        }
+    } else if (pg_down_devices && !--pg_down_devices) {
+        cancel_delayed_work(&pg_hold_work);
+    }
+out:
+    spin_unlock_irqrestore(&pg_key_lock, flags);
+}
+
+static int pg_key_connect(struct input_handler *handler, struct input_dev *dev, const struct input_device_id *id)
+{
+    struct pg_key_handle *key;
+    int ret;
+
+    if (!test_bit(KEY_VOLUMEDOWN, dev->keybit) && !test_bit(KEY_VOLUMEUP, dev->keybit)) {
+        return -ENODEV;
+    }
+    key = kzalloc(sizeof(*key), GFP_KERNEL);
+    if (!key) {
+        return -ENOMEM;
+    }
+    key->handle.dev = dev;
+    key->handle.handler = handler;
+    key->handle.name = "xec-partition-rescue";
+    ret = input_register_handle(&key->handle);
+    if (ret) {
+        goto free;
+    }
+    ret = input_open_device(&key->handle);
+    if (ret) {
+        goto unregister;
+    }
+    if (test_bit(KEY_VOLUMEDOWN, dev->keybit)) {
+        atomic_inc(&pg_key_devices);
+    }
+    return 0;
+unregister:
+    input_unregister_handle(&key->handle);
+free:
+    kfree(key);
+    return ret;
+}
+
+static void pg_key_disconnect(struct input_handle *handle)
+{
+    struct pg_key_handle *key = container_of(handle, struct pg_key_handle, handle);
+
+    pg_key_event(handle, EV_KEY, KEY_VOLUMEDOWN, 0);
+    pg_key_event(handle, EV_KEY, KEY_VOLUMEUP, 0);
+    if (test_bit(KEY_VOLUMEDOWN, handle->dev->keybit) && atomic_read(&pg_key_devices) > 0) {
+        atomic_dec(&pg_key_devices);
+    }
+    input_close_device(handle);
+    input_unregister_handle(handle);
+    kfree(key);
+}
+
+static const struct input_device_id pg_key_ids[] = {
+    { .flags = INPUT_DEVICE_ID_MATCH_EVBIT, .evbit = { BIT_MASK(EV_KEY) } },
+    {},
+};
+static struct input_handler pg_key_handler = {
+    .event = pg_key_event,
+    .connect = pg_key_connect,
+    .disconnect = pg_key_disconnect,
+    .name = "xec-partition-rescue",
+    .id_table = pg_key_ids,
+};
+
+bool ksu_partition_guard_key_available(void)
+{
+    return READ_ONCE(pg_key_registered) && atomic_read(&pg_key_devices) > 0;
+}
+
+/* Open the rescue window exactly while the guard is armed. Closing it clears the
+ * partial key state so a stale press cannot rescue a later arm. */
+void ksu_partition_guard_key_window(bool open)
+{
+    unsigned long flags;
+
+    spin_lock_irqsave(&pg_key_lock, flags);
+    pg_key_window = open;
+    if (!open) {
+        pg_down_devices = 0;
+        pg_up_devices = 0;
+        cancel_delayed_work(&pg_hold_work);
+    }
+    spin_unlock_irqrestore(&pg_key_lock, flags);
+    if (!open) {
+        cancel_delayed_work_sync(&pg_hold_work);
+    }
+}
+
+int ksu_partition_guard_key_init(void)
+{
+    int ret;
+
+    INIT_DELAYED_WORK(&pg_hold_work, pg_hold_check);
+    ret = input_register_handler(&pg_key_handler);
+    if (ret) {
+        return ret;
+    }
+    pg_key_registered = true;
+    return 0;
+}
+
+void ksu_partition_guard_key_exit(void)
+{
+    ksu_partition_guard_key_window(false);
+    if (pg_key_registered) {
+        input_unregister_handler(&pg_key_handler);
+        pg_key_registered = false;
+    }
+}
