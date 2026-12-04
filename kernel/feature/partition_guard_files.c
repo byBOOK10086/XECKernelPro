@@ -377,9 +377,13 @@ static void pg_release_mappings(void)
 int ksu_partition_guard_files_prepare(u64 mask, bool strict)
 {
     // Resolve the live filesystems, including existing overlay mounts. Never
-    // replace their contents with a factory baseline.
+    // replace their contents with a factory baseline. /metadata, /persist and
+    // /mnt are deliberately absent: they are not part of the block classes the
+    // mask selects, and their files are written at runtime by non-root system
+    // services (keystore2, wifi/sensor calibration daemons, runtime mounts), so
+    // freezing them would break normal use in both modes.
     static const char *const anchors[] = {
-        "/", "/data", "/system", "/vendor", "/product", "/system_ext", "/odm", "/metadata", "/mnt", "/persist",
+        "/", "/data", "/system", "/vendor", "/product", "/system_ext", "/odm",
     };
     u32 i, mappings = pg_mapping_count;
     int ret;
