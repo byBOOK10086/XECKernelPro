@@ -296,16 +296,16 @@ int get_uts_spoof(uid_t uid, std::string &release, std::string &version) {
 }
 
 bool get_partition_guard(struct ksu_partition_guard_cmd *cmd, bool *enabled, bool *supported) {
-    struct ksu_get_feature_cmd feature = {};
     *cmd = {};
     cmd->version = KSU_PARTITION_GUARD_VERSION;
+    // A successful GET_PARTITION_GUARD already proves the kernel implements the
+    // feature, and the reply carries the live enabled flag. The extra
+    // GET_FEATURE round-trip only added a failure mode (a transient ioctl error
+    // used to report the whole feature as unsupported).
     if (ksuctl(KSU_IOCTL_GET_PARTITION_GUARD, cmd) != 0)
         return false;
-    feature.feature_id = KSU_FEATURE_PARTITION_GUARD;
-    if (ksuctl(KSU_IOCTL_GET_FEATURE, &feature) != 0)
-        return false;
-    *enabled = feature.value != 0;
-    *supported = (feature.supported & KSU_FEATURE_FLAG_SUPPORTED) != 0;
+    *enabled = cmd->enabled != 0;
+    *supported = true;
     return true;
 }
 
