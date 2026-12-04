@@ -30,15 +30,27 @@ fn set_kernel_feature(feature_id: FeatureId, value: u64) -> Result<()> {
         if crate::ksucalls::get_feature(feature_id as u32).is_ok_and(|state| state.value != 0) {
             return Ok(());
         }
+        // `1` is the boolean feature ABI and means "the complete default set";
+        // any larger value is read as an explicit KSU_PARTITION_GUARD_* mask so
+        // `force_feature=partition_guard:0x203` keeps its meaning instead of
+        // silently arming everything.
+        let mask = if value > 1 {
+            if value & !crate::ksucalls::DEFAULT_PARTITION_GUARD_MASK != 0 {
+                bail!(
+                    "partition guard mask {value:#x} contains unknown bits (known mask {:#x})",
+                    crate::ksucalls::DEFAULT_PARTITION_GUARD_MASK
+                );
+            }
+            value
+        } else {
+            crate::ksucalls::DEFAULT_PARTITION_GUARD_MASK
+        };
         // One SET(enabled=1) is mandatory here. The kernel rejects a
         // non-manager configure (enabled=0), and ksud runs as root, not as the
         // manager app. The authenticated manager uses its own JNI path.
-        crate::ksucalls::enable_partition_guard(crate::ksucalls::DEFAULT_PARTITION_GUARD_MASK)
+        crate::ksucalls::enable_partition_guard(mask)
             .context("Failed to enable partition guard")?;
-        log::info!(
-            "partition guard: enabled full mask {:#x}",
-            crate::ksucalls::DEFAULT_PARTITION_GUARD_MASK
-        );
+        log::info!("partition guard: enabled mask {mask:#x}");
         on_feature_applied(feature_id, value);
         return Ok(());
     }
