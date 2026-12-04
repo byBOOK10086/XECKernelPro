@@ -98,6 +98,19 @@ object TeeEngineStartup {
             // 开关关掉是用户的明确选择：什么都不做。
             if (engineSwitchOn() != true) return@withLock
 
+            // 安全闸门：未解锁（含免解/环境隐藏TEE/临时）时引擎全部关闭，
+            // 管理器不再尝试修复；SUSFS 不在引擎表里、不受影响。闸门文件缺失
+            // 也按未解锁处理（保守侧永远是"关"）。
+            val gate = runCatching {
+                shell.newJob().add("grep -m1 '^unlocked=' /data/adb/ksu/.boot_gate 2>/dev/null")
+                    .to(ArrayList<String>(), ArrayList<String>()).exec()
+            }.getOrNull()
+            if (gate == null || !gate.isSuccess || gate.out.none { it.trim() == "unlocked=1" }) {
+                Log.i("TeeEngineStartup", "bootloader gate: locked, engine stays off")
+                _state.value = State.Unknown
+                return@withLock
+            }
+
             val snapshotNow = snapshot()
             val injected = isInjected()
             if (snapshotNow?.status(injected) == TeeEngineHealth.Status.Ready) {

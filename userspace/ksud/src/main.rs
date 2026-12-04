@@ -35,6 +35,10 @@ mod bootlog_scrub;
 // sepolicy engine, so the module is gated exactly like its call sites.
 #[cfg(target_os = "android")]
 mod bootstate;
+// Android-only: decides whether the bootloader is genuinely unlocked before the
+// boot-state pass rewrites the property view, and gates the engine table on it.
+#[cfg(target_os = "android")]
+mod boot_gate;
 // Bundled module trees (builtin/) are installed into /data/adb/modules on the
 // kernel-state boot path; the whole module is Android-only because it uses the
 // Android module layout and unix permission bits.

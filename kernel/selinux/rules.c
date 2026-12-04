@@ -152,6 +152,10 @@ void apply_kernelsu_rules()
     ksu_allow(db, "logd", KERNEL_SU_DOMAIN, "file", "open");
     ksu_allow(db, "logd", KERNEL_SU_DOMAIN, "file", "getattr");
 
+    // Let logd get root process attributes (upstream #4019): without it logcat
+    // can drop or mislabel lines that come from the root domain.
+    ksu_allow(db, "logd", KERNEL_SU_DOMAIN, "process", "getattr");
+
     // dumpsys, send fd
     ksu_allow(db, "domain", KERNEL_SU_DOMAIN, "fd", "use");
     ksu_allow(db, "domain", KERNEL_SU_DOMAIN, "fifo_file", "write");

@@ -24,7 +24,11 @@ allow xecpro port:udp_socket name_connect
 # system_file, and the omk working dir needs directory search as well).
 allow keystore system_file unix_dgram_socket { getattr read recvfrom }
 allow system_file keystore unix_dgram_socket sendto
-allow keystore system_file file { execute getattr map read receive }
+# `receive` is a socket permission, not a `file` permission: including it makes
+# the whole command fail with "perm receive does not exist in class file", and
+# the engine re-applies this set on every reconcile, so the denial repeats for
+# the whole boot. Keep only perms that exist on class file.
+allow keystore system_file file { execute getattr map read }
 allow keystore default_android_service service_manager find
 allow shell default_android_service service_manager find
 allow keystore adb_data_file file { execute getattr map read }

@@ -94,6 +94,33 @@ pub fn tee_engine_enabled() -> bool {
     !tee_engine_switch_path().exists()
 }
 
+/// 引擎载荷是否「确定可执行」：service.sh 与三个原生二进制（daemon、keymint、
+/// inject）都在，且带执行位。只有满足这个条件才允许强制拉起，避免在半套树上
+/// 反复重试。
+pub fn engine_executable() -> Result<()> {
+    let root = Path::new(ROOT).join("tricky_store");
+    ensure!(
+        root.join("service.sh").is_file(),
+        "内置引擎 service.sh 不存在（{}）",
+        root.display()
+    );
+    for rel in [
+        "engine/daemon",
+        "engine/libs/arm64-v8a/keymint",
+        "engine/libs/arm64-v8a/inject",
+    ] {
+        let path = root.join(rel);
+        ensure!(path.is_file(), "内置引擎缺少 {}", path.display());
+        let mode = path.metadata()?.permissions().mode();
+        ensure!(
+            mode & 0o111 != 0,
+            "内置引擎 {} 没有执行权限",
+            path.display()
+        );
+    }
+    Ok(())
+}
+
 /// 开机 service 阶段要不要无视闸门强起引擎。
 pub fn force_boot_enabled() -> bool {
     Path::new(defs::WORKING_DIR).join(FORCE_BOOT_FLAG).exists()
@@ -153,9 +180,12 @@ pub fn set_tee_engine_enabled(enabled: bool) -> Result<bool> {
     Ok(false)
 }
 
-/// 关掉开关时把某棵树清掉（安装/执行两条路径都要能自愈）。
+/// 关掉开关或 bootloader 闸门不允许时把某棵树清掉（安装/执行两条路径都要能自愈）。
 fn remove_tree_if_tee_disabled(module_id: &str) {
-    if tee_engine_enabled() || !TEE_ENGINE_MODULES.contains(&module_id) {
+    if !TEE_ENGINE_MODULES.contains(&module_id) {
+        return;
+    }
+    if tee_engine_enabled() && crate::boot_gate::engines_allowed() {
         return;
     }
     let tree = Path::new(ROOT).join(module_id);
@@ -316,7 +346,9 @@ fn install_builtin_modules_impl(forced: bool) -> Result<InstallReport> {
     for (module_id, files) in &modules {
         // 用户关掉了内置 TEE/TS 引擎：这两棵树既不安装，存量也要清掉，
         // 否则"磁盘上还在"就等于开关没生效。其它内置树照常安装。
-        if !tee_engine_enabled() && TEE_ENGINE_MODULES.contains(&module_id.as_str()) {
+        if TEE_ENGINE_MODULES.contains(&module_id.as_str())
+            && (!tee_engine_enabled() || !crate::boot_gate::engines_allowed())
+        {
             remove_tree_if_tee_disabled(module_id);
             continue;
         }
@@ -562,6 +594,13 @@ pub fn start_tee_engine(wait_for_engine: bool) -> Result<StartReport> {
         tee_engine_enabled(),
         "内置 TEE/TS 引擎总开关是关的：先执行 `xudc builtin tee on`，再修复"
     );
+    // 安全闸门：只有真正解锁（flash.locked=0 + verifiedbootstate=orange/red +
+    // vbmeta=unlocked）才允许引擎表运行。免解/环境隐藏TEE/临时解锁一律按未解锁
+    // 处理 —— 引擎全部关闭，SUSFS 不在引擎表里、不受影响。
+    ensure!(
+        crate::boot_gate::engines_allowed(),
+        "bootloader gate: 未解锁时引擎全部关闭（SUSFS 不受影响）"
+    );
 
     // 产品策略（2026-11-11 用户裁定）：内置引擎优先，外部一律让位。
     // 这里不能再"看到外部就 bail"——真机上内置树和模块版会互相 stand down，
@@ -577,11 +616,9 @@ pub fn start_tee_engine(wait_for_engine: bool) -> Result<StartReport> {
     let install = install_builtin_modules_forced().context("materialise built-in modules")?;
 
     let engine_dir = Path::new(ROOT).join("tricky_store");
-    ensure!(
-        engine_dir.join("service.sh").is_file(),
-        "内置引擎没有落盘（{} 不存在）：这个 xudc 构建里没有编进内置载荷",
-        engine_dir.display()
-    );
+    // 「确定可执行」：service.sh + daemon/keymint/inject 三个原生二进制都要在、
+    // 都要带执行位。只查 service.sh 会在半套树上反复空转。
+    engine_executable().context("内置引擎载荷不完整或不可执行")?;
 
     // 重入安全：先把上一次拉起来的一切收掉。脚本会 fork 出一堆后台循环
     // （5 分钟看护 / 15 秒对账 / TA 的 keybox 守护），只杀 supervisor 的话它们会在
@@ -1025,11 +1062,10 @@ pub fn exec_stage_script(stage: &str, wait: crate::module::ScriptWait) -> Result
 
     for dir in ids {
         // 开关关掉后树应该已经被删了；这里再挡一层，防"删失败但仍然去跑"。
-        if let Some(id) = dir
-            .file_name()
-            .and_then(|name| name.to_str())
-            .filter(|id| !tee_engine_enabled() && TEE_ENGINE_MODULES.contains(id))
-        {
+        if let Some(id) = dir.file_name().and_then(|name| name.to_str()).filter(|id| {
+            TEE_ENGINE_MODULES.contains(id)
+                && (!tee_engine_enabled() || !crate::boot_gate::engines_allowed())
+        }) {
             debug!("skip built-in stage script of disabled TEE/TS tree: {id}");
             continue;
         }
@@ -1067,10 +1103,10 @@ pub fn load_sepolicy_rules() -> Result<()> {
         // 先取出 OsString 再借出 &str：`file_name().to_str()` 直接链在临时值上
         // 会把借用挂到已经释放的 OsString 上（E0716）。
         let file_name = entry.file_name();
-        if let Some(id) = file_name
-            .to_str()
-            .filter(|id| !tee_engine_enabled() && TEE_ENGINE_MODULES.contains(id))
-        {
+        if let Some(id) = file_name.to_str().filter(|id| {
+            TEE_ENGINE_MODULES.contains(id)
+                && (!tee_engine_enabled() || !crate::boot_gate::engines_allowed())
+        }) {
             debug!("skip built-in policy of disabled TEE/TS tree: {id}");
             continue;
         }

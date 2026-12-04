@@ -1,0 +1,116 @@
+//! Bootloader gate for the built-in engine table.
+//!
+//! The boot-state pass ([`crate::bootstate::apply`]) rewrites `ro.boot.*` to the
+//! locked view before any module script runs, so the gate has to be decided from
+//! the **real** values **before** that rewrite. [`capture`] does exactly that and
+//! persists the verdict; every later reader uses [`state`].
+//!
+//! Only a coherent unlocked triple enables the engine table:
+//! `ro.boot.flash.locked=0` + `ro.boot.verifiedbootstate=orange|red` +
+//! `ro.boot.vbmeta.device_state=unlocked`. Everything else — a genuine lock,
+//! 免解 (root on a locked bootloader), 环境隐藏TEE (spoofed/ambiguous TEE view)
+//! or a 临时 unlock that did not produce the full triple — is treated as locked
+//! and keeps every engine off. SUSFS is not part of the engine table and is
+//! unaffected by this gate.
+
+use const_format::concatcp;
+use log::{info, warn};
+use std::fs;
+use std::path::Path;
+
+use crate::defs;
+
+/// `unlocked=1|0` plus the raw triple it was derived from.
+pub const GATE_PATH: &str = concatcp!(defs::WORKING_DIR, ".boot_gate");
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum State {
+    Unlocked,
+    Locked,
+}
+
+impl State {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Unlocked => "unlocked",
+            Self::Locked => "locked",
+        }
+    }
+}
+
+fn prop(name: &str) -> String {
+    crate::utils::getprop(name).unwrap_or_default()
+}
+
+/// Decide the gate from the live property area. Must run before
+/// `bootstate::apply()` rewrites it.
+pub fn capture() -> State {
+    let flash = prop("ro.boot.flash.locked");
+    let verified = prop("ro.boot.verifiedbootstate");
+    let vbmeta = prop("ro.boot.vbmeta.device_state");
+
+    let unlocked = flash == "0"
+        && matches!(verified.as_str(), "orange" | "red")
+        && vbmeta.eq_ignore_ascii_case("unlocked");
+
+    let state = if unlocked {
+        State::Unlocked
+    } else {
+        State::Locked
+    };
+    let boot_id = current_boot_id();
+    let body = format!(
+        "unlocked={}\nboot_id={boot_id}\nflash={flash}\nverified={verified}\nvbmeta={vbmeta}\n",
+        u8::from(unlocked)
+    );
+    if let Err(error) = write_atomic(Path::new(GATE_PATH), &body) {
+        warn!("boot_gate: persist {GATE_PATH} failed: {error:#}");
+    }
+    info!(
+        "boot_gate: {} (flash.locked={flash:?} verifiedbootstate={verified:?} vbmeta={vbmeta:?})",
+        state.as_str()
+    );
+    state
+}
+
+/// Gate verdict captured on this boot. A missing file, an unreadable one, or a
+/// verdict from a different boot id all mean locked: the conservative side is
+/// "engines off", never "engines on".
+pub fn state() -> State {
+    let Ok(text) = fs::read_to_string(GATE_PATH) else {
+        return State::Locked;
+    };
+    let mut unlocked = false;
+    let mut boot_id = String::new();
+    for line in text.lines() {
+        if let Some(value) = line.strip_prefix("unlocked=") {
+            unlocked = value.trim() == "1";
+        } else if let Some(value) = line.strip_prefix("boot_id=") {
+            boot_id = value.trim().to_string();
+        }
+    }
+    if !unlocked || boot_id.is_empty() || boot_id != current_boot_id() {
+        return State::Locked;
+    }
+    State::Unlocked
+}
+
+fn current_boot_id() -> String {
+    fs::read_to_string("/proc/sys/kernel/random/boot_id")
+        .map(|value| value.trim().to_string())
+        .unwrap_or_default()
+}
+
+/// True only when the engine table may run on this boot.
+pub fn engines_allowed() -> bool {
+    state() == State::Unlocked
+}
+
+fn write_atomic(path: &Path, body: &str) -> std::io::Result<()> {
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    let tmp = path.with_extension("tmp");
+    fs::write(&tmp, body.as_bytes())?;
+    fs::rename(&tmp, path)
+}

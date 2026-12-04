@@ -104,6 +104,40 @@ object Natives {
     /** 守卫开关（feature 通道：KSU_FEATURE_SUPERKEY_GUARD）。 */
     external fun setSuperkeyGuard(armed: Boolean): Boolean
 
+    @Immutable
+    data class PartitionGuardState(
+        val enabled: Boolean,
+        val pathCount: Int,
+        val resolvedCount: Int,
+        val missingCount: Int,
+        val roFailures: Int,
+        val bypassed: Boolean,
+    )
+
+    /** null = 老内核、无权限或查询失败，设置项应整体禁用。 */
+    external fun getPartitionGuard(): LongArray?
+
+    /**
+     * 通过已认证的驱动 fd 直接开关分区保护。
+     *
+     * 启用前必须先由 ksud 持久化意图；启用成功后 /data 可能立即冻结。
+     * 关闭必须先调用本方法解除保护，再持久化关闭意图。
+     */
+    external fun setPartitionGuardEnabled(enabled: Boolean): Boolean
+
+    fun getPartitionGuardStatus(): PartitionGuardState? {
+        val values = getPartitionGuard() ?: return null
+        if (values.size < 6) return null
+        return PartitionGuardState(
+            enabled = values[0] != 0L,
+            pathCount = values[1].toInt(),
+            resolvedCount = values[2].toInt(),
+            missingCount = values[3].toInt(),
+            roFailures = values[4].toInt(),
+            bypassed = values[5] != 0L,
+        )
+    }
+
     /**
      * `su` compat mode can be disabled temporarily.
      *  0: disabled

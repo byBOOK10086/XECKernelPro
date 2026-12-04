@@ -295,6 +295,43 @@ int get_uts_spoof(uid_t uid, std::string &release, std::string &version) {
     return 1;
 }
 
+bool get_partition_guard(struct ksu_partition_guard_cmd *cmd, bool *enabled, bool *supported) {
+    struct ksu_get_feature_cmd feature = {};
+    *cmd = {};
+    cmd->version = KSU_PARTITION_GUARD_VERSION;
+    if (ksuctl(KSU_IOCTL_GET_PARTITION_GUARD, cmd) != 0)
+        return false;
+    feature.feature_id = KSU_FEATURE_PARTITION_GUARD;
+    if (ksuctl(KSU_IOCTL_GET_FEATURE, &feature) != 0)
+        return false;
+    *enabled = feature.value != 0;
+    *supported = (feature.supported & KSU_FEATURE_FLAG_SUPPORTED) != 0;
+    return true;
+}
+
+bool set_partition_guard_enabled(bool enabled) {
+    struct ksu_partition_guard_cmd cmd = {};
+    uint64_t mask = KSU_PARTITION_GUARD_DEFAULT_MASK;
+
+    cmd.version = KSU_PARTITION_GUARD_VERSION;
+    cmd.enabled = enabled ? 1 : 0;
+
+    // Enabling always restores the complete default protection set. Disabling
+    // reports the active mask for consistency; the kernel's disable path does
+    // not validate or require the mask.
+    if (!enabled) {
+        struct ksu_partition_guard_cmd current = {};
+        bool current_enabled = false;
+        bool supported = false;
+        if (get_partition_guard(&current, &current_enabled, &supported) && supported &&
+            current.protected_mask != 0) {
+            mask = current.protected_mask;
+        }
+    }
+    cmd.protected_mask = mask;
+    return ksuctl(KSU_IOCTL_SET_PARTITION_GUARD, &cmd) == 0;
+}
+
 bool set_su_enabled(bool enabled) {
     struct ksu_set_feature_cmd cmd = {};
     cmd.feature_id = KSU_FEATURE_SU_COMPAT;

@@ -13,6 +13,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import me.weishu.kernelsu.Natives
 import me.weishu.kernelsu.R
+import me.weishu.kernelsu.data.repository.PartitionGuardSwitchResult
 import me.weishu.kernelsu.data.repository.SettingsRepository
 import me.weishu.kernelsu.data.repository.SettingsRepositoryImpl
 import me.weishu.kernelsu.ksuApp
@@ -82,6 +83,7 @@ class SettingsViewModel(
             val isKernelUmountEnabled = repo.isKernelUmountEnabled()
             val selinuxHideStatus = repo.getSelinuxHideStatus()
             val isSelinuxHideEnabled = repo.isSelinuxHideEnabled()
+            val partitionGuard = repo.getPartitionGuardStatus()
             val sulogStatus = repo.getSulogStatus()
             val isSulogEnabled = repo.getSulogPersistValue() == 1L
             val adbRootStatus = repo.getAdbRootStatus()
@@ -124,6 +126,7 @@ class SettingsViewModel(
                     isKernelUmountEnabled = isKernelUmountEnabled,
                     selinuxHideStatus = selinuxHideStatus,
                     isSelinuxHideEnabled = isSelinuxHideEnabled,
+                    partitionGuard = partitionGuard,
                     sulogStatus = sulogStatus,
                     isSulogEnabled = isSulogEnabled,
                     isDefaultUmountModules = isDefaultUmountModules,
@@ -323,6 +326,33 @@ class SettingsViewModel(
                         Toast.makeText(ksuApp, ksuApp.getString(R.string.settings_selinux_hide_failed, status),
                             Toast.LENGTH_LONG).show()
                     }
+                }
+            }
+        }
+    }
+
+    fun setPartitionGuardEnabled(enabled: Boolean) {
+        if (_uiState.value.partitionGuard == null) return
+        if (!ensureSuperkey()) return
+        viewModelScope.launch(Dispatchers.IO) {
+            val result = repo.setPartitionGuardEnabled(enabled)
+            // Refresh from the kernel. Never display the requested value when
+            // the query fails: a failed persistence step can still change the
+            // live state (notably when disabling).
+            repo.getPartitionGuardStatus()?.let { updated ->
+                _uiState.update { it.copy(partitionGuard = updated) }
+            }
+
+            val message = when (result) {
+                PartitionGuardSwitchResult.SUCCESS -> null
+                PartitionGuardSwitchResult.FAILED -> R.string.settings_partition_guard_failed
+                PartitionGuardSwitchResult.RUNTIME_ONLY -> R.string.settings_partition_guard_persist_failed
+                PartitionGuardSwitchResult.FAILED_PENDING_ENABLE -> R.string.settings_partition_guard_pending_enable
+                PartitionGuardSwitchResult.BYPASSED -> R.string.settings_partition_guard_bypassed
+            }
+            if (message != null) {
+                withContext(Dispatchers.Main) {
+                    Toast.makeText(ksuApp, message, Toast.LENGTH_LONG).show()
                 }
             }
         }

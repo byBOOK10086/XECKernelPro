@@ -16,6 +16,7 @@
 #include "manager/manager_observer.h"
 #include "manager/throne_tracker.h"
 #include "hook/syscall_hook_manager.h"
+#include "hook/syscall_event_bridge.h"
 #include "hook/lsm_hook.h"
 #include "runtime/ksud.h"
 #include "runtime/ksud_boot.h"
@@ -31,6 +32,7 @@
 #include "feature/uts_spoof.h"
 #include "feature/module_blacklist.h"
 #include "feature/shell_su_adb_only.h"
+#include "feature/partition_guard.h"
 #include "infra/symbol_resolver.h"
 #include "preinit/preinit.h"
 #ifdef CONFIG_KSU_SUSFS
@@ -194,6 +196,7 @@ int __init kernelsu_init(void)
     ksu_lsm_hook_init();
     ksu_selinux_hide_init();
     ksu_shell_su_adb_only_init();
+    ksu_partition_guard_init();
 
     ksu_supercalls_init();
     ksu_superkey_init();
@@ -217,6 +220,11 @@ int __init kernelsu_init(void)
 
         ksu_allowlist_init();
         ksu_load_allow_list();
+
+        // Late-load never runs through init's ksud exec: leaving the ksud
+        // execve probe armed makes every execve pay for a lookup that can
+        // never match, and the upstream fix (#4048) stops it here.
+        ksu_stop_ksud_execve_hook();
 
         ksu_syscall_hook_manager_init();
 
@@ -316,6 +324,7 @@ void __exit kernelsu_exit(void)
     ksu_allowlist_exit();
 
     ksu_shell_su_adb_only_exit();
+    ksu_partition_guard_exit();
     ksu_superkey_exit();
     ksu_exec_policy_exit();
     ksu_uts_spoof_exit();
