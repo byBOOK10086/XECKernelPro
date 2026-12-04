@@ -74,7 +74,7 @@ bool get_partition_guard(struct ksu_partition_guard_cmd *cmd, bool *enabled, boo
 // mask; disabling repeats the active mask for consistency (the kernel's
 // disable path does not depend on it). The manager must persist the enable
 // intent before calling this, because a successful enable may freeze /data.
-bool set_partition_guard_enabled(bool enabled);
+bool set_partition_guard_enabled(bool enabled, bool strict);
 
 int get_app_profile(app_profile *profile);
 

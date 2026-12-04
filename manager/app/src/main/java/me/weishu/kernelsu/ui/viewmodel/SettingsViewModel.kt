@@ -331,11 +331,27 @@ class SettingsViewModel(
         }
     }
 
-    fun setPartitionGuardEnabled(enabled: Boolean) {
-        if (_uiState.value.partitionGuard == null) return
-        if (!ensureSuperkey()) return
+    fun setPartitionGuardStrict(strict: Boolean) {
         viewModelScope.launch(Dispatchers.IO) {
-            val result = repo.setPartitionGuardEnabled(enabled)
+            val ok = repo.setPartitionGuardStrict(strict)
+            repo.getPartitionGuardStatus()?.let { updated ->
+                _uiState.update { it.copy(partitionGuard = updated) }
+            }
+            if (!ok) {
+                withContext(Dispatchers.Main) {
+                    Toast.makeText(ksuApp, R.string.settings_partition_guard_strict_failed, Toast.LENGTH_LONG)
+                        .show()
+                }
+            }
+        }
+    }
+
+    fun setPartitionGuardEnabled(enabled: Boolean) {
+        val current = _uiState.value.partitionGuard ?: return
+        if (!ensureSuperkey()) return
+        val strict = current.strict
+        viewModelScope.launch(Dispatchers.IO) {
+            val result = repo.setPartitionGuardEnabled(enabled, strict)
             // Refresh from the kernel. Never display the requested value when
             // the query fails: a failed persistence step can still change the
             // live state (notably when disabling).

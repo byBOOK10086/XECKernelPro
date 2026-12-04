@@ -419,6 +419,24 @@ fun SettingPagerMiuix(
                                 },
                             )
 
+                            val guardStrict = partitionGuard?.strict == true
+                            Xc8Row(
+                                title = stringResource(id = R.string.settings_partition_guard_strict),
+                                subtitle = stringResource(id = R.string.settings_partition_guard_strict_summary),
+                                leading = Icons.Rounded.Security,
+                                onClick = if (partitionGuardSupported) {
+                                    { actions.onSetPartitionGuardStrict(!guardStrict) }
+                                } else null,
+                                enabled = partitionGuardSupported,
+                                trailing = {
+                                    Xc8Switch(
+                                        checked = guardStrict,
+                                        onCheckedChange = actions.onSetPartitionGuardStrict,
+                                        enabled = partitionGuardSupported,
+                                    )
+                                },
+                            )
+
                             val susfsAvailable = uiState.isSusfsEnabled != null
                             Xc8Row(
                                 title = stringResource(id = R.string.settings_susfs),

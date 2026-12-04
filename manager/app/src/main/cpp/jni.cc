@@ -168,26 +168,27 @@ Java_me_weishu_kernelsu_Natives_getPartitionGuard(JNIEnv *env, jobject) {
         return nullptr;
     }
     // enabled, configured paths, resolved paths, missing paths, RO failures,
-    // physical safe-mode bypass latched for this boot.
-    jlong values[6] = {
+    // boot bypass, strict mode.
+    jlong values[7] = {
         static_cast<jlong>(enabled),
         static_cast<jlong>(cmd.matched_count),
         static_cast<jlong>(cmd.resolved_count),
         static_cast<jlong>(cmd.missing_count),
         static_cast<jlong>(cmd.ro_failures),
         static_cast<jlong>(cmd.bypassed),
+        static_cast<jlong>((cmd.reserved[0] & KSU_PARTITION_GUARD_FLAG_STRICT) != 0),
     };
-    jlongArray out = env->NewLongArray(6);
+    jlongArray out = env->NewLongArray(7);
     if (out) {
-        env->SetLongArrayRegion(out, 0, 6, values);
+        env->SetLongArrayRegion(out, 0, 7, values);
     }
     return out;
 }
 
 extern "C"
 JNIEXPORT jboolean JNICALL
-Java_me_weishu_kernelsu_Natives_setPartitionGuardEnabled(JNIEnv *env, jobject, jboolean enabled) {
-    return set_partition_guard_enabled(enabled == JNI_TRUE);
+Java_me_weishu_kernelsu_Natives_setPartitionGuardEnabled(JNIEnv *env, jobject, jboolean enabled, jboolean strict) {
+    return set_partition_guard_enabled(enabled == JNI_TRUE, strict == JNI_TRUE);
 }
 
 extern "C"

@@ -385,7 +385,10 @@ XEC 项目组
     <string name="settings_adb_root">ADB Root 权限</string>
     <string name="settings_adb_root_summary">以 Root 权限运行 adbd 守护进程</string>
     <string name="settings_partition_guard">全分区保护</string>
-    <string name="settings_partition_guard_summary">保护 boot、init_boot、vendor_boot、vendor_kernel_boot、dtbo、recovery、全部 vbmeta、system、vendor、data/userdata 和 dev 块设备别名，含 A/B 槽位与 mapper 别名。开启期间，受保护文件系统上的所有写入、元数据修改与挂载操作一律拒绝（含 root 与管理器），原始块节点与可写映射同时冻结。恢复方式：武装后两分钟内按住音量下 2 秒，或开机进入音量下安全模式。已解析 %1$d/%2$d 个路径；缺失或只读错误：%3$d。</string>
+    <string name="settings_partition_guard_summary">保护 boot、init_boot、vendor_boot、vendor_kernel_boot、dtbo、recovery、全部 vbmeta、system、vendor、data/userdata 和 dev 块设备别名，含 A/B 槽位与 mapper 别名。开启期间冻结原始块节点与可写映射，并对只读的 system/vendor 做完整保护；userdata 目录保持可写，手机可以正常使用。恢复方式：武装后两分钟内按住音量下 2 秒，或开机进入音量下安全模式。已解析 %1$d/%2$d 个路径；缺失或只读错误：%3$d。</string>
+    <string name="settings_partition_guard_strict">严格模式</string>
+    <string name="settings_partition_guard_strict_summary">严格模式在存在无法撤销的既有可写映射时拒绝武装，并对受保护的 system 文件系统不做任何 UID 豁免；userdata 目录在两种模式下都不冻结。</string>
+    <string name="settings_partition_guard_strict_failed">严格模式设置修改失败</string>
     <string name="settings_partition_guard_failed">启动分区保护设置修改失败</string>
     <string name="settings_partition_guard_persist_failed">本次启动的保护状态已切换，但重启设置保存失败，重启后可能恢复旧状态。</string>
     <string name="settings_partition_guard_pending_enable">保护未启用，但已保存的启用意图可能仍在（或未能清除）；重启后可能尝试启用，请先关闭并确认。</string>

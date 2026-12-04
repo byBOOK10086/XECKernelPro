@@ -238,7 +238,12 @@ class SettingsRepositoryImpl : SettingsRepository {
     override suspend fun getPartitionGuardStatus(): Natives.PartitionGuardState? =
         withContext(Dispatchers.IO) { Natives.getPartitionGuardStatus() }
 
-    override fun setPartitionGuardEnabled(enabled: Boolean): PartitionGuardSwitchResult {
+    override suspend fun setPartitionGuardStrict(strict: Boolean): Boolean =
+        withContext(Dispatchers.IO) {
+            execKsud("feature strict ${if (strict) 1 else 0}", true)
+        }
+
+    override fun setPartitionGuardEnabled(enabled: Boolean, strict: Boolean): PartitionGuardSwitchResult {
         if (enabled) {
             // Physical safe mode explicitly skips this boot. Never overwrite
             // the saved intent or try to arm against the kernel's -EPERM.
@@ -251,7 +256,11 @@ class SettingsRepositoryImpl : SettingsRepository {
             if (!execKsud("feature persist partition_guard 1", true)) {
                 return PartitionGuardSwitchResult.FAILED_PENDING_ENABLE
             }
-            if (Natives.setPartitionGuardEnabled(true)) {
+            // Mode must be persisted before the guard can freeze /data.
+            if (!execKsud("feature strict ${if (strict) 1 else 0}", true)) {
+                return PartitionGuardSwitchResult.FAILED_PENDING_ENABLE
+            }
+            if (Natives.setPartitionGuardEnabled(true, strict)) {
                 return PartitionGuardSwitchResult.SUCCESS
             }
             // The bypass can be latched between the pre-check and the SET.
@@ -270,7 +279,7 @@ class SettingsRepositoryImpl : SettingsRepository {
 
         // Disable through the authenticated driver fd first. Only after the
         // guard has released its freezes may we write the persisted intent.
-        if (!Natives.setPartitionGuardEnabled(false)) {
+        if (!Natives.setPartitionGuardEnabled(false, strict)) {
             return PartitionGuardSwitchResult.FAILED
         }
         return if (execKsud("feature persist partition_guard 0", true)) {

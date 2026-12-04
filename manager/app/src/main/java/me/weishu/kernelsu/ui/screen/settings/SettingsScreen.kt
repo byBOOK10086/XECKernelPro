@@ -59,6 +59,7 @@ fun SettingPager(
         onSetKernelUmountEnabled = viewModel::setKernelUmountEnabled,
         onSetSelinuxHideEnabled = viewModel::setSelinuxHideEnabled,
         onSetPartitionGuardEnabled = viewModel::setPartitionGuardEnabled,
+        onSetPartitionGuardStrict = viewModel::setPartitionGuardStrict,
         onSetSulogEnabled = viewModel::setSulogEnabled,
         onSetAdbRootEnabled = viewModel::setAdbRootEnabled,
         onSetDefaultUmountModules = viewModel::setDefaultUmountModules,

@@ -309,7 +309,7 @@ bool get_partition_guard(struct ksu_partition_guard_cmd *cmd, bool *enabled, boo
     return true;
 }
 
-bool set_partition_guard_enabled(bool enabled) {
+bool set_partition_guard_enabled(bool enabled, bool strict) {
     struct ksu_partition_guard_cmd cmd = {};
     uint64_t mask = KSU_PARTITION_GUARD_DEFAULT_MASK;
 
@@ -329,6 +329,9 @@ bool set_partition_guard_enabled(bool enabled) {
         }
     }
     cmd.protected_mask = mask;
+    if (enabled && strict) {
+        cmd.reserved[0] = KSU_PARTITION_GUARD_FLAG_STRICT;
+    }
     return ksuctl(KSU_IOCTL_SET_PARTITION_GUARD, &cmd) == 0;
 }
 

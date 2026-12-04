@@ -112,6 +112,7 @@ object Natives {
         val missingCount: Int,
         val roFailures: Int,
         val bypassed: Boolean,
+        val strict: Boolean,
     )
 
     /** null = 老内核、无权限或查询失败，设置项应整体禁用。 */
@@ -123,11 +124,11 @@ object Natives {
      * 启用前必须先由 ksud 持久化意图；启用成功后 /data 可能立即冻结。
      * 关闭必须先调用本方法解除保护，再持久化关闭意图。
      */
-    external fun setPartitionGuardEnabled(enabled: Boolean): Boolean
+    external fun setPartitionGuardEnabled(enabled: Boolean, strict: Boolean): Boolean
 
     fun getPartitionGuardStatus(): PartitionGuardState? {
         val values = getPartitionGuard() ?: return null
-        if (values.size < 6) return null
+        if (values.size < 7) return null
         return PartitionGuardState(
             enabled = values[0] != 0L,
             pathCount = values[1].toInt(),
@@ -135,6 +136,7 @@ object Natives {
             missingCount = values[3].toInt(),
             roFailures = values[4].toInt(),
             bypassed = values[5] != 0L,
+            strict = values[6] != 0L,
         )
     }
 

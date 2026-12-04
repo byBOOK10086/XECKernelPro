@@ -107,7 +107,8 @@ interface SettingsRepository {
     fun setSelinuxHideEnabled(enabled: Boolean): Int
 
     suspend fun getPartitionGuardStatus(): Natives.PartitionGuardState?
-    fun setPartitionGuardEnabled(enabled: Boolean): PartitionGuardSwitchResult
+    fun setPartitionGuardEnabled(enabled: Boolean, strict: Boolean): PartitionGuardSwitchResult
+    suspend fun setPartitionGuardStrict(strict: Boolean): Boolean
 
     suspend fun getSusfsEnabled(): Boolean?
     fun setSusfsEnabled(enabled: Boolean): Boolean
