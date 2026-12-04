@@ -44,7 +44,8 @@
 #define PG_MAX_FS 8
 
 #define PG_MUTABLE_MASK                                                                                                \
-    (KSU_PARTITION_GUARD_SYSTEM | KSU_PARTITION_GUARD_VENDOR | KSU_PARTITION_GUARD_DATA | KSU_PARTITION_GUARD_DEV)
+    (KSU_PARTITION_GUARD_SYSTEM | KSU_PARTITION_GUARD_VENDOR | KSU_PARTITION_GUARD_DATA | KSU_PARTITION_GUARD_DEV |   \
+     KSU_PARTITION_GUARD_BASEBAND)
 
 struct pg_partition_def {
     const char *name;
@@ -66,6 +67,22 @@ static const struct pg_partition_def pg_partitions[] = {
     { "data", KSU_PARTITION_GUARD_DATA },
     { "userdata", KSU_PARTITION_GUARD_DATA },
     { "dev", KSU_PARTITION_GUARD_DEV },
+    /* Baseband/boot-chain preset (BBG-style). Never forced read-only: the modem
+     * writes fsg/fsc/modemst itself through the block layer. */
+    { "modem", KSU_PARTITION_GUARD_BASEBAND },
+    { "modemst1", KSU_PARTITION_GUARD_BASEBAND },
+    { "modemst2", KSU_PARTITION_GUARD_BASEBAND },
+    { "fsg", KSU_PARTITION_GUARD_BASEBAND },
+    { "fsc", KSU_PARTITION_GUARD_BASEBAND },
+    { "mdm1m9kefs1", KSU_PARTITION_GUARD_BASEBAND },
+    { "mdm1m9kefs2", KSU_PARTITION_GUARD_BASEBAND },
+    { "mdm1m9kefs3", KSU_PARTITION_GUARD_BASEBAND },
+    { "mdm1m9kefsc", KSU_PARTITION_GUARD_BASEBAND },
+    { "apdp", KSU_PARTITION_GUARD_BASEBAND },
+    { "devcfg", KSU_PARTITION_GUARD_BASEBAND },
+    { "devinfo", KSU_PARTITION_GUARD_BASEBAND },
+    { "persist", KSU_PARTITION_GUARD_BASEBAND },
+    { "misc", KSU_PARTITION_GUARD_BASEBAND },
 };
 
 /* Active device numbers are resolved from by-name paths on every activation. */
@@ -603,6 +620,7 @@ static int pg_resolve_locked(void)
         pg_path_masks[slot] = pg_path_masks[i];
         pg_block_files[slot] = file;
         pg_devices[slot] = dev;
+        pg_hash_add(dev);
         pg_original_ro[slot] = pg_device_ro(bdev);
         pg_ro_changed[slot] = false;
         if (bdev->bd_disk) {
@@ -618,6 +636,7 @@ static int pg_resolve_locked(void)
             }
             if (!seen && pg_disk_count < PG_MAX_PATHS) {
                 pg_disk_devts[pg_disk_count++] = disk;
+                pg_hash_add(disk);
             }
         }
         pg_resolved_count = slot + 1;
@@ -680,22 +699,147 @@ static void pg_release_devices_locked(void)
         pg_devices[slot] = 0;
     }
 }
-static bool pg_protected(dev_t dev)
-{
-    u32 i;
-    u32 count;
+/* Open-addressed dev_t set: the permission hooks are hot and the linear scan
+ * over every alias was the most expensive part of the block gate. Written under
+ * pg_lock while disabled, read lock-free once armed. 0 is the empty marker (no
+ * real block device uses 0:0). */
+#define PG_HASH_BITS 10
+#define PG_HASH_SIZE (1u << PG_HASH_BITS)
+static dev_t pg_dev_hash[PG_HASH_SIZE];
 
-    if (!READ_ONCE(pg_enabled)) {
+static u32 pg_hash_slot(dev_t dev)
+{
+    return (u32)(((u64)dev * 2654435761u) >> (32 - PG_HASH_BITS)) & (PG_HASH_SIZE - 1);
+}
+
+static void pg_hash_add(dev_t dev)
+{
+    u32 start;
+    u32 n;
+
+    if (!dev) {
+        return;
+    }
+    start = pg_hash_slot(dev);
+    for (n = 0; n < PG_HASH_SIZE; n++) {
+        u32 slot = (start + n) & (PG_HASH_SIZE - 1);
+
+        if (pg_dev_hash[slot] == 0 || pg_dev_hash[slot] == dev) {
+            pg_dev_hash[slot] = dev;
+            return;
+        }
+    }
+}
+
+static bool pg_hash_has(dev_t dev)
+{
+    u32 start;
+    u32 n;
+
+    if (!dev) {
         return false;
     }
-    smp_rmb();
-    count = READ_ONCE(pg_resolved_count);
-    for (i = 0; i < count; i++) {
-        if (READ_ONCE(pg_devices[i]) == dev) {
+    start = pg_hash_slot(dev);
+    for (n = 0; n < PG_HASH_SIZE; n++) {
+        dev_t value = READ_ONCE(pg_dev_hash[(start + n) & (PG_HASH_SIZE - 1)]);
+
+        if (!value) {
+            return false;
+        }
+        if (value == dev) {
             return true;
         }
     }
     return false;
+}
+
+static void pg_hash_clear(void)
+{
+    memset(pg_dev_hash, 0, sizeof(pg_dev_hash));
+}
+
+/* Resolve a dev_t without opening the device node: needed because LSM hooks get
+ * a devtmpfs inode, which must never be fed to I_BDEV(). */
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 11, 0)
+static struct block_device *pg_bdev_no_open(dev_t dev)
+{
+    return blkdev_get_no_open(dev);
+}
+
+static void pg_bdev_no_open_put(struct block_device *bdev)
+{
+    blkdev_put_no_open(bdev);
+}
+#else
+static struct block_device *pg_bdev_no_open(dev_t dev)
+{
+    return bdget(dev);
+}
+
+static void pg_bdev_no_open_put(struct block_device *bdev)
+{
+    bdput(bdev);
+}
+#endif
+
+/* Memory-backed pseudo devices (zram swap, loop images) are not partitions and
+ * blocking them breaks swap and loop mounts, so ALL_RAW must not cover them. */
+#define PG_ALLOW_CACHE_SIZE 64
+static dev_t pg_allow_cache[PG_ALLOW_CACHE_SIZE];
+static u32 pg_allow_cache_count;
+static DEFINE_SPINLOCK(pg_allow_lock);
+
+static bool pg_pseudo_dev_lookup(dev_t dev)
+{
+    struct block_device *bdev = pg_bdev_no_open(dev);
+    bool pseudo = false;
+
+    if (!IS_ERR_OR_NULL(bdev)) {
+        const char *name = bdev->bd_disk ? bdev->bd_disk->disk_name : NULL;
+
+        if (name && (!strncmp(name, "zram", 4) || !strncmp(name, "loop", 4) || !strncmp(name, "ram", 3))) {
+            pseudo = true;
+        }
+        pg_bdev_no_open_put(bdev);
+    }
+    return pseudo;
+}
+
+static bool pg_pseudo_dev(dev_t dev)
+{
+    unsigned long flags;
+    u32 i;
+    bool pseudo;
+
+    spin_lock_irqsave(&pg_allow_lock, flags);
+    for (i = 0; i < pg_allow_cache_count; i++) {
+        if (pg_allow_cache[i] == dev) {
+            spin_unlock_irqrestore(&pg_allow_lock, flags);
+            return true;
+        }
+    }
+    spin_unlock_irqrestore(&pg_allow_lock, flags);
+
+    pseudo = pg_pseudo_dev_lookup(dev);
+    if (pseudo) {
+        spin_lock_irqsave(&pg_allow_lock, flags);
+        if (pg_allow_cache_count < PG_ALLOW_CACHE_SIZE) {
+            pg_allow_cache[pg_allow_cache_count++] = dev;
+        }
+        spin_unlock_irqrestore(&pg_allow_lock, flags);
+    }
+    return pseudo;
+}
+
+static bool pg_disk_has_protected(dev_t disk);
+
+static bool pg_protected(dev_t dev)
+{
+    if (!READ_ONCE(pg_enabled)) {
+        return false;
+    }
+    smp_rmb();
+    return pg_hash_has(dev) || pg_disk_has_protected(dev);
 }
 
 static bool pg_disk_has_protected(dev_t disk)
@@ -724,12 +868,10 @@ static bool pg_block_write_denied(dev_t dev)
         return false;
     }
     if (READ_ONCE(pg_armed_mask) & KSU_PARTITION_GUARD_ALL_RAW) {
-        return true;
+        /* zram/loop are memory-backed and unrelated to the partitions we guard. */
+        return !pg_pseudo_dev(dev);
     }
-    if (pg_protected(dev)) {
-        return true;
-    }
-    return pg_disk_has_protected(dev);
+    return pg_protected(dev);
 }
 
 static DEFINE_RATELIMIT_STATE(pg_deny_rl, HZ, 10);
@@ -1060,6 +1202,7 @@ static int pg_disable_locked(bool clear_ro)
     pg_disk_count = 0;
     pg_fs_dev_count = 0;
     pg_cached_scan_valid = false;
+    pg_hash_clear();
     WRITE_ONCE(pg_armed_mask, 0);
     smp_wmb();
     return ret;

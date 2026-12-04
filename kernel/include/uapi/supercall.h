@@ -379,12 +379,17 @@ static const __u32 KSU_IOCTL_GET_UTS_SPOOF = _IOWR('K', 116, struct ksu_uts_spoo
 #define KSU_PARTITION_GUARD_DEV (1ULL << 12)
 #define KSU_PARTITION_GUARD_ALL_RAW (1ULL << 13)
 #define KSU_PARTITION_GUARD_FILES (1ULL << 14)
+/* Baseband/boot-chain preset: modem, modemst1/2, fsg, fsc, mdm1m9kefs*,
+ * apdp, devcfg, devinfo, persist, misc. Raw writes are denied; the devices are
+ * never forced read-only because the modem legitimately writes fsg/fsc. */
+#define KSU_PARTITION_GUARD_BASEBAND (1ULL << 15)
 #define KSU_PARTITION_GUARD_KNOWN_MASK                                                                        \
     (KSU_PARTITION_GUARD_BOOT | KSU_PARTITION_GUARD_INIT_BOOT | KSU_PARTITION_GUARD_VENDOR_BOOT |            \
      KSU_PARTITION_GUARD_VENDOR_KERNEL_BOOT | KSU_PARTITION_GUARD_DTBO | KSU_PARTITION_GUARD_RECOVERY |       \
      KSU_PARTITION_GUARD_VBMETA | KSU_PARTITION_GUARD_VBMETA_SYSTEM | KSU_PARTITION_GUARD_VBMETA_VENDOR |     \
      KSU_PARTITION_GUARD_SYSTEM | KSU_PARTITION_GUARD_VENDOR | KSU_PARTITION_GUARD_DATA |                     \
-     KSU_PARTITION_GUARD_DEV | KSU_PARTITION_GUARD_ALL_RAW | KSU_PARTITION_GUARD_FILES)
+     KSU_PARTITION_GUARD_DEV | KSU_PARTITION_GUARD_ALL_RAW | KSU_PARTITION_GUARD_FILES |            \
+     KSU_PARTITION_GUARD_BASEBAND)
 #define KSU_PARTITION_GUARD_DEFAULT_MASK KSU_PARTITION_GUARD_KNOWN_MASK
 
 /* reserved[0] carries mode flags on SET; reserved[1] must stay zero.
