@@ -33,6 +33,11 @@ PG_ASSERT_BIT(KSU_PARTITION_GUARD_DEV, 12);
 PG_ASSERT_BIT(KSU_PARTITION_GUARD_ALL_RAW, 13);
 PG_ASSERT_BIT(KSU_PARTITION_GUARD_FILES, 14);
 
+_Static_assert(KSU_PARTITION_GUARD_FLAG_STRICT == 1ULL,
+               "strict-mode flag drift");
+_Static_assert(KSU_PARTITION_GUARD_KNOWN_FLAGS ==
+                   KSU_PARTITION_GUARD_FLAG_STRICT,
+               "known flag mask drift");
 _Static_assert(KSU_PARTITION_GUARD_DEFAULT_MASK ==
                    KSU_PARTITION_GUARD_KNOWN_MASK,
                "full protection must be the default mask");
