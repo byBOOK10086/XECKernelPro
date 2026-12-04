@@ -122,6 +122,11 @@ pub fn engine_executable() -> Result<()> {
 }
 
 /// 开机 service 阶段要不要无视闸门强起引擎。
+///
+/// 兼容用：自 2026-12-04 起，service 阶段只要引擎开关是开的、载荷可执行、
+/// bootloader 闸门放行就**无条件**强起（用户要求"引擎必须强制实现"），
+/// 不再要求这个标记先被点过。保留读写接口是为了不破坏既有 CLI/脚本，
+/// 新代码不要再依赖它做判断。
 pub fn force_boot_enabled() -> bool {
     Path::new(defs::WORKING_DIR).join(FORCE_BOOT_FLAG).exists()
 }
@@ -175,7 +180,15 @@ pub fn set_tee_engine_enabled(enabled: bool) -> Result<bool> {
             Err(error) => warn!("failed to remove {}: {error:#}", tree.display()),
         }
     }
-    // 内置引擎关了，轮到外部：把被我们压住的第三方模块原样放回。
+    // 内置引擎关了，按产品策略轮到外部。但 bootloader 闸门优先于用户开关：
+    // 未解锁时"所有引擎关闭（SUSFS 除外）"，外部引擎也必须继续被压住，
+    // 否则关掉内置引擎反而把第三方引擎放出来跑。
+    if !crate::boot_gate::engines_allowed() {
+        warn!(
+            "bootloader gate locked: external engines stay suppressed while the built-in engine is off"
+        );
+        return Ok(false);
+    }
     release_external_engines();
     Ok(false)
 }
