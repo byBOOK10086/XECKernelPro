@@ -273,9 +273,18 @@ static PG_FILLDIR_RETURN pg_actor(struct dir_context *ctx, const char *name, int
 
 static bool pg_is_partition_alias_path(const char *path)
 {
+    static const char *const alias_suffixes[] = { "by-name", "by-partlabel", "by-uuid", "mapper" };
     size_t len = strlen(path);
+    u32 i;
 
-    return (len >= 7 && !strcmp(path + len - 7, "by-name")) || (len >= 6 && !strcmp(path + len - 6, "mapper"));
+    for (i = 0; i < ARRAY_SIZE(alias_suffixes); i++) {
+        size_t suffix_len = strlen(alias_suffixes[i]);
+
+        if (len >= suffix_len && !strcmp(path + len - suffix_len, alias_suffixes[i])) {
+            return true;
+        }
+    }
+    return false;
 }
 
 static void pg_scan_dir(struct pg_scan_state *state, const char *path, u32 depth)
@@ -296,6 +305,15 @@ static void pg_scan_dir(struct pg_scan_state *state, const char *path, u32 depth
          * still read the directory, so retry without it instead of failing the
          * whole scan on one node. */
         file = ksu_filp_open_nonotify(path, O_RDONLY | O_NOFOLLOW | O_DIRECTORY);
+    }
+    if (IS_ERR(file) && PTR_ERR(file) == -ELOOP) {
+        /* `/dev/block/by-name` and the platform by-name dirs are frequently
+         * symlinks. O_NOFOLLOW is meant to stop following a crafted entry, not
+         * to hide the whole alias directory, so retry with following enabled. */
+        file = ksu_filp_open_nonotify(path, O_RDONLY | O_NOATIME | O_DIRECTORY);
+        if (IS_ERR(file) && (PTR_ERR(file) == -EPERM || PTR_ERR(file) == -EACCES)) {
+            file = ksu_filp_open_nonotify(path, O_RDONLY | O_DIRECTORY);
+        }
     }
     if (IS_ERR(file)) {
         state->scan_errors++;
