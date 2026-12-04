@@ -19,7 +19,7 @@ void ksu_partition_guard_exit(void);
 bool ksu_partition_guard_files_denied(struct inode *inode, int mask);
 bool ksu_partition_guard_files_mapping_denied(struct inode *inode);
 bool ksu_partition_guard_files_ioctl_denied(struct inode *inode);
-int ksu_partition_guard_files_prepare(const dev_t *devices, u32 count, u64 mask);
+int ksu_partition_guard_files_prepare(const dev_t *devices, u32 count, u64 mask, bool strict);
 void ksu_partition_guard_files_disable(void);
 void ksu_partition_guard_files_exit(void);
 

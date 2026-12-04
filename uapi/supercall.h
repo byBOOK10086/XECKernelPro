@@ -387,6 +387,14 @@ static const __u32 KSU_IOCTL_GET_UTS_SPOOF = _IOWR('K', 116, struct ksu_uts_spoo
      KSU_PARTITION_GUARD_DEV | KSU_PARTITION_GUARD_ALL_RAW | KSU_PARTITION_GUARD_FILES)
 #define KSU_PARTITION_GUARD_DEFAULT_MASK KSU_PARTITION_GUARD_KNOWN_MASK
 
+/* reserved[0] carries mode flags on SET; reserved[1] must stay zero.
+ * STRICT: refuse to arm when existing writable mappings cannot be revoked and
+ * deny every caller (including root) while armed. Without it the guard runs in
+ * compatible mode: existing mappings are tolerated, only new ones are refused,
+ * and root/manager/inode-owner writes stay allowed. */
+#define KSU_PARTITION_GUARD_FLAG_STRICT (1ULL << 0)
+#define KSU_PARTITION_GUARD_KNOWN_FLAGS KSU_PARTITION_GUARD_FLAG_STRICT
+
 struct ksu_partition_guard_cmd {
     __u32 version; /* Input: KSU_PARTITION_GUARD_VERSION */
     __u32 enabled; /* Input/output: 0 or 1 */

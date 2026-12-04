@@ -46,6 +46,11 @@ static u32 pg_super_count;
 static struct path pg_dev_path;
 static bool pg_dev_path_valid;
 static struct super_block *pg_dev_super;
+/* /data (userdata) is deliberately never file-frozen: the user contract keeps
+ * the data directory writable so Android stays usable, while raw writes to the
+ * userdata block device are still covered by the block gate. */
+static struct super_block *pg_data_super;
+static bool pg_data_super_held;
 static bool pg_files_preparing;
 static bool pg_files_ready;
 static bool pg_files_hooks_installed;
@@ -57,7 +62,7 @@ static bool pg_selected_super(struct super_block *sb)
 {
     u32 i;
 
-    if (!sb || sb == READ_ONCE(pg_dev_super))
+    if (!sb || sb == READ_ONCE(pg_dev_super) || sb == READ_ONCE(pg_data_super))
         return false;
     for (i = 0; i < READ_ONCE(pg_super_count); i++) {
         if (READ_ONCE(pg_supers[i]) == sb)
@@ -254,7 +259,7 @@ static int pg_install_file_hooks(void)
 
 static void pg_keep_super(struct super_block *sb)
 {
-    if (sb == pg_dev_super || pg_selected_super(sb) || pg_prepare_error)
+    if (sb == pg_dev_super || sb == READ_ONCE(pg_data_super) || pg_selected_super(sb) || pg_prepare_error)
         return;
     if (pg_super_count == PG_MAX_SUPERS) {
         pg_prepare_error = -E2BIG;
@@ -371,7 +376,7 @@ static void pg_release_mappings(void)
     pg_mapping_count = 0;
 }
 
-int ksu_partition_guard_files_prepare(const dev_t *devices, u32 count, u64 mask)
+int ksu_partition_guard_files_prepare(const dev_t *devices, u32 count, u64 mask, bool strict)
 {
     // Resolve the live filesystems, including existing overlay mounts. Never
     // replace their contents with a factory baseline.
@@ -395,6 +400,22 @@ int ksu_partition_guard_files_prepare(const dev_t *devices, u32 count, u64 mask)
     pg_dev_path_valid = true;
     pg_dev_super = pg_dev_path.dentry->d_sb;
     pg_prepare_error = 0;
+    /* Resolve and pin /data only to identify (and exclude) it. */
+    {
+        struct path data_path;
+
+        if (kern_path("/data", LOOKUP_FOLLOW, &data_path) == 0) {
+            struct super_block *data_sb = data_path.dentry->d_sb;
+
+            path_put(&data_path);
+            if (atomic_inc_not_zero(&data_sb->s_active)) {
+                pg_data_super = data_sb;
+                pg_data_super_held = true;
+            }
+        } else {
+            pg_prepare_error = -ENODEV;
+        }
+    }
     pg_prepare_devices = devices;
     pg_prepare_device_count = count;
     iterate_supers(pg_find_super, NULL);
@@ -419,16 +440,26 @@ int ksu_partition_guard_files_prepare(const dev_t *devices, u32 count, u64 mask)
     // preparation. Writable mappings of protected /data still fail closed.
     for (i = 0; i < pg_super_count; i++) {
         ret = pg_super_preflight(pg_supers[i], &mappings);
-        if (ret)
-            goto fail;
+        if (ret) {
+            if (strict)
+                goto fail;
+            /* Compatible mode: existing writable file mappings cannot be
+             * revoked, so tolerate them and keep denying new ones. */
+            pr_warn("partition_guard: compatible mode tolerates existing file mappings (%d)\n", ret);
+            ret = 0;
+        }
     }
     // Deny new LSM mapping requests before enumerating live inodes. Atomic mapping
     // deny references also cover mmap requests which already passed the LSM.
     smp_store_release(&pg_files_preparing, true);
     for (i = 0; i < pg_super_count; i++) {
         ret = pg_super_deny_mappings(pg_supers[i]);
-        if (ret)
-            goto fail;
+        if (ret) {
+            if (strict)
+                goto fail;
+            pr_warn("partition_guard: compatible mode skips mapping deny (%d)\n", ret);
+            ret = 0;
+        }
     }
     smp_store_release(&pg_files_ready, true);
     return 0;
@@ -458,6 +489,11 @@ void ksu_partition_guard_files_disable(void)
         path_put(&pg_dev_path);
         pg_dev_path_valid = false;
     }
+    if (pg_data_super_held) {
+        deactivate_super(pg_data_super);
+        pg_data_super_held = false;
+    }
+    WRITE_ONCE(pg_data_super, NULL);
 }
 
 void ksu_partition_guard_files_exit(void)

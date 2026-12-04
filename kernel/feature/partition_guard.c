@@ -95,6 +95,8 @@ static u64 pg_protected_mask = KSU_PARTITION_GUARD_DEFAULT_MASK;
 static bool pg_enabled;
 static bool pg_activating;
 static bool pg_bypassed;
+/* Strict mode lives with the armed state; GET reports it back in reserved[0]. */
+static bool pg_strict;
 static bool pg_hooks_installed;
 
 /* Open block files keep the internal block inode and disk alive for the whole
@@ -732,6 +734,32 @@ static bool pg_block_write_denied(dev_t dev)
 
 static DEFINE_RATELIMIT_STATE(pg_deny_rl, HZ, 10);
 
+static bool pg_files_denied(struct inode *inode, int mask)
+{
+    if (!ksu_partition_guard_files_denied(inode, mask)) {
+        return false;
+    }
+    /* Compatible mode keeps ordinary Android usable: root, the manager and each
+     * inode owner may still write. Strict mode denies every caller. */
+    if (!READ_ONCE(pg_strict) && inode &&
+        (current_uid().val == 0 || is_manager() || uid_eq(inode->i_uid, current_fsuid()))) {
+        return false;
+    }
+    return true;
+}
+
+static bool pg_files_mapping_denied(struct inode *inode)
+{
+    if (!ksu_partition_guard_files_mapping_denied(inode)) {
+        return false;
+    }
+    if (!READ_ONCE(pg_strict) && inode &&
+        (current_uid().val == 0 || is_manager() || uid_eq(inode->i_uid, current_fsuid()))) {
+        return false;
+    }
+    return true;
+}
+
 static int pg_deny(dev_t dev, const char *operation)
 {
     char object[48];
@@ -787,7 +815,7 @@ static int pg_inode_permission_entry(struct inode *inode, int mask)
     if (S_ISBLK(inode->i_mode) && (mask & MAY_WRITE) && pg_block_write_denied(inode->i_rdev)) {
         return pg_deny(inode->i_rdev, "inode_permission:write");
     }
-    if (ksu_partition_guard_files_denied(inode, mask)) {
+    if (pg_files_denied(inode, mask)) {
         return pg_deny_file("inode_permission:filesystem");
     }
     return original ? original(inode, mask) : 0;
@@ -811,7 +839,7 @@ static int pg_file_permission_entry(struct file *file, int mask)
     if (S_ISBLK(inode->i_mode) && (mask & MAY_WRITE) && pg_block_write_denied(inode->i_rdev)) {
         return pg_deny(inode->i_rdev, "file_permission:write");
     }
-    if (ksu_partition_guard_files_denied(inode, mask)) {
+    if (pg_files_denied(inode, mask)) {
         return pg_deny_file("file_permission:filesystem");
     }
     return original ? original(file, mask) : 0;
@@ -835,7 +863,7 @@ static bool pg_shared_write_mapping_denied(struct file *file, unsigned long prot
         smp_rmb();
         return pg_block_write_denied(inode->i_rdev);
     }
-    return ksu_partition_guard_files_mapping_denied(inode);
+    return pg_files_mapping_denied(inode);
 }
 
 static int pg_mmap_file_entry(struct file *file, unsigned long reqprot, unsigned long prot, unsigned long flags)
@@ -889,7 +917,7 @@ static int pg_file_ioctl_entry(struct file *file, unsigned int cmd, unsigned lon
     if (!inode) {
         return original ? original(file, cmd, arg) : 0;
     }
-    if (ksu_partition_guard_files_ioctl_denied(inode)) {
+    if (READ_ONCE(pg_strict) && ksu_partition_guard_files_ioctl_denied(inode)) {
         return pg_deny_file("file_ioctl:filesystem");
     }
 
@@ -1100,7 +1128,7 @@ static int pg_collect_fs_devs(u64 mask)
     return 0;
 }
 
-static int pg_enable_locked(u64 protected_mask)
+static int pg_enable_locked(u64 protected_mask, bool strict)
 {
     struct pg_scan_result scan = {};
     char (*paths)[PG_PATH_LEN];
@@ -1237,7 +1265,7 @@ static int pg_enable_locked(u64 protected_mask)
         }
         goto clear_activation;
     }
-    ret = ksu_partition_guard_files_prepare(pg_fs_devts, pg_fs_dev_count, protected_mask);
+    ret = ksu_partition_guard_files_prepare(pg_fs_devts, pg_fs_dev_count, protected_mask, strict);
     if (ret) {
         int rb = pg_update_ro_locked(false);
 
@@ -1254,15 +1282,27 @@ static int pg_enable_locked(u64 protected_mask)
             ret = -ENODEV;
             break;
         }
-        /* Take the mapping gate first: if a shared writable mapping registered
-         * between the preflight check and here, cmpxchg(0 -> -1) loses and we
-         * fail closed instead of arming with a live writer. deny_write_access()
-         * then keeps new writable opens out for the armed lifetime. */
-        if (!pg_hold_mapping_refs(i, bdev) || deny_write_access(pg_block_files[i])) {
-            ret = -EBUSY;
-            break;
+        /* Mapping gate: cmpxchg(0 -> -1) proves there is no live writer and
+         * refuses every new shared writable mapping. In strict mode a live
+         * writer is fatal; compatible mode tolerates it because the pages cannot
+         * be revoked and the guard would otherwise never arm. */
+        if (!pg_hold_mapping_refs(i, bdev)) {
+            if (strict) {
+                ret = -EBUSY;
+                break;
+            }
+            pr_warn("partition_guard: compatible mode tolerates an existing writable mapping on %u:%u
+",
+                    MAJOR(pg_devices[i]), MINOR(pg_devices[i]));
         }
-        pg_denied_writes[i] = true;
+        if (deny_write_access(pg_block_files[i])) {
+            if (strict) {
+                ret = -EBUSY;
+                break;
+            }
+        } else {
+            pg_denied_writes[i] = true;
+        }
     }
     if (ret) {
         int rb = pg_update_ro_locked(false);
@@ -1276,6 +1316,7 @@ static int pg_enable_locked(u64 protected_mask)
         goto clear_activation;
     }
     pg_protected_mask = protected_mask;
+    pg_strict = strict;
     WRITE_ONCE(pg_armed_mask, protected_mask);
     smp_wmb();
     WRITE_ONCE(pg_enabled, true);
@@ -1314,7 +1355,7 @@ void ksu_partition_guard_physical_bypass(void)
     pr_warn("partition_guard: volume-down rescue; protection bypassed for this boot\n");
 }
 
-static int pg_set_enabled(bool enabled, u64 protected_mask)
+static int pg_set_enabled(bool enabled, u64 protected_mask, bool strict)
 {
     int ret = 0;
 
@@ -1334,7 +1375,7 @@ static int pg_set_enabled(bool enabled, u64 protected_mask)
     if (enabled && pg_bypassed) {
         ret = -EPERM;
     } else if (enabled) {
-        ret = pg_enable_locked(protected_mask);
+        ret = pg_enable_locked(protected_mask, strict);
     } else {
         ret = pg_disable_locked(true);
         pg_protected_mask = protected_mask;
@@ -1378,7 +1419,7 @@ static int pg_feature_set(u64 value)
     if (value && pg_bypassed) {
         ret = -EPERM;
     } else if (value) {
-        ret = pg_enable_locked(mask);
+        ret = pg_enable_locked(mask, false);
     } else {
         /* The boolean feature ABI never changes the selected partition set. */
         ret = pg_disable_locked(true);
@@ -1418,6 +1459,7 @@ int ksu_partition_guard_get(void __user *arg)
     cmd.missing_count = pg_missing_count;
     cmd.ro_failures = pg_ro_failures;
     cmd.bypassed = pg_bypassed;
+    cmd.reserved[0] = READ_ONCE(pg_strict) ? KSU_PARTITION_GUARD_FLAG_STRICT : 0;
     /* No rescan here: a settings page polls this ioctl, and every rescan walks
      * /dev/block under pg_lock. The armed state was scanned when it was armed. */
     if (pg_cached_scan_valid) {
@@ -1440,15 +1482,18 @@ int ksu_partition_guard_set(void __user *arg)
 {
     struct ksu_partition_guard_cmd cmd;
     const struct cred *saved_cred;
+    bool strict;
     int ret;
 
     if (copy_from_user(&cmd, arg, sizeof(cmd))) {
         return -EFAULT;
     }
     if (cmd.version != KSU_PARTITION_GUARD_VERSION || cmd.enabled > 1 || !cmd.protected_mask ||
-        (cmd.protected_mask & ~KSU_PARTITION_GUARD_KNOWN_MASK) || !pg_reserved_ok(&cmd)) {
+        (cmd.protected_mask & ~KSU_PARTITION_GUARD_KNOWN_MASK) || cmd.reserved[1] != 0 ||
+        (cmd.reserved[0] & ~KSU_PARTITION_GUARD_KNOWN_FLAGS)) {
         return -EINVAL;
     }
+    strict = (cmd.reserved[0] & KSU_PARTITION_GUARD_FLAG_STRICT) != 0;
     /* Manager-only boundary: the dedicated ioctl is the manager's path. A root
      * process may re-arm before boot completed (boot replay), but must never be
      * able to disable protection once the system is up. */
@@ -1456,7 +1501,7 @@ int ksu_partition_guard_set(void __user *arg)
         return -EPERM;
     }
     saved_cred = override_creds(ksu_cred);
-    ret = pg_set_enabled(cmd.enabled != 0, cmd.protected_mask);
+    ret = pg_set_enabled(cmd.enabled != 0, cmd.protected_mask, strict);
     revert_creds(saved_cred);
     ksu_sulog_emit_kernel_event(ret, "partition_guard", cmd.enabled ? "enable" : "disable", GFP_KERNEL);
     return ret;
