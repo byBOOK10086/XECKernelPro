@@ -578,6 +578,12 @@ enum Feature {
         value: u64,
     },
 
+    /// Persist the partition-guard strict-mode intent (on/off)
+    Strict {
+        /// on or off
+        value: String,
+    },
+
     /// List all available features
     List,
 
@@ -1185,6 +1191,7 @@ pub fn run() -> Result<()> {
             Feature::Persist { id, value } => {
                 crate::feature::persist_partition_guard_intent(&id, value)
             }
+            Feature::Strict { value } => crate::feature::set_partition_guard_strict(&value),
             Feature::List => {
                 crate::feature::list_features();
                 Ok(())

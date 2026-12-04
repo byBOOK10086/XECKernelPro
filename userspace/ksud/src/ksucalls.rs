@@ -458,12 +458,15 @@ pub const DEFAULT_PARTITION_GUARD_MASK: u64 = ksu_uapi::KSU_PARTITION_GUARD_KNOW
 /// Boot-time ksud runs as root and is not the manager app, so it must never
 /// send an `enabled=0` configure first: the kernel rejects non-manager
 /// disables. A direct `enabled=1` request is the root boot-replay path.
-pub fn enable_partition_guard(protected_mask: u64) -> Result<()> {
+pub fn enable_partition_guard(protected_mask: u64, strict: bool) -> Result<()> {
     // SAFETY: all-zero is valid for output-only statistics and reserved fields.
     let mut cmd: ksu_uapi::ksu_partition_guard_cmd = unsafe { std::mem::zeroed() };
     cmd.version = ksu_uapi::KSU_PARTITION_GUARD_VERSION;
     cmd.enabled = 1;
     cmd.protected_mask = protected_mask;
+    if strict {
+        cmd.reserved[0] = u64::from(ksu_uapi::KSU_PARTITION_GUARD_FLAG_STRICT);
+    }
     ksuctl(ksu_uapi::KSU_IOCTL_SET_PARTITION_GUARD, &raw mut cmd)?;
     Ok(())
 }

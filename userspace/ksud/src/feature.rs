@@ -23,6 +23,16 @@ fn on_feature_applied(feature_id: FeatureId, value: u64) {
     }
 }
 
+/// Strict mode: refuse to arm with live writable mappings and deny every caller.
+pub fn partition_guard_strict_enabled() -> bool {
+    std::fs::read_to_string(defs::PARTITION_GUARD_STRICT_PATH).is_ok_and(|value| {
+        matches!(
+            value.trim().to_ascii_lowercase().as_str(),
+            "1" | "on" | "true" | "yes" | "enable" | "enabled"
+        )
+    })
+}
+
 fn set_kernel_feature(feature_id: FeatureId, value: u64) -> Result<()> {
     if feature_id == FeatureId::PartitionGuard && value != 0 {
         // A previous enable may already have armed it; do not replace the
@@ -48,7 +58,7 @@ fn set_kernel_feature(feature_id: FeatureId, value: u64) -> Result<()> {
         // One SET(enabled=1) is mandatory here. The kernel rejects a
         // non-manager configure (enabled=0), and ksud runs as root, not as the
         // manager app. The authenticated manager uses its own JNI path.
-        crate::ksucalls::enable_partition_guard(mask)
+        crate::ksucalls::enable_partition_guard(mask, partition_guard_strict_enabled())
             .context("Failed to enable partition guard")?;
         log::info!("partition guard: enabled mask {mask:#x}");
         on_feature_applied(feature_id, value);
@@ -281,6 +291,29 @@ pub fn persist_partition_guard_intent(id: &str, value: u64) -> Result<()> {
         "Partition guard intent persisted: {}",
         if value != 0 { "enabled" } else { "disabled" }
     );
+    Ok(())
+}
+
+pub fn set_partition_guard_strict(value: &str) -> Result<()> {
+    let on = match value.trim().to_ascii_lowercase().as_str() {
+        "1" | "on" | "true" | "yes" | "enable" | "enabled" => true,
+        "0" | "off" | "false" | "no" | "disable" | "disabled" => false,
+        other => bail!("unknown strict-mode value: {other} (use on/off)"),
+    };
+    let path = std::path::Path::new(defs::PARTITION_GUARD_STRICT_PATH);
+    if on {
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        fs::write(path, b"1\n")?;
+    } else {
+        match fs::remove_file(path) {
+            Ok(()) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error.into()),
+        }
+    }
+    println!("partition_guard strict: {}", if on { "on" } else { "off" });
     Ok(())
 }
 
