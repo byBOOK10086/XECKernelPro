@@ -1,5 +1,6 @@
 #include <linux/bitops.h>
 #include <linux/blkdev.h>
+#include <linux/atomic.h>
 #include <linux/dcache.h>
 #include <linux/err.h>
 #include <linux/fs.h>
@@ -104,6 +105,10 @@ static bool pg_ro_changed[PG_MAX_PATHS];
 /* True only for devices where deny_write_access() succeeded, so the release
  * path never calls allow_write_access() without a matching deny. */
 static bool pg_denied_writes[PG_MAX_PATHS];
+/* Mapping gate state: the address_space of each held device and of its parent
+ * whole disk where we latched i_mmap_writable to -1. */
+static bool pg_denied_mappings[PG_MAX_PATHS];
+static bool pg_denied_whole[PG_MAX_PATHS];
 
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 1, 0)
 #define PG_FILLDIR_RETURN bool
@@ -461,6 +466,68 @@ static void pg_set_device_ro(struct block_device *bdev, int readonly)
 #endif
 }
 
+/* mapping_map_writable() uses atomic_inc_unless_negative(i_mmap_writable), so a
+ * negative value denies every new shared writable mapping for this address_space.
+ * cmpxchg from exactly 0 both proves there is no existing writer and latches the
+ * deny atomically; the kernel's mapping_deny_writable() does the same thing but
+ * is not available as an exported helper on every KMI we support. */
+static bool pg_mapping_deny(struct address_space *mapping)
+{
+    return atomic_cmpxchg(&mapping->i_mmap_writable, 0, -1) == 0;
+}
+
+static void pg_mapping_allow(struct address_space *mapping)
+{
+    atomic_cmpxchg(&mapping->i_mmap_writable, -1, 0);
+}
+
+static struct block_device *pg_parent_disk_bdev(struct block_device *bdev)
+{
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 11, 0)
+    return bdev->bd_disk ? bdev->bd_disk->part0 : NULL;
+#else
+    return bdev->bd_contains;
+#endif
+}
+
+/* A write to the parent whole disk at an offset rewrites any partition, so the
+ * parent mapping must participate in the same gate. */
+static bool pg_hold_mapping_refs(u32 slot, struct block_device *bdev)
+{
+    struct address_space *mapping = pg_bdev_mapping(bdev);
+    struct block_device *whole = pg_parent_disk_bdev(bdev);
+
+    if (!pg_mapping_deny(mapping)) {
+        return false;
+    }
+    pg_denied_mappings[slot] = true;
+    if (whole && whole != bdev) {
+        struct address_space *whole_mapping = pg_bdev_mapping(whole);
+
+        if (!pg_mapping_deny(whole_mapping)) {
+            pg_mapping_allow(mapping);
+            pg_denied_mappings[slot] = false;
+            return false;
+        }
+        pg_denied_whole[slot] = true;
+    }
+    return true;
+}
+
+static void pg_drop_mapping_refs(u32 slot, struct block_device *bdev)
+{
+    struct block_device *whole = pg_parent_disk_bdev(bdev);
+
+    if (pg_denied_whole[slot] && whole && whole != bdev) {
+        pg_mapping_allow(pg_bdev_mapping(whole));
+        pg_denied_whole[slot] = false;
+    }
+    if (pg_denied_mappings[slot]) {
+        pg_mapping_allow(pg_bdev_mapping(bdev));
+        pg_denied_mappings[slot] = false;
+    }
+}
+
 /* Arm-time pass: open and hold every selected block device, remember its
  * original RO flag and parent disk, and refuse pre-existing writable mappings.
  * Holding the open file is what makes the later restore touch the *same*
@@ -584,6 +651,11 @@ static void pg_release_devices_locked(void)
         u32 slot = --pg_resolved_count;
 
         if (pg_block_files[slot]) {
+            struct block_device *bdev = I_BDEV(pg_block_files[slot]->f_mapping->host);
+
+            if (bdev) {
+                pg_drop_mapping_refs(slot, bdev);
+            }
             if (pg_denied_writes[slot]) {
                 allow_write_access(pg_block_files[slot]);
                 pg_denied_writes[slot] = false;
@@ -1167,10 +1239,15 @@ static int pg_enable_locked(u64 protected_mask)
     for (i = 0; i < pg_resolved_count; i++) {
         struct block_device *bdev = I_BDEV(pg_block_files[i]->f_mapping->host);
 
-        /* If a shared writable mapping registered between the preflight check and
-         * here, the denial window was crossed: fail closed. deny_write_access()
+        if (!bdev) {
+            ret = -ENODEV;
+            break;
+        }
+        /* Take the mapping gate first: if a shared writable mapping registered
+         * between the preflight check and here, cmpxchg(0 -> -1) loses and we
+         * fail closed instead of arming with a live writer. deny_write_access()
          * then keeps new writable opens out for the armed lifetime. */
-        if (mapping_writably_mapped(pg_bdev_mapping(bdev)) || deny_write_access(pg_block_files[i])) {
+        if (!pg_hold_mapping_refs(i, bdev) || deny_write_access(pg_block_files[i])) {
             ret = -EBUSY;
             break;
         }
