@@ -28,6 +28,16 @@ static DECLARE_BITMAP(forced_mask, KSU_FEATURE_MAX);
 // Forced features whose value has not been applied successfully yet
 static DECLARE_BITMAP(forced_pending, KSU_FEATURE_MAX);
 
+// Feature id 5 has no handler and no name; every log line must stay printable
+// even when a numeric id is forced from the boot config.
+static const char *feature_name(u32 id)
+{
+    if (id < KSU_FEATURE_MAX && feature_names[id]) {
+        return feature_names[id];
+    }
+    return "unknown";
+}
+
 static int parse_feature_id(const char *name, u32 *id)
 {
     u32 i;
@@ -89,7 +99,7 @@ static int force_feature_param_set(const char *val, const struct kernel_param *k
         forced_values[id] = value;
         set_bit(id, forced_mask);
         set_bit(id, forced_pending);
-        pr_info("feature: %s (id=%u) forced to %llu\n", feature_names[id], id, value);
+        pr_info("feature: %s (id=%u) forced to %llu\n", feature_name(id), id, value);
     }
 
     return 0;
@@ -266,12 +276,12 @@ void ksu_feature_apply_forced(void)
 
         ret = handler->set_handler(forced_values[id]);
         if (ret) {
-            pr_warn("feature: apply forced %s=%llu failed: %d\n", feature_names[id], forced_values[id], ret);
+            pr_warn("feature: apply forced %s=%llu failed: %d\n", feature_name(id), forced_values[id], ret);
             continue;
         }
 
         clear_bit(id, forced_pending);
-        pr_info("feature: applied forced %s=%llu\n", feature_names[id], forced_values[id]);
+        pr_info("feature: applied forced %s=%llu\n", feature_name(id), forced_values[id]);
     }
 
     mutex_unlock(&feature_mutex);

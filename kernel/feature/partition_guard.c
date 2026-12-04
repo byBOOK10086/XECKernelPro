@@ -115,14 +115,17 @@ struct pg_scan_result {
     int first_errno;
 };
 
+/* All bulk storage is heap-allocated per buffer instead of one ~31 KB struct:
+ * a single order-3/4 allocation is the first thing to fail on a fragmented
+ * post-boot slab, and a failed discovery means the guard cannot arm at all. */
 struct pg_scan_state {
-    char pending[PG_MAX_DIRS][PG_SCAN_PATH_LEN];
-    u8 pending_depth[PG_MAX_DIRS];
+    char (*pending)[PG_SCAN_PATH_LEN];
+    u8 *pending_depth;
     u32 pending_count;
-    char names[PG_MAX_NAMES][PG_NAME_LEN];
+    char (*names)[PG_NAME_LEN];
     u32 name_count;
-    char selected_paths[PG_MAX_PATHS][PG_PATH_LEN];
-    u64 selected_masks[PG_MAX_PATHS];
+    char (*selected_paths)[PG_PATH_LEN];
+    u64 *selected_masks;
     u32 partition_count;
     u32 matched_count;
     u32 scan_errors;
@@ -333,18 +336,56 @@ static void pg_scan_dir(struct pg_scan_state *state, const char *path, u32 depth
     filp_close(file, NULL);
 }
 
-static int pg_collect_stats(u64 protected_mask, struct pg_scan_result *out,
-                            char selected_paths[PG_MAX_PATHS][PG_PATH_LEN], u64 *selected_masks)
+static void pg_scan_state_free(struct pg_scan_state *state)
+{
+    if (!state) {
+        return;
+    }
+    kvfree(state->pending);
+    kvfree(state->pending_depth);
+    kvfree(state->names);
+    kvfree(state->selected_paths);
+    kvfree(state->selected_masks);
+    kfree(state);
+}
+
+static int pg_scan_state_alloc(struct pg_scan_state **out)
 {
     struct pg_scan_state *state;
-    u32 index;
 
     state = kzalloc(sizeof(*state), GFP_KERNEL);
     if (!state) {
         return -ENOMEM;
     }
+    /* kvmalloc: these are multi-page arrays that must not depend on a single
+     * high-order buddy block being free at post-fs-data time. */
+    state->pending = kvmalloc_array(PG_MAX_DIRS, PG_SCAN_PATH_LEN, GFP_KERNEL);
+    state->pending_depth = kvmalloc_array(PG_MAX_DIRS, sizeof(u8), GFP_KERNEL);
+    state->names = kvmalloc_array(PG_MAX_NAMES, PG_NAME_LEN, GFP_KERNEL);
+    state->selected_paths = kvmalloc_array(PG_MAX_PATHS, PG_PATH_LEN, GFP_KERNEL);
+    state->selected_masks = kvmalloc_array(PG_MAX_PATHS, sizeof(u64), GFP_KERNEL);
+    if (!state->pending || !state->pending_depth || !state->names || !state->selected_paths ||
+        !state->selected_masks) {
+        pg_scan_state_free(state);
+        return -ENOMEM;
+    }
+    *out = state;
+    return 0;
+}
+
+static int pg_collect_stats(u64 protected_mask, struct pg_scan_result *out,
+                            char selected_paths[PG_MAX_PATHS][PG_PATH_LEN], u64 *selected_masks)
+{
+    struct pg_scan_state *state;
+    u32 index;
+    int ret;
+
+    ret = pg_scan_state_alloc(&state);
+    if (ret) {
+        return ret;
+    }
     state->protected_mask = protected_mask;
-    strscpy(state->pending[0], "/dev/block", sizeof(state->pending[0]));
+    strscpy(state->pending[0], "/dev/block", PG_SCAN_PATH_LEN);
     state->pending_count = 1;
 
     /* Breadth-first traversal avoids nested iterate_dir calls. Generic,
@@ -361,17 +402,17 @@ static int pg_collect_stats(u64 protected_mask, struct pg_scan_result *out,
     out->overflow = state->overflow;
     out->first_errno = state->first_errno;
     if (selected_paths) {
-        memcpy(selected_paths, state->selected_paths, sizeof(state->selected_paths));
+        memcpy(selected_paths, state->selected_paths, (size_t)PG_MAX_PATHS * PG_PATH_LEN);
     }
     if (selected_masks) {
-        memcpy(selected_masks, state->selected_masks, sizeof(state->selected_masks));
+        memcpy(selected_masks, state->selected_masks, (size_t)PG_MAX_PATHS * sizeof(u64));
     }
     if (state->overflow || state->scan_errors) {
         pr_warn("partition_guard: scan partitions=%u matched=%u errors=%u overflow=%u first_errno=%d\n",
                 state->partition_count, state->matched_count, state->scan_errors,
                 state->overflow ? 1u : 0u, state->first_errno);
     }
-    kfree(state);
+    pg_scan_state_free(state);
     return 0;
 }
 
