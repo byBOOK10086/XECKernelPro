@@ -11,8 +11,9 @@
 _Static_assert(KSU_PARTITION_GUARD_VERSION == 1,
                "partition guard UAPI version drift");
 _Static_assert(
-    KSU_PARTITION_GUARD_KNOWN_MASK == 0x1fffULL,
-    "all thirteen partition classes must be selected by the known mask");
+    KSU_PARTITION_GUARD_KNOWN_MASK == 0x7fffULL,
+    "all fifteen partition classes (thirteen block classes plus ALL_RAW and "
+    "FILES) must be selected by the known mask");
 #define PG_ASSERT_BIT(bit, index)                                              \
   _Static_assert((bit) == (1ULL << (index)), "partition bit drift: " #bit)
 
@@ -29,6 +30,8 @@ PG_ASSERT_BIT(KSU_PARTITION_GUARD_SYSTEM, 9);
 PG_ASSERT_BIT(KSU_PARTITION_GUARD_VENDOR, 10);
 PG_ASSERT_BIT(KSU_PARTITION_GUARD_DATA, 11);
 PG_ASSERT_BIT(KSU_PARTITION_GUARD_DEV, 12);
+PG_ASSERT_BIT(KSU_PARTITION_GUARD_ALL_RAW, 13);
+PG_ASSERT_BIT(KSU_PARTITION_GUARD_FILES, 14);
 
 _Static_assert(KSU_PARTITION_GUARD_DEFAULT_MASK ==
                    KSU_PARTITION_GUARD_KNOWN_MASK,

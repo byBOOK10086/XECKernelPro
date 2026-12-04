@@ -14,12 +14,14 @@
 #include <linux/slab.h>
 #include <linux/string.h>
 #include <linux/uaccess.h>
+#include <linux/cred.h>
 #include <linux/version.h>
 
 #include "feature/partition_guard.h"
 #include "hook/lsm_hook.h"
 #include "infra/symbol_resolver.h"
 #include "klog.h" // IWYU pragma: keep
+#include "manager/manager_identity.h"
 #include "policy/feature.h"
 #include "runtime/ksud_boot.h"
 #include "sulog/event.h"
@@ -27,12 +29,17 @@
 #include "util.h"
 
 #define PG_MAX_DEPTH 4
-#define PG_MAX_DIRS 32
-#define PG_MAX_NAMES 192
-#define PG_NAME_LEN 32
+#define PG_MAX_DIRS 24
+/* 222 distinct by-name aliases were observed on a real device; the old 192
+ * limit silently truncated the set and still armed the guard (fail-open). */
+#define PG_MAX_NAMES 256
+/* Linux allows NAME_MAX=255; mapper names of 32/35 bytes were rejected by the
+ * old 32-byte limit. Only the basename is stored, never the full path. */
+#define PG_NAME_LEN 64
 #define PG_SCAN_PATH_LEN 256
-#define PG_MAX_PATHS 32
+#define PG_MAX_PATHS 64
 #define PG_PATH_LEN 128
+#define PG_MAX_FS 8
 
 #define PG_MUTABLE_MASK                                                                                                \
     (KSU_PARTITION_GUARD_SYSTEM | KSU_PARTITION_GUARD_VENDOR | KSU_PARTITION_GUARD_DATA | KSU_PARTITION_GUARD_DEV)
@@ -65,6 +72,19 @@ static char pg_paths[PG_MAX_PATHS][PG_PATH_LEN];
 static u64 pg_path_masks[PG_MAX_PATHS];
 static dev_t pg_devices[PG_MAX_PATHS];
 static bool pg_original_ro[PG_MAX_PATHS];
+/* Parent disks that host at least one protected partition: writing the whole
+ * disk at an offset bypasses the per-partition node, so those disks stay
+ * raw-write-denied without freezing unrelated disks (USB, loop, sdb...). */
+static dev_t pg_disk_devts[PG_MAX_PATHS];
+static u32 pg_disk_count;
+/* Superblock dev numbers of the mounted protected filesystems (FILES bit). */
+static dev_t pg_fs_devts[PG_MAX_FS];
+static u32 pg_fs_dev_count;
+/* Mask that is actually enforced; pg_protected_mask is the user's intent. */
+static u64 pg_armed_mask;
+/* Scan result cached at arm time: GET must never walk /dev/block again. */
+static struct ksu_partition_guard_cmd pg_cached_scan;
+static bool pg_cached_scan_valid;
 static u32 pg_path_count;
 static u32 pg_resolved_count;
 static u32 pg_missing_count;
@@ -86,6 +106,15 @@ static pg_set_device_ro_t pg_set_device_ro;
 #define PG_FILLDIR_CONTINUE 0
 #endif
 
+struct pg_scan_result {
+    u32 partition_count;
+    u32 matched_count;
+    u32 scan_errors;
+    u64 matched_mask;
+    bool overflow;
+    int first_errno;
+};
+
 struct pg_scan_state {
     char pending[PG_MAX_DIRS][PG_SCAN_PATH_LEN];
     u8 pending_depth[PG_MAX_DIRS];
@@ -97,6 +126,8 @@ struct pg_scan_state {
     u32 partition_count;
     u32 matched_count;
     u32 scan_errors;
+    bool overflow;
+    int first_errno;
     u64 protected_mask;
     u64 matched_mask;
 };
@@ -151,6 +182,9 @@ static void pg_record_name(struct pg_scan_state *state, const char *parent, cons
     int len;
 
     if (namelen <= 0 || namelen >= PG_NAME_LEN) {
+        /* A legal namelen can be up to 255; anything past our storage is a
+         * real capacity miss, not a reason to keep arming a partial set. */
+        state->overflow = true;
         state->scan_errors++;
         return;
     }
@@ -158,6 +192,7 @@ static void pg_record_name(struct pg_scan_state *state, const char *parent, cons
         return;
     }
     if (state->name_count >= PG_MAX_NAMES) {
+        state->overflow = true;
         state->scan_errors++;
         return;
     }
@@ -173,12 +208,14 @@ static void pg_record_name(struct pg_scan_state *state, const char *parent, cons
         return;
     }
     if (state->matched_count >= PG_MAX_PATHS) {
+        state->overflow = true;
         state->scan_errors++;
         return;
     }
 
     len = snprintf(path, sizeof(path), "%s/%.*s", parent, namelen, name);
     if (len < 0 || len >= (int)sizeof(path)) {
+        state->overflow = true;
         state->scan_errors++;
         return;
     }
@@ -198,6 +235,7 @@ static void pg_enqueue_dir(struct pg_scan_state *state, const char *parent, u32 
         return;
     }
     if (state->pending_count >= PG_MAX_DIRS) {
+        state->overflow = true;
         state->scan_errors++;
         return;
     }
@@ -253,19 +291,31 @@ static void pg_scan_dir(struct pg_scan_state *state, const char *path, u32 depth
     int ret;
 
     file = ksu_filp_open_nonotify(path, O_RDONLY | O_NOFOLLOW | O_NOATIME | O_DIRECTORY);
+    if (IS_ERR(file) && (PTR_ERR(file) == -EPERM || PTR_ERR(file) == -EACCES)) {
+        /* O_NOATIME needs ownership or CAP_FOWNER; a restricted domain can
+         * still read the directory, so retry without it instead of failing the
+         * whole scan on one node. */
+        file = ksu_filp_open_nonotify(path, O_RDONLY | O_NOFOLLOW | O_DIRECTORY);
+    }
     if (IS_ERR(file)) {
         state->scan_errors++;
+        if (!state->first_errno) {
+            state->first_errno = (int)PTR_ERR(file);
+        }
         return;
     }
 
     ret = iterate_dir(file, &ctx.ctx);
     if (ret) {
         state->scan_errors++;
+        if (!state->first_errno) {
+            state->first_errno = ret;
+        }
     }
     filp_close(file, NULL);
 }
 
-static int pg_collect_stats(u64 protected_mask, struct ksu_partition_guard_cmd *cmd,
+static int pg_collect_stats(u64 protected_mask, struct pg_scan_result *out,
                             char selected_paths[PG_MAX_PATHS][PG_PATH_LEN], u64 *selected_masks)
 {
     struct pg_scan_state *state;
@@ -286,15 +336,22 @@ static int pg_collect_stats(u64 protected_mask, struct ksu_partition_guard_cmd *
         pg_scan_dir(state, state->pending[index], state->pending_depth[index]);
     }
 
-    cmd->partition_count = state->partition_count;
-    cmd->matched_count = state->matched_count;
-    cmd->scan_errors = state->scan_errors;
-    cmd->matched_mask = state->matched_mask;
+    out->partition_count = state->partition_count;
+    out->matched_count = state->matched_count;
+    out->scan_errors = state->scan_errors;
+    out->matched_mask = state->matched_mask;
+    out->overflow = state->overflow;
+    out->first_errno = state->first_errno;
     if (selected_paths) {
         memcpy(selected_paths, state->selected_paths, sizeof(state->selected_paths));
     }
     if (selected_masks) {
         memcpy(selected_masks, state->selected_masks, sizeof(state->selected_masks));
+    }
+    if (state->overflow || state->scan_errors) {
+        pr_warn("partition_guard: scan partitions=%u matched=%u errors=%u overflow=%u first_errno=%d\n",
+                state->partition_count, state->matched_count, state->scan_errors,
+                state->overflow ? 1u : 0u, state->first_errno);
     }
     kfree(state);
     return 0;
@@ -303,15 +360,19 @@ static int pg_collect_stats(u64 protected_mask, struct ksu_partition_guard_cmd *
 static int pg_resolve_locked(bool update_ro, bool readonly)
 {
     u32 i;
+    u32 j;
 
     pg_resolved_count = 0;
     pg_missing_count = 0;
     pg_ro_failures = 0;
+    pg_disk_count = 0;
 
     for (i = 0; i < pg_path_count; i++) {
         struct path path;
         struct inode *inode;
         struct block_device *bdev;
+        dev_t dev;
+        bool dup = false;
         int ret = kern_path(pg_paths[i], LOOKUP_FOLLOW, &path);
 
         if (ret) {
@@ -331,6 +392,25 @@ static int pg_resolve_locked(bool update_ro, bool readonly)
             continue;
         }
 
+        /* Different aliases (by-name, mapper, by-partlabel) can name the same
+         * device; merge by device identity so the RO pass runs once and a
+         * duplicate cannot consume a slot. */
+        dev = inode->i_rdev;
+        for (j = 0; j < pg_resolved_count; j++) {
+            if (pg_devices[j] == dev) {
+                dup = true;
+                break;
+            }
+        }
+        if (dup) {
+            path_put(&path);
+            continue;
+        }
+        if (pg_resolved_count >= PG_MAX_PATHS) {
+            path_put(&path);
+            return -EOVERFLOW;
+        }
+
         if (!update_ro && mapping_writably_mapped(bdev->bd_inode->i_mapping)) {
             pr_warn("partition_guard: writable mapping already exists on %u:%u\n", MAJOR(inode->i_rdev),
                     MINOR(inode->i_rdev));
@@ -346,6 +426,24 @@ static int pg_resolve_locked(bool update_ro, bool readonly)
         bool target_ro = readonly ? true : pg_original_ro[i];
 
         pg_devices[slot] = inode->i_rdev;
+        if (bdev->bd_disk) {
+            /* Remember the parent disk: a raw write at an offset on the whole
+             * disk modifies the protected partition too. Only disks that
+             * actually host a protected partition end up in this set. */
+            dev_t disk = disk_devt(bdev->bd_disk);
+            u32 d;
+            bool seen = false;
+
+            for (d = 0; d < pg_disk_count; d++) {
+                if (pg_disk_devts[d] == disk) {
+                    seen = true;
+                    break;
+                }
+            }
+            if (!seen && pg_disk_count < PG_MAX_PATHS) {
+                pg_disk_devts[pg_disk_count++] = disk;
+            }
+        }
         if (!update_ro) {
             pg_original_ro[i] = bdev_read_only(bdev);
         }
@@ -387,17 +485,76 @@ static bool pg_protected(dev_t dev)
     return false;
 }
 
+static bool pg_disk_has_protected(dev_t disk)
+{
+    u32 i;
+    u32 count = READ_ONCE(pg_disk_count);
+
+    for (i = 0; i < count; i++) {
+        if (READ_ONCE(pg_disk_devts[i]) == disk) {
+            return true;
+        }
+    }
+    return false;
+}
+
 /* A partition can also be modified by writing its parent whole-disk device at
- * an offset. Block that alias too, without making unrelated partitions RO. */
+ * an offset. Deny exactly the disks that host a protected partition; the
+ * ALL_RAW bit additionally freezes every raw block node (as documented: devtmpfs
+ * stays writable but /dev block aliases are raw-write-only). */
 static bool pg_block_write_denied(dev_t dev, struct block_device *bdev)
 {
     if (!READ_ONCE(pg_enabled)) {
         return false;
     }
+    if (READ_ONCE(pg_armed_mask) & KSU_PARTITION_GUARD_ALL_RAW) {
+        return true;
+    }
     if (pg_protected(dev)) {
         return true;
     }
-    return bdev && bdev->bd_disk && dev == disk_devt(bdev->bd_disk);
+    return bdev && bdev->bd_disk && pg_disk_has_protected(disk_devt(bdev->bd_disk));
+}
+
+/* FILES bit: freeze normal writes on the mounted system/vendor/data filesystems
+ * that sit on protected partitions. Root and the manager stay writable so the
+ * module pipeline, boot scripts and the UI can still turn the guard off. */
+static bool pg_file_write_denied(struct inode *inode, int mask)
+{
+    u32 i;
+    u32 count;
+    dev_t sb_dev;
+
+    if (!(mask & MAY_WRITE) || !inode || S_ISBLK(inode->i_mode)) {
+        return false;
+    }
+    if (!READ_ONCE(pg_enabled)) {
+        return false;
+    }
+    if (!(READ_ONCE(pg_armed_mask) & KSU_PARTITION_GUARD_FILES)) {
+        return false;
+    }
+    if (!inode->i_sb) {
+        return false;
+    }
+    if (current_uid().val == 0 || is_manager()) {
+        return false;
+    }
+    /* Each app keeps writing its own files (that is what keeps Android usable);
+     * what gets frozen is modification of files owned by somebody else, i.e.
+     * the system image and other apps' data. */
+    if (inode->i_uid == current_fsuid()) {
+        return false;
+    }
+    smp_rmb();
+    sb_dev = inode->i_sb->s_dev;
+    count = READ_ONCE(pg_fs_dev_count);
+    for (i = 0; i < count; i++) {
+        if (READ_ONCE(pg_fs_devts[i]) == sb_dev) {
+            return true;
+        }
+    }
+    return false;
 }
 
 static int pg_deny(dev_t dev, const char *operation)
@@ -408,6 +565,13 @@ static int pg_deny(dev_t dev, const char *operation)
     ksu_sulog_emit_kernel_event(-EPERM, object, operation, GFP_ATOMIC);
     pr_warn_ratelimited("partition_guard: denied %s on %s by %s:%d\n", operation, object, current->comm,
                         task_pid_nr(current));
+    return -EPERM;
+}
+
+static int pg_deny_file(const char *operation)
+{
+    ksu_sulog_emit_kernel_event(-EPERM, "file", operation, GFP_ATOMIC);
+    pr_warn_ratelimited("partition_guard: denied %s by %s:%d\n", operation, current->comm, task_pid_nr(current));
     return -EPERM;
 }
 
@@ -430,6 +594,9 @@ static int pg_inode_permission_entry(struct inode *inode, int mask)
     if (S_ISBLK(inode->i_mode) && (mask & MAY_WRITE) && pg_block_write_denied(inode->i_rdev, I_BDEV(inode))) {
         return pg_deny(inode->i_rdev, "inode_permission:write");
     }
+    if (pg_file_write_denied(inode, mask)) {
+        return pg_deny_file("inode_permission:file_write");
+    }
     return original ? original(inode, mask) : 0;
 }
 
@@ -443,6 +610,9 @@ static int pg_file_permission_entry(struct file *file, int mask)
     if (S_ISBLK(inode->i_mode) && (mask & MAY_WRITE) && pg_block_write_denied(inode->i_rdev, I_BDEV(inode))) {
         return pg_deny(inode->i_rdev, "file_permission:write");
     }
+    if (pg_file_write_denied(inode, mask)) {
+        return pg_deny_file("file_permission:file_write");
+    }
     return original ? original(file, mask) : 0;
 }
 
@@ -454,14 +624,17 @@ static bool pg_shared_write_mapping_denied(struct file *file, unsigned long prot
         return false;
     }
     inode = file_inode(file);
-    if (!inode || !S_ISBLK(inode->i_mode)) {
+    if (!inode) {
         return false;
     }
-    if (READ_ONCE(pg_activating)) {
-        return true;
+    if (S_ISBLK(inode->i_mode)) {
+        if (READ_ONCE(pg_activating)) {
+            return true;
+        }
+        smp_rmb();
+        return pg_block_write_denied(inode->i_rdev, I_BDEV(inode));
     }
-    smp_rmb();
-    return pg_block_write_denied(inode->i_rdev, I_BDEV(inode));
+    return pg_file_write_denied(inode, MAY_WRITE);
 }
 
 static int pg_mmap_file_entry(struct file *file, unsigned long reqprot, unsigned long prot, unsigned long flags)
@@ -473,7 +646,12 @@ static int pg_mmap_file_entry(struct file *file, unsigned long reqprot, unsigned
         return ret;
     }
     if (pg_shared_write_mapping_denied(file, prot, flags & MAP_SHARED)) {
-        return pg_deny(file_inode(file)->i_rdev, "mmap_file:shared_write");
+        struct inode *inode = file_inode(file);
+
+        if (inode && S_ISBLK(inode->i_mode)) {
+            return pg_deny(inode->i_rdev, "mmap_file:shared_write");
+        }
+        return pg_deny_file("mmap_file:shared_write");
     }
     return 0;
 }
@@ -487,7 +665,12 @@ static int pg_file_mprotect_entry(struct vm_area_struct *vma, unsigned long reqp
         return ret;
     }
     if (pg_shared_write_mapping_denied(vma->vm_file, prot, vma->vm_flags & VM_SHARED)) {
-        return pg_deny(file_inode(vma->vm_file)->i_rdev, "file_mprotect:shared_write");
+        struct inode *inode = vma->vm_file ? file_inode(vma->vm_file) : NULL;
+
+        if (inode && S_ISBLK(inode->i_mode)) {
+            return pg_deny(inode->i_rdev, "file_mprotect:shared_write");
+        }
+        return pg_deny_file("file_mprotect:shared_write");
     }
     return 0;
 }
@@ -596,13 +779,56 @@ static void pg_disable_locked(bool clear_ro)
     pg_path_count = 0;
     pg_resolved_count = 0;
     pg_missing_count = 0;
+    pg_disk_count = 0;
+    pg_fs_dev_count = 0;
+    pg_cached_scan_valid = false;
+    WRITE_ONCE(pg_armed_mask, 0);
+    smp_wmb();
+}
+
+/* Collect the superblock dev numbers of the mounted protected filesystems so
+ * the FILES bit can match with a single pointer-free comparison. devtmpfs (/dev)
+ * is deliberately absent: the docs keep /dev writable and freeze only its block
+ * nodes through ALL_RAW. */
+static void pg_collect_fs_devs(u64 mask)
+{
+    static const char *const roots[] = { "/data", "/system", "/vendor", "/system_ext", "/product", "/odm" };
+    u32 i;
+    u32 j;
+
+    pg_fs_dev_count = 0;
+    if (!(mask & KSU_PARTITION_GUARD_FILES)) {
+        return;
+    }
+    for (i = 0; i < ARRAY_SIZE(roots) && pg_fs_dev_count < PG_MAX_FS; i++) {
+        struct path path;
+        dev_t dev;
+        bool dup = false;
+
+        if (kern_path(roots[i], LOOKUP_FOLLOW, &path)) {
+            continue;
+        }
+        dev = path.dentry->d_sb->s_dev;
+        path_put(&path);
+        for (j = 0; j < pg_fs_dev_count; j++) {
+            if (pg_fs_devts[j] == dev) {
+                dup = true;
+                break;
+            }
+        }
+        if (!dup) {
+            pg_fs_devts[pg_fs_dev_count++] = dev;
+        }
+    }
+    pr_info("partition_guard: file-freeze covers %u filesystems\n", pg_fs_dev_count);
 }
 
 static int pg_enable_locked(u64 protected_mask)
 {
-    struct ksu_partition_guard_cmd scan = {};
+    struct pg_scan_result scan = {};
     char (*paths)[PG_PATH_LEN];
     u64 masks[PG_MAX_PATHS];
+    u32 i;
     int ret;
 
     if (pg_enabled) {
@@ -613,6 +839,22 @@ static int pg_enable_locked(u64 protected_mask)
     }
     if (!pg_set_device_ro) {
         return -EOPNOTSUPP;
+    }
+    /* An ALL_RAW-only selection protects every raw block node; there is no
+     * partition class to resolve, so arm it without a scan. */
+    if (!(protected_mask & ~KSU_PARTITION_GUARD_ALL_RAW) && !(protected_mask & KSU_PARTITION_GUARD_FILES)) {
+        ret = pg_install_hooks_locked();
+        if (ret) {
+            return ret;
+        }
+        pg_protected_mask = protected_mask;
+        WRITE_ONCE(pg_armed_mask, protected_mask);
+        smp_wmb();
+        WRITE_ONCE(pg_enabled, true);
+        smp_wmb();
+        pr_info("partition_guard: raw-only protection armed (mask=0x%llx)\n",
+                (unsigned long long)protected_mask);
+        return 0;
     }
     ret = pg_install_hooks_locked();
     if (ret) {
@@ -633,18 +875,37 @@ static int pg_enable_locked(u64 protected_mask)
     if (ret) {
         goto out;
     }
+    /* Fail closed: a truncated or partly unreadable discovery must never arm a
+     * guard that silently protects less than requested. */
+    if (scan.overflow) {
+        pr_err("partition_guard: discovery overflow (names/paths exceeded %u/%u); refusing to arm\n",
+               PG_MAX_NAMES, PG_MAX_PATHS);
+        ret = -EOVERFLOW;
+        goto out;
+    }
     if (!scan.matched_count) {
-        ret = -ENOENT;
+        ret = scan.first_errno ? scan.first_errno : -ENOENT;
+        pr_err("partition_guard: no protected alias discovered (first_errno=%d)\n", scan.first_errno);
         goto out;
     }
 
     memcpy(pg_paths, paths, sizeof(pg_paths));
     memcpy(pg_path_masks, masks, sizeof(pg_path_masks));
     pg_path_count = scan.matched_count;
+    /* Any alias we cannot resolve on the save pass must never be "restored" to
+     * writable later: default the saved RO state to read-only (the firmware
+     * default for these partitions) and let the real value overwrite it. */
+    for (i = 0; i < PG_MAX_PATHS; i++) {
+        pg_original_ro[i] = true;
+    }
     ret = pg_resolve_locked(false, true);
     /* init_boot does not exist on many older devices. Missing aliases are
      * reported in statistics; activation fails only when none can be resolved. */
     if (ret) {
+        goto clear_activation;
+    }
+    if (!pg_resolved_count) {
+        ret = -ENOENT;
         goto clear_activation;
     }
 
@@ -657,12 +918,21 @@ static int pg_enable_locked(u64 protected_mask)
         goto clear_activation;
     }
 
+    /* Cache the scan result now: the GET ioctl is polled by the settings UI and
+     * must never walk /dev/block again while armed. */
+    pg_cached_scan.partition_count = scan.partition_count;
+    pg_cached_scan.matched_count = scan.matched_count;
+    pg_cached_scan.scan_errors = scan.scan_errors;
+    pg_cached_scan.matched_mask = scan.matched_mask;
+    pg_cached_scan_valid = true;
+    pg_collect_fs_devs(protected_mask);
     pg_protected_mask = protected_mask;
+    WRITE_ONCE(pg_armed_mask, protected_mask);
     smp_wmb();
     WRITE_ONCE(pg_enabled, true);
     smp_wmb();
-    pr_info("partition_guard: protecting %u aliases (mask=0x%llx)\n", pg_resolved_count,
-            (unsigned long long)protected_mask);
+    pr_info("partition_guard: protecting %u aliases (mask=0x%llx, raw=%u files=%u)\n", pg_resolved_count,
+            (unsigned long long)protected_mask, pg_disk_count, pg_fs_dev_count);
     goto out;
 
 clear_activation:
@@ -751,7 +1021,6 @@ static bool pg_reserved_ok(const struct ksu_partition_guard_cmd *cmd)
 int ksu_partition_guard_get(void __user *arg)
 {
     struct ksu_partition_guard_cmd cmd;
-    int ret;
 
     if (copy_from_user(&cmd, arg, sizeof(cmd))) {
         return -EFAULT;
@@ -768,12 +1037,21 @@ int ksu_partition_guard_get(void __user *arg)
     cmd.missing_count = pg_missing_count;
     cmd.ro_failures = pg_ro_failures;
     cmd.bypassed = pg_bypassed;
-    ret = pg_collect_stats(cmd.protected_mask, &cmd, NULL, NULL);
+    /* No rescan here: a settings page polls this ioctl, and every rescan walks
+     * /dev/block under pg_lock. The armed state was scanned when it was armed. */
+    if (pg_cached_scan_valid) {
+        cmd.partition_count = pg_cached_scan.partition_count;
+        cmd.matched_count = pg_cached_scan.matched_count;
+        cmd.scan_errors = pg_cached_scan.scan_errors;
+        cmd.matched_mask = pg_cached_scan.matched_mask;
+    } else {
+        cmd.partition_count = 0;
+        cmd.matched_count = 0;
+        cmd.scan_errors = 0;
+        cmd.matched_mask = 0;
+    }
     mutex_unlock(&pg_lock);
 
-    if (ret) {
-        return ret;
-    }
     return copy_to_user(arg, &cmd, sizeof(cmd)) ? -EFAULT : 0;
 }
 
