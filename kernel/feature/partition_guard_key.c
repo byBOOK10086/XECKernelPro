@@ -1,10 +1,17 @@
 // An independent input handler leaves key delivery and bootloader behavior
 // untouched. The rescue window follows the guard state: it is open exactly while
-// the partition guard is armed, so a two-second volume-down hold at any time
-// releases the freeze (this is the recovery path promised by the contract).
+// the partition guard is armed, so a two-second volume-down hold releases the
+// freeze (the recovery path promised by the contract).
+//
+// Locking: pg_key_lock only guards the small counters and the handle list.
+// ksu_partition_guard_key_window(false) must never synchronously cancel the
+// worker: callers hold pg_lock, and the worker acquires pg_lock when it performs
+// the bypass. The synchronous cancel therefore lives in key_exit() only, where
+// no guard lock is held.
 #include <linux/atomic.h>
 #include <linux/input.h>
 #include <linux/jiffies.h>
+#include <linux/list.h>
 #include <linux/slab.h>
 #include <linux/spinlock.h>
 #include <linux/workqueue.h>
@@ -25,9 +32,14 @@ static struct delayed_work pg_hold_work;
 
 struct pg_key_handle {
     struct input_handle handle;
+    struct list_head node;
     bool down;
     bool up;
 };
+
+/* Every registered handle, so closing the window can reset per-device key state.
+ * A stale "down" bit would otherwise swallow the first press after re-arming. */
+static LIST_HEAD(pg_key_handles);
 
 static void pg_hold_check(struct work_struct *work)
 {
@@ -57,6 +69,13 @@ static void pg_key_event(struct input_handle *handle, unsigned int type, unsigne
     }
     spin_lock_irqsave(&pg_key_lock, flags);
     if (!pg_key_window) {
+        /* Keep the physical state current while closed so reopening starts from
+         * reality instead of a stale "down" bit. */
+        if (code == KEY_VOLUMEUP) {
+            key->up = !!value;
+        } else {
+            key->down = !!value;
+        }
         goto out;
     }
     if (code == KEY_VOLUMEUP) {
@@ -117,6 +136,9 @@ static int pg_key_connect(struct input_handler *handler, struct input_dev *dev, 
     if (ret) {
         goto unregister;
     }
+    spin_lock_irq(&pg_key_lock);
+    list_add(&key->node, &pg_key_handles);
+    spin_unlock_irq(&pg_key_lock);
     if (test_bit(KEY_VOLUMEDOWN, dev->keybit)) {
         atomic_inc(&pg_key_devices);
     }
@@ -132,8 +154,9 @@ static void pg_key_disconnect(struct input_handle *handle)
 {
     struct pg_key_handle *key = container_of(handle, struct pg_key_handle, handle);
 
-    pg_key_event(handle, EV_KEY, KEY_VOLUMEDOWN, 0);
-    pg_key_event(handle, EV_KEY, KEY_VOLUMEUP, 0);
+    spin_lock_irq(&pg_key_lock);
+    list_del(&key->node);
+    spin_unlock_irq(&pg_key_lock);
     if (test_bit(KEY_VOLUMEDOWN, handle->dev->keybit) && atomic_read(&pg_key_devices) > 0) {
         atomic_dec(&pg_key_devices);
     }
@@ -159,23 +182,25 @@ bool ksu_partition_guard_key_available(void)
     return READ_ONCE(pg_key_registered) && atomic_read(&pg_key_devices) > 0;
 }
 
-/* Open the rescue window exactly while the guard is armed. Closing it clears the
- * partial key state so a stale press cannot rescue a later arm. */
+/* Open the rescue window exactly while the guard is armed. Closing it resets all
+ * per-handle key state so a press held across close/reopen cannot swallow the
+ * next rescue gesture. The worker is cancelled without waiting: this runs under
+ * pg_lock and the worker takes that same lock for the bypass. */
 void ksu_partition_guard_key_window(bool open)
 {
+    struct pg_key_handle *key;
     unsigned long flags;
 
     spin_lock_irqsave(&pg_key_lock, flags);
     pg_key_window = open;
-    if (!open) {
-        pg_down_devices = 0;
-        pg_up_devices = 0;
-        cancel_delayed_work(&pg_hold_work);
+    pg_down_devices = 0;
+    pg_up_devices = 0;
+    list_for_each_entry(key, &pg_key_handles, node) {
+        key->down = false;
+        key->up = false;
     }
+    cancel_delayed_work(&pg_hold_work);
     spin_unlock_irqrestore(&pg_key_lock, flags);
-    if (!open) {
-        cancel_delayed_work_sync(&pg_hold_work);
-    }
 }
 
 int ksu_partition_guard_key_init(void)
@@ -194,6 +219,7 @@ int ksu_partition_guard_key_init(void)
 void ksu_partition_guard_key_exit(void)
 {
     ksu_partition_guard_key_window(false);
+    cancel_delayed_work_sync(&pg_hold_work);
     if (pg_key_registered) {
         input_unregister_handler(&pg_key_handler);
         pg_key_registered = false;

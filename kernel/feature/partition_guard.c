@@ -21,6 +21,7 @@
 #include "hook/lsm_hook.h"
 #include "infra/symbol_resolver.h"
 #include "klog.h" // IWYU pragma: keep
+#include "ksu.h"
 #include "manager/manager_identity.h"
 #include "policy/feature.h"
 #include "runtime/ksud_boot.h"
@@ -580,6 +581,7 @@ static void pg_release_devices_locked(void)
         u32 slot = --pg_resolved_count;
 
         if (pg_block_files[slot]) {
+            allow_write_access(pg_block_files[slot]);
             filp_close(pg_block_files[slot], NULL);
             pg_block_files[slot] = NULL;
         }
@@ -916,6 +918,19 @@ fail:
     return ret;
 }
 
+static void pg_uninstall_hooks_locked(void)
+{
+    if (!pg_hooks_installed) {
+        return;
+    }
+    ksu_lsm_unhook(&pg_ioctl_hook);
+    ksu_lsm_unhook(&pg_mprotect_hook);
+    ksu_lsm_unhook(&pg_mmap_hook);
+    ksu_lsm_unhook(&pg_file_hook);
+    ksu_lsm_unhook(&pg_inode_hook);
+    pg_hooks_installed = false;
+}
+
 static int pg_disable_locked(bool clear_ro)
 {
     int ret = 0;
@@ -966,11 +981,19 @@ static int pg_collect_fs_devs(u64 mask)
         struct path path;
         dev_t dev;
         bool dup = false;
+        int err = kern_path(roots[i], LOOKUP_FOLLOW, &path);
 
-        if (kern_path(roots[i], LOOKUP_FOLLOW, &path)) {
+        if (err) {
+            /* A root that was never built into this device is legitimately
+             * absent (ENOENT/ENOTDIR); an I/O or permission error on a root we
+             * are asked to protect is not the same thing. */
+            if (err != -ENOENT && err != -ENOTDIR) {
+                pr_err("partition_guard: cannot resolve %s (%d); refusing file protection\n", roots[i],
+                       err);
+                return err;
+            }
             if (!strcmp(roots[i], "/data")) {
-                pr_err("partition_guard: %s is unavailable; refusing to claim file protection\n",
-                       roots[i]);
+                pr_err("partition_guard: %s is unavailable; refusing file protection\n", roots[i]);
                 return -ENODEV;
             }
             continue;
@@ -1005,6 +1028,7 @@ static int pg_enable_locked(u64 protected_mask)
     char (*paths)[PG_PATH_LEN];
     u64 masks[PG_MAX_PATHS];
     bool keep_refs = false;
+    u32 i;
     int ret;
 
     if (pg_enabled) {
@@ -1125,11 +1149,36 @@ static int pg_enable_locked(u64 protected_mask)
     pg_cached_scan_valid = true;
     ret = pg_collect_fs_devs(protected_mask);
     if (ret) {
-        pg_update_ro_locked(false);
+        int rb = pg_update_ro_locked(false);
+
+        if (rb) {
+            pr_err("partition_guard: filesystem-stage rollback incomplete (%d); keeping references\n",
+                   rb);
+            keep_refs = true;
+        }
         goto clear_activation;
     }
     pg_protected_mask = protected_mask;
     WRITE_ONCE(pg_armed_mask, protected_mask);
+    for (i = 0; i < pg_resolved_count; i++) {
+        if (pg_block_files[i] && deny_write_access(pg_block_files[i])) {
+            /* Somebody already holds write access to a protected device: the
+             * check-to-arm window is not settled, so fail closed. */
+            ret = -EBUSY;
+        }
+    }
+    if (ret) {
+        u32 slot;
+
+        pg_update_ro_locked(false);
+        for (slot = 0; slot < pg_resolved_count; slot++) {
+            allow_write_access(pg_block_files[slot]);
+            filp_close(pg_block_files[slot], NULL);
+            pg_block_files[slot] = NULL;
+        }
+        pg_resolved_count = 0;
+        goto clear_activation;
+    }
     smp_wmb();
     WRITE_ONCE(pg_enabled, true);
     smp_wmb();
@@ -1150,6 +1199,18 @@ out:
     smp_wmb();
     kfree(paths);
     return ret;
+}
+
+void ksu_partition_guard_physical_bypass(void)
+{
+    int ret;
+
+    mutex_lock(&pg_lock);
+    pg_bypassed = true;
+    ret = pg_disable_locked(true);
+    mutex_unlock(&pg_lock);
+    ksu_sulog_emit_kernel_event(ret, "partition_guard", "boot-volume-down-bypass", GFP_KERNEL);
+    pr_warn("partition_guard: volume-down rescue; protection bypassed for this boot\n");
 }
 
 static int pg_set_enabled(bool enabled, u64 protected_mask)
