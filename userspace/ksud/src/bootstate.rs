@@ -90,12 +90,13 @@ const fn resetprop() -> ResetProp {
 ///   * 没装 → 保持关闭，环境与原生系统完全一致（游戏的判定基准也一致）。
 ///
 /// 开关文件仍是 [`defs::BOOTSTATE_FLAG_PATH`]，管理器检测页的开关写的也是它；
-/// 文件不存在 = 关闭（把选择权交给用户）。
+/// 文件不存在 = 关闭（把选择权交给用户）。这与 `module::builtin_spoof_enabled()`
+/// 的解析必须完全一致，否则管理器显示"关"而开机实际在伪装。
 fn enabled() -> bool {
-    fs::read_to_string(defs::BOOTSTATE_FLAG_PATH).map_or(true, |value| {
+    fs::read_to_string(defs::BOOTSTATE_FLAG_PATH).is_ok_and(|value| {
         !matches!(
             value.trim().to_ascii_lowercase().as_str(),
-            "0" | "off" | "false" | "no" | "disable" | "disabled"
+            "0" | "off" | "false" | "no" | "disable" | "disabled" | ""
         )
     })
 }
