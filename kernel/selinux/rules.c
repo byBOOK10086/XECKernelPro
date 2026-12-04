@@ -80,25 +80,34 @@ void apply_kernelsu_rules()
     mutex_lock(&selinux_state.policy_mutex);
 
     old_pol = rcu_dereference_protected(selinux_state.policy, lockdep_is_held(&selinux_state.policy_mutex));
-    backup_sepolicy = ksu_dup_sepolicy(old_pol);
-    if (IS_ERR(backup_sepolicy)) {
-        pr_err("failed to create backup sepolicy: %ld\n", PTR_ERR(backup_sepolicy));
-        backup_sepolicy = NULL;
+    /* Snapshot exactly once per boot. A second snapshot would be taken from a
+     * policy that already contains the KSU rules, so `selinux_hide` would then
+     * "hide" nothing (it would show the modified policy as stock), and the
+     * earlier snapshot would leak. The earliest copy is the only truthful one. */
+    if (backup_sepolicy) {
+        pr_info("backup sepolicy already captured, keeping the original snapshot\n");
     } else {
-        backup_sepolicy->sidtab = kzalloc(sizeof(*backup_sepolicy->sidtab), GFP_KERNEL);
-        if (!backup_sepolicy->sidtab) {
-            pr_err("failed to alloc backup sidtab\n");
-            ksu_destroy_sepolicy(backup_sepolicy);
+        backup_sepolicy = ksu_dup_sepolicy(old_pol);
+        if (IS_ERR(backup_sepolicy)) {
+            pr_err("failed to create backup sepolicy: %ld\n", PTR_ERR(backup_sepolicy));
             backup_sepolicy = NULL;
         } else {
-            int ret = policydb_load_isids(&backup_sepolicy->policydb, backup_sepolicy->sidtab);
-            if (ret) {
-                pr_err("failed to load isids for backup sepolicy: %d!\n", ret);
-                kfree(backup_sepolicy->sidtab);
+            backup_sepolicy->sidtab = kzalloc(sizeof(*backup_sepolicy->sidtab), GFP_KERNEL);
+            if (!backup_sepolicy->sidtab) {
+                pr_err("failed to alloc backup sidtab\n");
                 ksu_destroy_sepolicy(backup_sepolicy);
                 backup_sepolicy = NULL;
             } else {
-                pr_info("backup sepolicy success! latest_granting=%d\n", backup_sepolicy->latest_granting);
+                int ret = policydb_load_isids(&backup_sepolicy->policydb, backup_sepolicy->sidtab);
+                if (ret) {
+                    pr_err("failed to load isids for backup sepolicy: %d!\n", ret);
+                    kfree(backup_sepolicy->sidtab);
+                    ksu_destroy_sepolicy(backup_sepolicy);
+                    backup_sepolicy = NULL;
+                } else {
+                    pr_info("backup sepolicy success! latest_granting=%d\n",
+                            backup_sepolicy->latest_granting);
+                }
             }
         }
     }
