@@ -89,14 +89,16 @@ const fn resetprop() -> ResetProp {
 ///   * 装了 TEE 引擎（外部模块）→ 可以打开，两半一致，整套伪装自洽；
 ///   * 没装 → 保持关闭，环境与原生系统完全一致（游戏的判定基准也一致）。
 ///
-/// 开关文件仍是 [`defs::BOOTSTATE_FLAG_PATH`]，管理器检测页的开关写的也是它；
-/// 文件不存在 = 关闭（把选择权交给用户）。这与 `module::builtin_spoof_enabled()`
-/// 的解析必须完全一致，否则管理器显示"关"而开机实际在伪装。
-fn enabled() -> bool {
+/// 开关文件仍是 [`defs::BOOTSTATE_FLAG_PATH`]，管理器检测页的开关写的也是它。
+///
+/// 解析规则只有这一份：缺失、空文件、以及任何**不在显式开启列表**里的内容都算关闭
+/// （未知/损坏文本不能悄悄打开伪装）。`module::builtin_spoof_enabled()` 与 CLI 的
+/// 状态显示都调用它，避免"UI 显示关、开机却在伪装"。
+pub fn enabled() -> bool {
     fs::read_to_string(defs::BOOTSTATE_FLAG_PATH).is_ok_and(|value| {
-        !matches!(
+        matches!(
             value.trim().to_ascii_lowercase().as_str(),
-            "0" | "off" | "false" | "no" | "disable" | "disabled" | ""
+            "1" | "on" | "true" | "yes" | "enable" | "enabled"
         )
     })
 }

@@ -47,12 +47,8 @@ const INSTALL_MODULE_SCRIPT: &str = concatcp!(
 /// 矛盾，而矛盾比诚实的解锁态更容易被判成「环境异常」（原版 KernelSU 什么都不改，
 /// 反而没有这种自相矛盾）。管理器检测页的第三个开关写的就是这个文件。
 pub fn builtin_spoof_enabled() -> bool {
-    std::fs::read_to_string(defs::BOOTSTATE_FLAG_PATH).is_ok_and(|value| {
-        matches!(
-            value.trim().to_ascii_lowercase().as_str(),
-            "1" | "on" | "true" | "yes" | "enable" | "enabled"
-        )
-    })
+    // Single parser: bootstate::enabled() is also what the boot path executes.
+    crate::bootstate::enabled()
 }
 
 /// 打开 / 关闭开机环境伪装，返回结果状态（`on` / `off`）。

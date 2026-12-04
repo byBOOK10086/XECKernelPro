@@ -341,7 +341,10 @@ fn install_builtin_modules_impl(forced: bool) -> Result<InstallReport> {
 
     // 产品策略：内置引擎优先。开机路径也要先把外部引擎压下去，否则它会跟内置树
     // 各自 stand down（见 `yield_external_engines` 的注释）。
-    if tee_engine_enabled() {
+    //
+    // bootloader 闸门锁定时同样必须压住外部引擎：这时"所有引擎关闭（SUSFS 除外）"
+    // 优先于用户的总开关，否则内置开关关掉后第三方引擎会照常进模块流程。
+    if tee_engine_enabled() || !crate::boot_gate::engines_allowed() {
         let yielded = yield_external_engines();
         if !yielded.is_empty() {
             info!(

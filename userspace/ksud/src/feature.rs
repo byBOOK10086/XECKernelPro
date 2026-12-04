@@ -497,17 +497,22 @@ pub fn init_forced_features() {
 /// Arm the full partition guard at the very end of post-fs-data, after every
 /// /data writer has finished. The remaining features keep their existing order.
 pub fn init_partition_guard() {
-    let enabled = load_binary_config().is_ok_and(|features| {
-        features.get(&(FeatureId::PartitionGuard as u32)).copied() == Some(1)
-    });
-    if !enabled {
+    // The persisted value is either the boolean intent (1) or an explicit
+    // KSU_PARTITION_GUARD_* mask; both must be replayed, otherwise a subset
+    // configured through `feature set partition_guard 0x203` would silently arm
+    // the full default set on the next boot.
+    let intent = load_binary_config()
+        .ok()
+        .and_then(|features| features.get(&(FeatureId::PartitionGuard as u32)).copied())
+        .filter(|value| *value != 0);
+    let Some(value) = intent else {
         return;
-    }
+    };
     if crate::utils::is_safe_mode() {
         log::warn!("partition guard: safe mode leaves protected partitions writable for this boot");
         return;
     }
-    if let Err(error) = set_kernel_feature(FeatureId::PartitionGuard, 1) {
+    if let Err(error) = set_kernel_feature(FeatureId::PartitionGuard, value) {
         log::error!("failed to arm partition guard at end of post-fs-data: {error:#}");
     }
 }
