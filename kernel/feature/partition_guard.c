@@ -562,16 +562,25 @@ static int pg_deny(dev_t dev, const char *operation)
     char object[48];
 
     scnprintf(object, sizeof(object), "block/%u:%u", MAJOR(dev), MINOR(dev));
-    ksu_sulog_emit_kernel_event(-EPERM, object, operation, GFP_ATOMIC);
-    pr_warn_ratelimited("partition_guard: denied %s on %s by %s:%d\n", operation, object, current->comm,
-                        task_pid_nr(current));
+    /* A denied write can repeat at io frequency (a looping app, a retrying
+     * service). The audit trail must not turn into an allocation storm in the
+     * LSM path, so the user-visible emit is rate limited while the return value
+     * stays a per-call EPERM. */
+    if (__ratelimit(&pg_deny_rl)) {
+        ksu_sulog_emit_kernel_event(-EPERM, object, operation, GFP_ATOMIC);
+        pr_warn_ratelimited("partition_guard: denied %s on %s by %s:%d\n", operation, object, current->comm,
+                            task_pid_nr(current));
+    }
     return -EPERM;
 }
 
 static int pg_deny_file(const char *operation)
 {
-    ksu_sulog_emit_kernel_event(-EPERM, "file", operation, GFP_ATOMIC);
-    pr_warn_ratelimited("partition_guard: denied %s by %s:%d\n", operation, current->comm, task_pid_nr(current));
+    if (__ratelimit(&pg_deny_rl)) {
+        ksu_sulog_emit_kernel_event(-EPERM, "file", operation, GFP_ATOMIC);
+        pr_warn_ratelimited("partition_guard: denied %s by %s:%d\n", operation, current->comm,
+                            task_pid_nr(current));
+    }
     return -EPERM;
 }
 
@@ -587,10 +596,17 @@ static struct ksu_lsm_hook pg_mmap_hook;
 static struct ksu_lsm_hook pg_mprotect_hook;
 static struct ksu_lsm_hook pg_ioctl_hook;
 
+/* One shared limiter for every denial source: 10 lines/second is plenty for an
+ * audit trail and cannot flood logd/sulog from a write loop. */
+static DEFINE_RATELIMIT_STATE(pg_deny_rl, HZ, 10);
+
 static int pg_inode_permission_entry(struct inode *inode, int mask)
 {
     pg_inode_permission_t original = (pg_inode_permission_t)pg_inode_hook.original;
 
+    if (!inode) {
+        return original ? original(inode, mask) : 0;
+    }
     if (S_ISBLK(inode->i_mode) && (mask & MAY_WRITE) && pg_block_write_denied(inode->i_rdev, I_BDEV(inode))) {
         return pg_deny(inode->i_rdev, "inode_permission:write");
     }
@@ -603,7 +619,15 @@ static int pg_inode_permission_entry(struct inode *inode, int mask)
 static int pg_file_permission_entry(struct file *file, int mask)
 {
     pg_file_permission_t original = (pg_file_permission_t)pg_file_hook.original;
-    struct inode *inode = file_inode(file);
+    struct inode *inode;
+
+    if (!file) {
+        return original ? original(file, mask) : 0;
+    }
+    inode = file_inode(file);
+    if (!inode) {
+        return original ? original(file, mask) : 0;
+    }
 
     /* Unlike inode_permission, file_permission also covers descriptors opened
      * before the guard was enabled. */
@@ -678,8 +702,16 @@ static int pg_file_mprotect_entry(struct vm_area_struct *vma, unsigned long reqp
 static int pg_file_ioctl_entry(struct file *file, unsigned int cmd, unsigned long arg)
 {
     pg_file_ioctl_t original = (pg_file_ioctl_t)pg_ioctl_hook.original;
-    struct inode *inode = file_inode(file);
+    struct inode *inode;
     bool dangerous = false;
+
+    if (!file) {
+        return original ? original(file, cmd, arg) : 0;
+    }
+    inode = file_inode(file);
+    if (!inode) {
+        return original ? original(file, cmd, arg) : 0;
+    }
 
     switch (cmd) {
 #ifdef BLKROSET
@@ -840,20 +872,21 @@ static int pg_enable_locked(u64 protected_mask)
     if (!pg_set_device_ro) {
         return -EOPNOTSUPP;
     }
-    /* An ALL_RAW-only selection protects every raw block node; there is no
-     * partition class to resolve, so arm it without a scan. */
-    if (!(protected_mask & ~KSU_PARTITION_GUARD_ALL_RAW) && !(protected_mask & KSU_PARTITION_GUARD_FILES)) {
+    /* A selection without any block class (raw-only, files-only, or both) has
+     * nothing to discover or make read-only, so arm it directly. */
+    if (!(protected_mask & ~(KSU_PARTITION_GUARD_ALL_RAW | KSU_PARTITION_GUARD_FILES))) {
         ret = pg_install_hooks_locked();
         if (ret) {
             return ret;
         }
+        pg_collect_fs_devs(protected_mask);
         pg_protected_mask = protected_mask;
         WRITE_ONCE(pg_armed_mask, protected_mask);
         smp_wmb();
         WRITE_ONCE(pg_enabled, true);
         smp_wmb();
-        pr_info("partition_guard: raw-only protection armed (mask=0x%llx)\n",
-                (unsigned long long)protected_mask);
+        pr_info("partition_guard: classless protection armed (mask=0x%llx, files=%u)\n",
+                (unsigned long long)protected_mask, pg_fs_dev_count);
         return 0;
     }
     ret = pg_install_hooks_locked();
