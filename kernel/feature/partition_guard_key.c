@@ -20,6 +20,10 @@
 #include "klog.h"
 
 #define PG_HOLD_MS 2000
+/* The rescue gesture is only accepted for this long after arming. Keeping the
+ * window open for the whole armed lifetime would let ordinary volume-down use
+ * (a long press) silently bypass the guard. */
+#define PG_RESCUE_WINDOW_MS 120000
 
 static DEFINE_SPINLOCK(pg_key_lock);
 static bool pg_key_window;
@@ -29,6 +33,7 @@ static unsigned long pg_key_pressed_at;
 static unsigned int pg_down_devices;
 static unsigned int pg_up_devices;
 static struct delayed_work pg_hold_work;
+static struct delayed_work pg_window_work;
 
 struct pg_key_handle {
     struct input_handle handle;
@@ -40,6 +45,11 @@ struct pg_key_handle {
 /* Every registered handle, so closing the window can reset per-device key state.
  * A stale "down" bit would otherwise swallow the first press after re-arming. */
 static LIST_HEAD(pg_key_handles);
+
+static void pg_window_close(struct work_struct *work)
+{
+    ksu_partition_guard_key_window(false);
+}
 
 static void pg_hold_check(struct work_struct *work)
 {
@@ -232,6 +242,11 @@ void ksu_partition_guard_key_window(bool open)
     } else {
         cancel_delayed_work(&pg_hold_work);
     }
+    if (open) {
+        mod_delayed_work(system_wq, &pg_window_work, msecs_to_jiffies(PG_RESCUE_WINDOW_MS));
+    } else {
+        cancel_delayed_work(&pg_window_work);
+    }
     spin_unlock_irqrestore(&pg_key_lock, flags);
 }
 
@@ -240,6 +255,7 @@ int ksu_partition_guard_key_init(void)
     int ret;
 
     INIT_DELAYED_WORK(&pg_hold_work, pg_hold_check);
+    INIT_DELAYED_WORK(&pg_window_work, pg_window_close);
     ret = input_register_handler(&pg_key_handler);
     if (ret) {
         return ret;
@@ -251,6 +267,7 @@ int ksu_partition_guard_key_init(void)
 void ksu_partition_guard_key_exit(void)
 {
     ksu_partition_guard_key_window(false);
+    cancel_delayed_work_sync(&pg_window_work);
     cancel_delayed_work_sync(&pg_hold_work);
     if (pg_key_registered) {
         input_unregister_handler(&pg_key_handler);
