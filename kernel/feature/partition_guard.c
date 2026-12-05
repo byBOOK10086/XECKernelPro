@@ -571,10 +571,11 @@ static void pg_drop_mapping_refs(u32 slot, struct block_device *bdev)
 static void pg_hash_add(dev_t dev);
 
 /* Arm-time pass: open and hold every selected block device, remember its
- * original RO flag and parent disk, and refuse pre-existing writable mappings.
- * Holding the open file is what makes the later restore touch the *same*
- * object even if the by-name alias is re-pointed or removed. */
-static int pg_resolve_locked(void)
+ * original RO flag and parent disk. Strict mode refuses pre-existing writable
+ * mappings; compatible mode tolerates them here and lets the later latch deny
+ * only new ones. Holding the open file is what makes the later restore touch
+ * the *same* object even if the by-name alias is re-pointed or removed. */
+static int pg_resolve_locked(bool strict)
 {
     u32 i;
     u32 j;
@@ -624,8 +625,9 @@ static int pg_resolve_locked(void)
             filp_close(file, NULL);
             return -ENODEV;
         }
-        if (mapping_writably_mapped(pg_bdev_mapping(bdev))) {
-            pr_warn("partition_guard: writable mapping already exists on %u:%u\n", MAJOR(dev), MINOR(dev));
+        if (strict && mapping_writably_mapped(pg_bdev_mapping(bdev))) {
+            pr_warn("partition_guard: strict mode refuses a pre-existing writable mapping on %u:%u\n",
+                    MAJOR(dev), MINOR(dev));
             filp_close(file, NULL);
             return -EBUSY;
         }
@@ -802,36 +804,13 @@ static bool pg_pseudo_dev_lookup(dev_t dev)
 }
 
 /* Memory-backed pseudo devices (zram swap, loop images) are not partitions and
- * blocking them breaks swap and loop mounts, so ALL_RAW must not cover them. */
-#define PG_ALLOW_CACHE_SIZE 64
-static dev_t pg_allow_cache[PG_ALLOW_CACHE_SIZE];
-static u32 pg_allow_cache_count;
-static DEFINE_SPINLOCK(pg_allow_lock);
-
+ * blocking them breaks swap and loop mounts, so ALL_RAW must not cover them.
+ * Resolve the name on every miss instead of keeping a positive dev_t cache:
+ * dynamic block majors/minors can be reused after a device disappears, and a
+ * stale positive entry would let a later real partition inherit that exemption. */
 static bool pg_pseudo_dev(dev_t dev)
 {
-    unsigned long flags;
-    u32 i;
-    bool pseudo;
-
-    spin_lock_irqsave(&pg_allow_lock, flags);
-    for (i = 0; i < pg_allow_cache_count; i++) {
-        if (pg_allow_cache[i] == dev) {
-            spin_unlock_irqrestore(&pg_allow_lock, flags);
-            return true;
-        }
-    }
-    spin_unlock_irqrestore(&pg_allow_lock, flags);
-
-    pseudo = pg_pseudo_dev_lookup(dev);
-    if (pseudo) {
-        spin_lock_irqsave(&pg_allow_lock, flags);
-        if (pg_allow_cache_count < PG_ALLOW_CACHE_SIZE) {
-            pg_allow_cache[pg_allow_cache_count++] = dev;
-        }
-        spin_unlock_irqrestore(&pg_allow_lock, flags);
-    }
-    return pseudo;
+    return pg_pseudo_dev_lookup(dev);
 }
 
 static bool pg_disk_has_protected(dev_t disk);
@@ -1391,7 +1370,7 @@ static int pg_enable_locked(u64 protected_mask, bool strict)
     memcpy(pg_paths, paths, sizeof(pg_paths));
     memcpy(pg_path_masks, masks, sizeof(pg_path_masks));
     pg_path_count = scan.matched_count;
-    ret = pg_resolve_locked();
+    ret = pg_resolve_locked(strict);
     /* Every alias that was selected must resolve; a missing init_boot was
      * already excluded during discovery, so a failure here means the set is
      * incomplete and activation must fail closed. */
@@ -1549,6 +1528,9 @@ static int pg_set_enabled(bool enabled, u64 protected_mask, bool strict)
     } else {
         ret = pg_disable_locked(true);
         pg_protected_mask = protected_mask;
+        /* Strict is also the next-arm preference. Recording it while disabled
+         * keeps GET and a later manager enable consistent with the UI toggle. */
+        pg_strict = strict;
     }
     mutex_unlock(&pg_lock);
     return ret;
@@ -1694,14 +1676,7 @@ void __exit ksu_partition_guard_exit(void)
         pr_err("partition_guard: failed to restore original block RO flags at exit\n");
     }
     pg_release_devices_locked();
-    if (pg_hooks_installed) {
-        ksu_lsm_unhook(&pg_ioctl_hook);
-        ksu_lsm_unhook(&pg_mprotect_hook);
-        ksu_lsm_unhook(&pg_mmap_hook);
-        ksu_lsm_unhook(&pg_file_hook);
-        ksu_lsm_unhook(&pg_inode_hook);
-        pg_hooks_installed = false;
-    }
+    pg_uninstall_hooks_locked();
     mutex_unlock(&pg_lock);
     ksu_partition_guard_files_exit();
     ksu_partition_guard_key_exit();

@@ -244,15 +244,11 @@ class SettingsRepositoryImpl : SettingsRepository {
             if (!execKsud("feature strict ${if (strict) 1 else 0}", true)) {
                 return@withContext false
             }
-            // The switch is presented as an immediate setting: apply it to the
-            // live guard too. While armed the kernel only changes the exemption
-            // policy here; devices, mappings and the block gate stay armed.
-            val state = Natives.getPartitionGuardStatus()
-            if (state?.enabled == true) {
-                Natives.setPartitionGuardEnabled(true, strict)
-            } else {
-                true
-            }
+            // Apply to the live guard too: while armed the kernel changes only
+            // the exemption policy, while disabled SET records the next-arm mode
+            // so the switch does not snap back to the previously armed value.
+            val state = Natives.getPartitionGuardStatus() ?: return@withContext false
+            Natives.setPartitionGuardEnabled(state.enabled, strict)
         }
 
     override fun setPartitionGuardEnabled(enabled: Boolean, strict: Boolean): PartitionGuardSwitchResult {
