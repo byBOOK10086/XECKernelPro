@@ -481,6 +481,39 @@ internal object KeyboxPoolRepository {
         return byteArrayOf(tag.toByte()) + header + body
     }
 
+    data class LiveKeyboxState(val userManaged: Boolean, val sha256: String?)
+
+    /**
+     * Read-only state of the live carrier keybox. Used only to decide whether an
+     * automatic update may replace a bundled/auto-managed box; a user-managed
+     * marker or a different hash always wins and is left alone.
+     */
+    internal suspend fun liveKeyboxState(): LiveKeyboxState? = withContext(Dispatchers.IO) {
+        val shell = runCatching { awaitRootShell() }.getOrNull() ?: return@withContext null
+        if (!shell.isRoot) return@withContext null
+        val out = runCatching {
+            shell.newJob().add(
+                """
+                    if [ -f /data/adb/tricky_store/.keybox-user-managed ]; then echo managed=1; else echo managed=0; fi
+                    if [ -f /data/adb/tricky_store/keybox.xml ]; then
+                        sha=${'$'}(sha256sum /data/adb/tricky_store/keybox.xml 2>/dev/null | cut -d' ' -f1)
+                        echo "sha=${'$'}sha"
+                    else
+                        echo sha=
+                    fi
+                """.trimIndent(),
+            ).exec().out
+        }.getOrNull() ?: return@withContext null
+        var managed = false
+        var sha: String? = null
+        for (line in out) {
+            val text = line.trim()
+            if (text == "managed=1") managed = true
+            if (text.startsWith("sha=")) sha = text.removePrefix("sha=").takeIf { it.length == 64 }
+        }
+        LiveKeyboxState(managed, sha)
+    }
+
     /** Only the explicit Apply action calls this; fetching never obtains root or writes live files. */
     suspend fun apply(context: Context, candidate: Candidate): Boolean = withContext(Dispatchers.IO) {
         check(candidate.isCurrent())

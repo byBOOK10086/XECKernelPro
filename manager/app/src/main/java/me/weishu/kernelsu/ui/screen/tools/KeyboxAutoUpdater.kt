@@ -4,6 +4,7 @@ import android.content.Context
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.security.MessageDigest
 
 /**
  * 自动下拉最新 Yurikey：App 启动后按 6 小时一次的节奏从
@@ -11,9 +12,11 @@ import java.io.File
  * 用和密钥池完全相同的本地校验（XML 结构、私钥配对、证书链、有效期）过滤，
  * 把最新有效箱缓存到 filesDir/cloud_keybox/latest.xml。
  *
- * 只有在用户**已经手动应用过**密钥池里的箱子之后，才允许静默换新：
- * 这样既不会覆盖用户自己的自定义 keybox，又能在上游轮换后自动保持最新。
- * 首次应用通过 KeyboxPoolDialog 触发，并调用 [onManualApply] 记住状态。
+ * 自动应用条件：
+ *  - 用户已手动应用过密钥池（沿用原有授权）；或
+ *  - 设备上的 live keybox 仍是随包箱 / 上一次自动应用的箱，且没有被用户
+ *    自管标记（`.keybox-user-managed`）覆盖。
+ * 用户自管箱或 hash 不认识的箱一律不动，避免覆盖自定义 keybox。
  */
 internal object KeyboxAutoUpdater {
     private const val PREFS = "cloud_keybox_auto"
@@ -22,6 +25,7 @@ internal object KeyboxAutoUpdater {
     private const val KEY_USER_MANAGED = "user_managed"
     private const val KEY_CACHED_ID = "cached_id"
     private const val KEY_CACHED_EXPIRES = "cached_expires"
+    private const val KEY_LAST_AUTO_SHA = "last_auto_sha"
     private const val CACHE_DIR = "cloud_keybox"
     private const val CACHE_FILE = "latest.xml"
     private const val CHECK_INTERVAL_MS = 6L * 60 * 60 * 1000
@@ -57,13 +61,44 @@ internal object KeyboxAutoUpdater {
             .maxByOrNull { it.expiresAt } ?: return@withContext null
         runCatching { cache(context, prefs, newest) }
 
-        if (!prefs.getBoolean(KEY_USER_MANAGED, false)) return@withContext null
+        val manual = prefs.getBoolean(KEY_USER_MANAGED, false)
+        val live = if (!manual) {
+            runCatching { KeyboxPoolRepository.liveKeyboxState() }.getOrNull()
+        } else {
+            null
+        }
+        val lastAuto = prefs.getString(KEY_LAST_AUTO_SHA, null)
+        val bundled = if (!manual && live != null && !live.userManaged) bundledSha(context) else null
+        val autoAllowed = manual || (live != null && !live.userManaged && live.sha256 != null &&
+            (live.sha256 == bundled || live.sha256 == lastAuto))
+        if (!autoAllowed) return@withContext null
+
+        val newestSha = sha256(newest.bytes())
+        if (live?.sha256 == newestSha) {
+            // Already the exact box we would install; remember it so a later
+            // upstream rotation can distinguish it from a user-custom box.
+            prefs.edit().putString(KEY_LAST_AUTO_SHA, newestSha).apply()
+            return@withContext null
+        }
         if (prefs.getString(KEY_LAST_APPLIED, null) == newest.id) return@withContext null
         val applied = runCatching { KeyboxPoolRepository.apply(context, newest) }.getOrDefault(false)
         if (!applied) return@withContext null
-        prefs.edit().putString(KEY_LAST_APPLIED, newest.id).apply()
+        prefs.edit()
+            .putString(KEY_LAST_APPLIED, newest.id)
+            .putString(KEY_LAST_AUTO_SHA, newestSha)
+            .apply()
+        // Applying writes the carrier's user-managed marker; keep the explicit
+        // preference in sync so subsequent rotations continue automatically.
+        if (!manual) onManualApply(context, newest.id)
         newest.id
     }
+
+    private fun sha256(bytes: ByteArray): String =
+        MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it.toInt() and 0xff) }
+
+    private fun bundledSha(context: Context): String? = runCatching {
+        context.assets.open("xec_keybox.xml").use { sha256(it.readBytes()) }
+    }.getOrNull()
 
     /** 把云端最新箱落盘，供诊断/离线查看；不参与运行时选择。 */
     private fun cache(context: Context, prefs: android.content.SharedPreferences, candidate: KeyboxPoolRepository.Candidate) {
