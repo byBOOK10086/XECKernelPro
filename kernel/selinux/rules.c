@@ -197,11 +197,12 @@ void apply_kernelsu_rules()
     ksu_allow(db, "system_server", KERNEL_SU_DOMAIN, "process", "getpgid");
     ksu_allow(db, "system_server", KERNEL_SU_DOMAIN, "process", "sigkill");
 
-    if (!apply_app_audit_rules(db)) {
-        pr_warn("failed to apply app audit rules\n");
-        ksu_destroy_sepolicy(pol);
-        goto out_unlock;
-    }
+    /* The app-wide audit rules are deliberately not applied here. They modify
+     * policy-level auditdeny masks, which the L1 stock-view layer cannot hide
+     * from a stock-context access query. KSU-caused audit records are filtered
+     * at the audit layer instead, so policy stays stock for every native
+     * context. apply_app_audit_rules() remains for the AVC-layer regression
+     * fixture and for a future explicit app-noise mode. */
 
     /* Register metadata only for the policy that is about to be published. */
     if (!ksu_set_original_types(db, &old_pol->policydb, pol->latest_granting))
