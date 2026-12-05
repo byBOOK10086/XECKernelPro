@@ -5,8 +5,9 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-    <!-- Restore access after reboot even when temporary root is unavailable. -->
-    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- Do not declare RECEIVE_BOOT_COMPLETED: a BOOT_COMPLETED receiver is a
+         known risk_app_components [gpi,receiver] signature. USER_UNLOCKED below
+         restores the hidden launcher without that permission. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
 
@@ -106,25 +107,18 @@
             android:foregroundServiceType="dataSync" />
 
         <receiver
-            android:name="com.xecpro.kernel.StealthRecoveryReceiver"
-            android:directBootAware="false"
-            android:exported="false">
-            <intent-filter>
-                <action android:name="android.intent.action.BOOT_COMPLETED" />
-                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
-            </intent-filter>
-        </receiver>
-        <receiver
             android:name="com.xecpro.kernel.XecBootReceiver"
             android:exported="false"
             android:process=":magica_boot">
             <intent-filter>
                 <action android:name="android.intent.action.USER_UNLOCKED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
             <!-- 不再声明 me.weishu.kernelsu.magica.LAUNCH：这是 Maple 3.0.0
                  root_manager_identity 已知动作表里的第 4 项，而且本仓库没有任何
                  发送方（ksud late-load 走 force-stop/重启，不广播这个 action）。
-                 开机恢复由上面的 USER_UNLOCKED + StealthRecoveryReceiver 覆盖。 -->
+                 开机恢复由 USER_UNLOCKED 覆盖；MY_PACKAGE_REPLACED 在管理器更新
+                 后恢复图标。两者都不需要 RECEIVE_BOOT_COMPLETED。 -->
         </receiver>
 
         <receiver

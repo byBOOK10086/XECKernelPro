@@ -521,6 +521,10 @@ fn run_watcher() -> Result<()> {
         cfg.focus_pkgs.join(",")
     );
 
+    if !focus_probe() {
+        bail!("foreground parser unavailable; keeping the launcher visible");
+    }
+
     fs::write(ready_path(), std::process::id().to_string())?;
 
     // v4：固定滚动窗内的有效点按时间戳。窗口是硬边界——新点按到来时把
@@ -641,6 +645,34 @@ fn run_watcher() -> Result<()> {
             }
         }
     }
+}
+
+/// Never hide the launcher unless the same dumpsys parser used by the trigger
+/// can see the current foreground component. On a ROM whose dump format is not
+/// understood, the 10-tap path would be dead and the user would be locked out
+/// until reboot; failing readiness keeps the icon visible instead.
+fn focus_probe() -> bool {
+    let out = Command::new("sh")
+        .arg("-c")
+        .arg(
+            "dumpsys window 2>/dev/null | grep -E -m1 'mCurrentFocus|mFocusedWindow'; \
+             dumpsys activity activities 2>/dev/null | grep -m1 topResumedActivity",
+        )
+        .output();
+    let Ok(out) = out else {
+        warn!("stealth: focus probe could not run dumpsys");
+        return false;
+    };
+    let text = format!(
+        "{}\n{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    if focused_components(&text).is_empty() {
+        warn!("stealth: focus probe could not parse any foreground component");
+        return false;
+    }
+    true
 }
 
 /// 系统设置包的运行时发现结果（只探测一次）。
