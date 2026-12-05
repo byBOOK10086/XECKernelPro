@@ -56,6 +56,11 @@ CASES = {
         ("kernel/feature/selinux_hide.c", "backup_string_to_context_struct"),
         ("kernel/feature/selinux_hide.c", "security_context_to_sid_live"),
     ],
+    "selinux_view": [
+        ("kernel/feature/selinux_hide.c", "ksu_hidden_type"),
+        ("kernel/feature/selinux_hide.c", "ksu_context_has_hidden_type"),
+        ("kernel/feature/selinux_hide.c", "ksu_buffer_has_hidden_context"),
+    ],
     "legacy_supercalls": [
         ("kernel/supercall/supercall.c", "reboot_handler_pre"),
         ("kernel/hook/prctl_compat.c", "ksu_hook_prctl"),
