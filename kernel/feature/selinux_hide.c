@@ -197,6 +197,14 @@ KSU_SUSFS_LINKAGE struct selinux_state fake_state __maybe_unused;
 #define ksu_security_validate_transition_compat(...) security_validate_transition(&selinux_state, __VA_ARGS__)
 #endif
 
+/* Native selinuxfs write handlers check SECURITY__* before they parse any
+ * context. Keep that order so an app without permission gets the same error a
+ * factory kernel would return, even when it probes a KSU type. */
+static int ksu_security_check(u32 perms)
+{
+    return ksu_avc_has_perm_compat(current_sid(), SECINITSID_SECURITY, SECCLASS_SECURITY, perms, NULL);
+}
+
 #if LINUX_VERSION_CODE < KERNEL_VERSION(6, 18, 0)
 #define ksu_task_security_struct task_security_struct
 #else
@@ -205,8 +213,13 @@ KSU_SUSFS_LINKAGE struct selinux_state fake_state __maybe_unused;
 
 static ssize_t my_write_context(struct file *file, char *buf, size_t size)
 {
+    int err;
+
     if (likely(current_uid().val < 10000))
         return orig_context_write(file, buf, size);
+    err = ksu_security_check(SECURITY__CHECK_CONTEXT);
+    if (err)
+        return err;
     if (ksu_buffer_has_hidden_context(buf, size))
         return -EINVAL;
     return orig_context_write(file, buf, size);
@@ -220,9 +233,13 @@ static ssize_t my_write_context(struct file *file, char *buf, size_t size)
 static ssize_t my_write_access(struct file *file, char *buf, size_t size)
 {
     ssize_t len;
+    int err;
 
     if (likely(current_uid().val < 10000))
         return orig_access_write(file, buf, size);
+    err = ksu_security_check(SECURITY__COMPUTE_AV);
+    if (err)
+        return err;
     if (ksu_buffer_has_hidden_context(buf, size))
         return -EINVAL;
 
@@ -244,8 +261,13 @@ static ssize_t my_write_access(struct file *file, char *buf, size_t size)
 
 static ssize_t my_write_create(struct file *file, char *buf, size_t size)
 {
+    int err;
+
     if (likely(current_uid().val < 10000))
         return orig_create_write(file, buf, size);
+    err = ksu_security_check(SECURITY__COMPUTE_CREATE);
+    if (err)
+        return err;
     if (ksu_buffer_has_hidden_context(buf, size))
         return -EINVAL;
     return orig_create_write(file, buf, size);
@@ -253,8 +275,13 @@ static ssize_t my_write_create(struct file *file, char *buf, size_t size)
 
 static ssize_t my_write_relabel(struct file *file, char *buf, size_t size)
 {
+    int err;
+
     if (likely(current_uid().val < 10000))
         return orig_relabel_write(file, buf, size);
+    err = ksu_security_check(SECURITY__COMPUTE_RELABEL);
+    if (err)
+        return err;
     if (ksu_buffer_has_hidden_context(buf, size))
         return -EINVAL;
     return orig_relabel_write(file, buf, size);
@@ -262,8 +289,13 @@ static ssize_t my_write_relabel(struct file *file, char *buf, size_t size)
 
 static ssize_t my_write_user(struct file *file, char *buf, size_t size)
 {
+    int err;
+
     if (likely(current_uid().val < 10000))
         return orig_user_write(file, buf, size);
+    err = ksu_security_check(SECURITY__COMPUTE_USER);
+    if (err)
+        return err;
     if (ksu_buffer_has_hidden_context(buf, size))
         return -EINVAL;
     return orig_user_write(file, buf, size);
@@ -271,8 +303,13 @@ static ssize_t my_write_user(struct file *file, char *buf, size_t size)
 
 static ssize_t my_write_member(struct file *file, char *buf, size_t size)
 {
+    int err;
+
     if (likely(current_uid().val < 10000))
         return orig_member_write(file, buf, size);
+    err = ksu_security_check(SECURITY__COMPUTE_MEMBER);
+    if (err)
+        return err;
     if (ksu_buffer_has_hidden_context(buf, size))
         return -EINVAL;
     return orig_member_write(file, buf, size);
@@ -285,8 +322,17 @@ typedef int (*setprocattr_fn)(const char *name, void *value, size_t size);
 
 static int __nocfi my_setprocattr(const char *name, void *value, size_t size)
 {
+    int err;
+
     if (likely(current_uid().val < 10000) || strcmp(name, "current"))
         goto call_orig;
+
+    /* selinux_setprocattr checks PROCESS__SETCURRENT before parsing the target
+     * context. Preserve that order so a permission-denied app sees EACCES, not
+     * the KSU-type EINVAL that would reveal the type's existence. */
+    err = ksu_avc_has_perm_compat(current_sid(), current_sid(), SECCLASS_PROCESS, PROCESS__SETCURRENT, NULL);
+    if (err)
+        return err;
 
     /* Answer a KSU type exactly like a factory policy answers an unknown type.
      * Stock contexts stay on the native path, so every transition check and
@@ -298,6 +344,7 @@ call_orig:
     return ((setprocattr_fn)selinux_setprocattr_hook.original)(name, value, size);
 }
 
+static int (*inode_doinit_with_dentry_fn)(struct inode *inode, struct dentry *dentry);
 static struct ksu_lsm_hook selinux_inode_setxattr_hook;
 typedef typeof(((union security_list_options *)0)->inode_setxattr) inode_setxattr_fn;
 
@@ -311,13 +358,53 @@ static int __nocfi my_inode_setxattr(struct user_namespace *mnt_userns, struct d
 static int __nocfi my_inode_setxattr(struct dentry *dentry, const char *name, const void *value, size_t size, int flags)
 #endif
 {
-    /* Ordinary apps must not learn that a KSU-typed label exists. Privileged
-     * relabeling (CAP_MAC_ADMIN) keeps the native path. */
-    if (likely(current_uid().val >= 10000) && !strcmp(name, XATTR_NAME_SELINUX) &&
-        !cap_capable(current_cred(), &init_user_ns, CAP_MAC_ADMIN, CAP_OPT_NOAUDIT) && value && size &&
-        ksu_context_has_hidden_type(value, size))
+    struct inode *inode = d_backing_inode(dentry);
+    struct inode_security_struct *isec;
+    struct superblock_security_struct *sbsec;
+    struct common_audit_data ad;
+    u32 sid = current_sid();
+    int rc;
+
+    if (likely(current_uid().val < 10000) || strcmp(name, XATTR_NAME_SELINUX))
+        goto call_orig;
+
+    /* Privileged relabeling keeps the native live-policy path. Ordinary apps
+     * must observe the same owner/relabelfrom checks as a factory kernel before
+     * they can learn whether a target type is known. */
+    if (cap_capable(current_cred(), &init_user_ns, CAP_MAC_ADMIN, CAP_OPT_NOAUDIT))
+        goto call_orig;
+    if (!inode)
+        goto call_orig;
+
+    sbsec = ksu_selinux_superblock(inode->i_sb);
+    if (!(sbsec->flags & SBLABEL_MNT))
+        return -EOPNOTSUPP;
+
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 3, 0)
+    if (!inode_owner_or_capable(idmap, inode))
+#elif LINUX_VERSION_CODE >= KERNEL_VERSION(5, 12, 0)
+    if (!inode_owner_or_capable(mnt_userns, inode))
+#else
+    if (!inode_owner_or_capable(inode))
+#endif
+        return -EPERM;
+
+    isec = ksu_selinux_inode(inode);
+    if (IS_ERR(isec))
+        return PTR_ERR(isec);
+    if (READ_ONCE(isec->initialized) != LABEL_INITIALIZED && inode_doinit_with_dentry_fn)
+        inode_doinit_with_dentry_fn(inode, dentry);
+
+    ad.type = LSM_AUDIT_DATA_DENTRY;
+    ad.u.dentry = dentry;
+    rc = ksu_avc_has_perm_compat(sid, isec->sid, isec->sclass, FILE__RELABELFROM, &ad);
+    if (rc)
+        return rc;
+
+    if (value && size && ksu_context_has_hidden_type(value, size))
         return -EINVAL;
 
+call_orig:
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 3, 0)
     return ((inode_setxattr_fn)selinux_inode_setxattr_hook.original)(idmap, dentry, name, value, size, flags);
 #elif LINUX_VERSION_CODE >= KERNEL_VERSION(5, 12, 0)
@@ -332,8 +419,13 @@ static struct ksu_lsm_hook selinux_inode_setxattr_hook =
 
 static int selinux_hide_init_setxattr()
 {
+    int ret = ksu_selinux_superblock_init();
+
+    if (ret)
+        return ret;
+    inode_doinit_with_dentry_fn = ksu_resolve_symbol_for_functable_hook("inode_doinit_with_dentry");
     selinux_inode_setxattr_hook.original = ksu_resolve_symbol_for_functable_hook("selinux_inode_setxattr");
-    return selinux_inode_setxattr_hook.original ? 0 : -ENOENT;
+    return (inode_doinit_with_dentry_fn && selinux_inode_setxattr_hook.original) ? 0 : -ENOENT;
 }
 
 /* validatetrans is the one context-taking selinuxfs node that does not use the
@@ -348,8 +440,12 @@ static transition_write_fn orig_transition_write;
 static ssize_t my_write_validatetrans(struct file *file, const char __user *ubuf, size_t count, loff_t *ppos)
 {
     if (likely(current_uid().val >= 10000) && count && count < PAGE_SIZE) {
-        char *buf = memdup_user_nul(ubuf, count);
+        char *buf;
+        int err = ksu_security_check(SECURITY__VALIDATE_TRANS);
 
+        if (err)
+            return err;
+        buf = memdup_user_nul(ubuf, count);
         if (IS_ERR(buf))
             return PTR_ERR(buf);
         if (ksu_buffer_has_hidden_context(buf, count)) {
