@@ -183,8 +183,14 @@ def check_source() -> tuple[list[str], list[str], list[str]]:
             )
         if 'android.intent.action.USER_UNLOCKED' not in actions:
             problems.append(f'{MANIFEST}: XecBootReceiver 不再声明 USER_UNLOCKED（开机恢复会失效）')
-        if 'android.intent.action.BOOT_COMPLETED' not in actions:
-            problems.append(f'{MANIFEST}: StealthRecoveryReceiver 不再声明 BOOT_COMPLETED（开机恢复会失效）')
+        # BOOT_COMPLETED is deliberately not required: a BOOT_COMPLETED receiver
+        # is a risk_app_components [gpi,receiver] signature.  The safe recovery
+        # path is USER_UNLOCKED plus MY_PACKAGE_REPLACED on XecBootReceiver; the
+        # latter covers manager updates without RECEIVE_BOOT_COMPLETED.
+        if 'android.intent.action.MY_PACKAGE_REPLACED' not in actions:
+            problems.append(
+                f'{MANIFEST}: XecBootReceiver 不再声明 MY_PACKAGE_REPLACED（更新后恢复会失效）'
+            )
 
         schemes = set()
         for tag in re.findall(r'<data\b[^>]*>', manifest, re.S):
