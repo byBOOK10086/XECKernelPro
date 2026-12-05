@@ -837,7 +837,6 @@ void ksu_selinux_hide_handle_second_stage()
     } else {
         pr_debug("selinux_hide: fake status need late initialization\n");
     }
-    ksu_avc_spoof_init();
 }
 
 void ksu_selinux_hide_handle_post_fs_data()
