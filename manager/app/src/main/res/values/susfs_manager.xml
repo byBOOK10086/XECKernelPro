@@ -42,6 +42,10 @@
     <string name="susfs_edit_hint">Value</string>
     <string name="susfs_list_add_hint">Path or entry</string>
     <string name="susfs_add">Add</string>
+    <string name="susfs_add_app_paths">Add app paths</string>
+    <string name="susfs_app_paths_search">Search apps</string>
+    <string name="susfs_app_paths_loading">Loading apps…</string>
+    <string name="susfs_app_paths_empty">No apps found</string>
     <string name="susfs_cancel">Cancel</string>
     <string name="susfs_apply">Save</string>
 </resources>
