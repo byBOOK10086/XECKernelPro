@@ -384,8 +384,10 @@ static int __nocfi my_inode_setxattr(struct dentry *dentry, const char *name, co
     if (likely(current_uid().val < 10000) || strcmp(name, XATTR_NAME_SELINUX))
         goto call_orig;
 
-    // Keep native force parsing for callers with CAP_MAC_ADMIN
-    if (!cap_capable(current_cred(), &init_user_ns, CAP_MAC_ADMIN, CAP_OPT_NOAUDIT))
+    // Privileged relabeling keeps the native live-policy path. Ordinary apps
+    // (uid >= 10000, no CAP_MAC_ADMIN) must use the stock-view parser below;
+    // cap_capable() returns 0 on success, so this branch must not be negated.
+    if (cap_capable(current_cred(), &init_user_ns, CAP_MAC_ADMIN, CAP_OPT_NOAUDIT))
         goto call_orig;
 
     sbsec = ksu_selinux_superblock(inode->i_sb);
@@ -503,33 +505,11 @@ KSU_SUSFS_LINKAGE void initialize_fake_status()
 
     struct selinux_kernel_status *new_status = page_address(new_page);
     memcpy(new_status, status, sizeof(*status));
-    // 采样的时机是「首个 app 读 status」，此时 init/setenforce/模块/策略重放
-    // 早已把 sequence/policyload 顶高——原样返回就是一份非原厂状态页，探测器
-    // 拿它和 AVC/策略查询交叉比对即可判成 Abnormal Environment(k)。这里统一
-    // 改回原厂开机结束时的哨兵值（与 late_load 路径同一口径）。
-    //
-    // 分界必须和探测器自己的 `newKernel` 判据一致：
-    //   newKernel = major > 6 || (major == 6 && minor >= 10)
-    //   新内核 → (sequence, policyload) = (4, 1)，老内核 → (0, 0)。
-    //
-    // 这两组不是我们编的"能过的值"，而是**原厂指纹**：探测器的兼容层专门把
-    // (0,0) 叫 "Legacy initial status counters"、把 (4,1) 叫 "Modern initial
-    // status counters"，说明作者实测过两种内核各自的开机初值。
-    //
-    // 2026-11-06 真机纠正（审计重裁）：先前一版把两个分支都写成 (4,1)，理由是
-    // "policyload=0 会与 avdSeqNo=1 冲突"。那条理由来自对 detect 结果的误读——
-    // 探测器里的 "Enforcing (paradox)" 判的是**读 /sys/fs/selinux/enforce 被拒**
-    // （见 SelinuxStatusResolution.kt 的 enforceReadDenied 分支），与这两个计数
-    // 毫无关系；把 (pl,seq) 代进 seqno oracle 的四个分支，(0,0) 落的是
-    // INCONCLUSIVE，不是命中。老内核写 (4,1) 反而踩 "legacy 内核上有现代计数"。
-    // 所以老内核回 (0,0)，`sequence` 也必须一起清零，不能只清 policyload。
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 10, 0)
-    new_status->sequence = 4;
-    new_status->policyload = 1;
-#else
-    new_status->sequence = 0;
-    new_status->policyload = 0;
-#endif
+    /* Keep the counters captured in the pristine status page. They describe
+     * this device's boot, not a value guessed from LINUX_VERSION_CODE: vendor
+     * kernels can and do diverge from upstream's sequence/policyload pattern.
+     * initialize_fake_status() is called before apply_kernelsu_rules() on both
+     * boot paths, so `status` is still the stock view. */
     if (!new_status->enforcing) {
         new_status->enforcing = 1;
     }
