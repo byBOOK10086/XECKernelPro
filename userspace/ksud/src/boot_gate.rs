@@ -105,8 +105,7 @@ pub fn state() -> State {
 
 fn current_boot_id() -> String {
     fs::read_to_string("/proc/sys/kernel/random/boot_id")
-        .map(|value| value.trim().to_string())
-        .unwrap_or_default()
+        .map_or_default(|value| value.trim().to_string())
 }
 
 /// True only when the engine table may run on this boot.
