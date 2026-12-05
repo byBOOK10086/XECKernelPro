@@ -481,6 +481,10 @@ void ksu_lsm_unhook(struct ksu_lsm_hook *hook)
             hook->head_name ?: "unknown", slot, on_top ? 1 : 0);
     ksu_lsm_hook_untrack(hook);
     hook->entry = NULL;
+    /* The predecessor is only meaningful for this installation. Leaving it set
+     * would make a later ksu_lsm_hook() treat a stale replacement as its target
+     * symbol instead of resolving the real handler afresh. */
+    hook->original = NULL;
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 12, 0)
     hook->scall = NULL;
 #endif

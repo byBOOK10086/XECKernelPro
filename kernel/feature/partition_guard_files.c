@@ -357,18 +357,16 @@ int ksu_partition_guard_files_prepare(u64 mask, bool strict)
     }
     /* Close the mmap race before the preflight: while preparing is set, the
      * mmap/mprotect hooks deny new shared writable mappings to a selected
-     * superblock (strict: every caller; compatible: every non-exempt caller),
-     * so preflight only has to look at mappings that already exist. Strict mode
-     * refuses to arm in that case; compatible mode tolerates them. */
+     * superblock (strict: every caller; compatible: every non-exempt caller).
+     * Only strict mode needs the full preflight; compatible mode's contract is
+     * to tolerate mappings that already exist, so it skips an inode scan that
+     * would otherwise walk every file on /system and /vendor at boot. */
     smp_store_release(&pg_files_preparing, true);
-    for (i = 0; i < pg_super_count; i++) {
-        ret = pg_super_preflight(pg_supers[i]);
-        if (ret) {
-            if (strict)
+    if (strict) {
+        for (i = 0; i < pg_super_count; i++) {
+            ret = pg_super_preflight(pg_supers[i]);
+            if (ret)
                 goto fail;
-            pr_warn("partition_guard: compatible mode tolerates an existing writable file mapping (%d)\n",
-                    ret);
-            ret = 0;
         }
     }
     smp_store_release(&pg_files_ready, true);
