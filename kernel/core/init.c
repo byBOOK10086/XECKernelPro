@@ -27,6 +27,7 @@
 #include "selinux/selinux.h"
 #include "hook/syscall_hook.h"
 #include "feature/adb_root.h"
+#include "feature/avc_spoof.h"
 #include "apatch/compat.h"
 #include "feature/selinux_hide.h"
 #include "feature/uts_spoof.h"
@@ -212,6 +213,7 @@ int __init kernelsu_init(void)
         apply_kernelsu_rules();
         cache_sid();
         setup_ksu_cred();
+        ksu_avc_spoof_init();
 
         // Grant current process (ksud late-load) root
         // with KSU SELinux domain before enforcing SELinux, so it
