@@ -418,7 +418,7 @@ out_unlock:
 void ksu_lsm_unhook(struct ksu_lsm_hook *hook)
 {
     void **slot;
-    void *current;
+    void *slot_value;
     bool on_top;
     int i;
 
@@ -444,8 +444,8 @@ void ksu_lsm_unhook(struct ksu_lsm_hook *hook)
         pr_info("unhook patch slot\n");
     }
 #endif
-    current = READ_ONCE(*slot);
-    on_top = current == hook->replacement;
+    slot_value = READ_ONCE(*slot);
+    on_top = slot_value == hook->replacement;
 
     if (on_top) {
         if (ksu_lsm_hook_patch_slot(slot, hook->original)) {

@@ -19,11 +19,13 @@
 #include <linux/atomic.h>
 
 /* New shared writable mappings are refused by the LSM mmap/mprotect hooks
- * below. There is no safe way to revoke a mapping that already exists: the
- * kernel's mapping_deny_writable() refuses when i_mmap_writable is positive,
- * and forcing it negative would corrupt the refcount. Strict mode therefore
- * preflights for existing mappings and refuses to arm; compatible mode leaves
- * those mappings alone but still denies every new one via the LSM hooks. */
+ * below for every caller that the selected mode does not exempt (compatible
+ * mode keeps its root/manager/owner exemptions; strict has none). There is no
+ * safe way to revoke a mapping that already exists: the kernel's
+ * mapping_deny_writable() refuses when i_mmap_writable is positive, and forcing
+ * it negative would corrupt the refcount. Strict mode therefore preflights for
+ * existing mappings and refuses to arm; compatible mode leaves those mappings
+ * alone. */
 #define PG_MAX_SUPERS 128
 static struct super_block *pg_supers[PG_MAX_SUPERS];
 static u32 pg_super_count;
@@ -354,10 +356,10 @@ int ksu_partition_guard_files_prepare(u64 mask, bool strict)
         goto fail;
     }
     /* Close the mmap race before the preflight: while preparing is set, the
-     * mmap/mprotect hooks deny every new shared writable mapping to a selected
-     * superblock, so preflight only has to look at mappings that already exist.
-     * Strict mode refuses to arm in that case; compatible mode tolerates them
-     * but still denies every new mapping through the LSM hooks. */
+     * mmap/mprotect hooks deny new shared writable mappings to a selected
+     * superblock (strict: every caller; compatible: every non-exempt caller),
+     * so preflight only has to look at mappings that already exist. Strict mode
+     * refuses to arm in that case; compatible mode tolerates them. */
     smp_store_release(&pg_files_preparing, true);
     for (i = 0; i < pg_super_count; i++) {
         ret = pg_super_preflight(pg_supers[i]);
