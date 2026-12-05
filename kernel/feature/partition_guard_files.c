@@ -18,30 +18,13 @@
 
 #include <linux/atomic.h>
 
-/* mapping_map_writable() uses atomic_inc_unless_negative(i_mmap_writable), so a
- * negative counter refuses every new shared writable mapping. cmpxchg from
- * exactly 0 both proves there is no live writer and latches the deny atomically;
- * the kernel's mapping_deny_writable() helper is not available on every KMI we
- * support, so keep our own pair with the same semantics. */
-static int pg_mapping_deny_writable(struct address_space *mapping)
-{
-    return atomic_cmpxchg(&mapping->i_mmap_writable, 0, -1) == 0 ? 0 : -EBUSY;
-}
-
-static void pg_mapping_allow_writable(struct address_space *mapping)
-{
-    atomic_cmpxchg(&mapping->i_mmap_writable, -1, 0);
-}
-
+/* New shared writable mappings are refused by the LSM mmap/mprotect hooks
+ * below. There is no safe way to revoke a mapping that already exists: the
+ * kernel's mapping_deny_writable() refuses when i_mmap_writable is positive,
+ * and forcing it negative would corrupt the refcount. Strict mode therefore
+ * preflights for existing mappings and refuses to arm; compatible mode leaves
+ * those mappings alone but still denies every new one via the LSM hooks. */
 #define PG_MAX_SUPERS 128
-#define PG_MAX_MAPPINGS 65536
-struct pg_mapping_guard {
-    struct list_head list;
-    struct inode *inode;
-    struct address_space *mapping;
-};
-static LIST_HEAD(pg_mapping_guards);
-static u32 pg_mapping_count;
 static struct super_block *pg_supers[PG_MAX_SUPERS];
 static u32 pg_super_count;
 static struct path pg_dev_path;
@@ -282,36 +265,10 @@ static void pg_keep_super(struct super_block *sb)
     pg_supers[pg_super_count++] = sb;
 }
 
-/* Called only while pg_lock serializes activation and teardown. Holding
- * the inode pins its address_space until the matching allow on rollback. */
-static int ksu_partition_guard_mapping_hold(struct inode *inode)
-{
-    struct pg_mapping_guard *guard;
-    int ret;
-
-    if (pg_mapping_count == PG_MAX_MAPPINGS)
-        return -E2BIG;
-    guard = kmalloc(sizeof(*guard), GFP_KERNEL);
-    if (!guard)
-        return -ENOMEM;
-    guard->inode = igrab(inode);
-    if (!guard->inode) {
-        kfree(guard);
-        return -EBUSY;
-    }
-    guard->mapping = inode->i_mapping;
-    ret = pg_mapping_deny_writable(guard->mapping);
-    if (ret) {
-        iput(guard->inode);
-        kfree(guard);
-        return ret;
-    }
-    list_add_tail(&guard->list, &pg_mapping_guards);
-    pg_mapping_count++;
-    return 0;
-}
-
-static int pg_super_preflight(struct super_block *sb, u32 *count)
+/* Called only while pg_lock serializes activation and teardown. It checks for
+ * mappings that already exist before the guard arms. There is no safe way to
+ * revoke those, so strict mode refuses to arm and compatible mode keeps them. */
+static int pg_super_preflight(struct super_block *sb)
 {
     struct inode *inode;
     int ret = 0;
@@ -320,10 +277,6 @@ static int pg_super_preflight(struct super_block *sb, u32 *count)
     list_for_each_entry (inode, &sb->s_inodes, i_sb_list) {
         if (!S_ISREG(inode->i_mode))
             continue;
-        if (++*count > PG_MAX_MAPPINGS) {
-            ret = -E2BIG;
-            break;
-        }
         if (mapping_writably_mapped(inode->i_mapping)) {
             ret = -EBUSY;
             break;
@@ -331,47 +284,6 @@ static int pg_super_preflight(struct super_block *sb, u32 *count)
     }
     spin_unlock(&sb->s_inode_list_lock);
     return ret;
-}
-
-static int pg_super_deny_mappings(struct super_block *sb)
-{
-    struct inode *inode;
-    int ret;
-
-    spin_lock(&sb->s_inode_list_lock);
-    list_for_each_entry (inode, &sb->s_inodes, i_sb_list) {
-        struct inode *held;
-
-        if (!S_ISREG(inode->i_mode))
-            continue;
-        held = igrab(inode);
-        if (!held)
-            continue;
-        /* Allocation and iput may sleep. Successful guards retain a reference
-         * across the unlock, so the iterator's current list node stays live. */
-        spin_unlock(&sb->s_inode_list_lock);
-        ret = ksu_partition_guard_mapping_hold(held);
-        iput(held);
-        if (ret)
-            return ret;
-        cond_resched();
-        spin_lock(&sb->s_inode_list_lock);
-    }
-    spin_unlock(&sb->s_inode_list_lock);
-    return 0;
-}
-
-static void pg_release_mappings(void)
-{
-    struct pg_mapping_guard *guard, *next;
-
-    list_for_each_entry_safe (guard, next, &pg_mapping_guards, list) {
-        list_del(&guard->list);
-        pg_mapping_allow_writable(guard->mapping);
-        iput(guard->inode);
-        kfree(guard);
-    }
-    pg_mapping_count = 0;
 }
 
 int ksu_partition_guard_files_prepare(u64 mask, bool strict)
@@ -385,7 +297,7 @@ int ksu_partition_guard_files_prepare(u64 mask, bool strict)
     static const char *const anchors[] = {
         "/", "/data", "/system", "/vendor", "/product", "/system_ext", "/odm",
     };
-    u32 i, mappings = pg_mapping_count;
+    u32 i;
     int ret;
 
     if (!(mask & KSU_PARTITION_GUARD_FILES))
@@ -441,28 +353,19 @@ int ksu_partition_guard_files_prepare(u64 mask, bool strict)
         ret = pg_prepare_error;
         goto fail;
     }
-    // Predictable failures should not briefly deny ordinary writes during
-    // preparation. Writable mappings of protected /data still fail closed.
-    for (i = 0; i < pg_super_count; i++) {
-        ret = pg_super_preflight(pg_supers[i], &mappings);
-        if (ret) {
-            if (strict)
-                goto fail;
-            /* Compatible mode: existing writable file mappings cannot be
-             * revoked, so tolerate them and keep denying new ones. */
-            pr_warn("partition_guard: compatible mode tolerates existing file mappings (%d)\n", ret);
-            ret = 0;
-        }
-    }
-    // Deny new LSM mapping requests before enumerating live inodes. Atomic mapping
-    // deny references also cover mmap requests which already passed the LSM.
+    /* Close the mmap race before the preflight: while preparing is set, the
+     * mmap/mprotect hooks deny every new shared writable mapping to a selected
+     * superblock, so preflight only has to look at mappings that already exist.
+     * Strict mode refuses to arm in that case; compatible mode tolerates them
+     * but still denies every new mapping through the LSM hooks. */
     smp_store_release(&pg_files_preparing, true);
     for (i = 0; i < pg_super_count; i++) {
-        ret = pg_super_deny_mappings(pg_supers[i]);
+        ret = pg_super_preflight(pg_supers[i]);
         if (ret) {
             if (strict)
                 goto fail;
-            pr_warn("partition_guard: compatible mode skips mapping deny (%d)\n", ret);
+            pr_warn("partition_guard: compatible mode tolerates an existing writable file mapping (%d)\n",
+                    ret);
             ret = 0;
         }
     }
@@ -481,7 +384,6 @@ void ksu_partition_guard_files_disable(void)
     smp_store_release(&pg_files_ready, false);
     synchronize_rcu();
     ksu_partition_guard_files_exit();
-    pg_release_mappings();
     WRITE_ONCE(pg_super_count, 0);
     while (count) {
         struct super_block *sb = pg_supers[--count];

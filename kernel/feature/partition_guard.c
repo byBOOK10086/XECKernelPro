@@ -1309,7 +1309,11 @@ static int pg_enable_locked(u64 protected_mask, bool strict)
         }
         /* The FILES bit is not only a block discovery hint: a raw-only or
          * files-only selection must still install the file-content layer,
-         * otherwise FILES silently protects nothing. */
+         * otherwise FILES silently protects nothing. Publish the requested
+         * strict mode first: the file layer's mmap hooks consult pg_strict
+         * while preparing, and a stale compatible value would exempt the
+         * manager's own mappings from the race-closing deny. */
+        WRITE_ONCE(pg_strict, strict);
         ret = ksu_partition_guard_files_prepare(protected_mask, strict);
         if (ret) {
             ksu_partition_guard_files_disable();
@@ -1411,6 +1415,10 @@ static int pg_enable_locked(u64 protected_mask, bool strict)
         }
         goto clear_activation;
     }
+    /* Publish the requested strict mode before the file layer scans: its mmap
+     * hooks consult pg_strict while preparing, and a stale compatible value
+     * would exempt root/manager/owner mappings from the race-closing deny. */
+    WRITE_ONCE(pg_strict, strict);
     ret = ksu_partition_guard_files_prepare(protected_mask, strict);
     if (ret) {
         int rb = pg_update_ro_locked(false);
@@ -1473,8 +1481,8 @@ static int pg_enable_locked(u64 protected_mask, bool strict)
 
 clear_activation:
     /* A failure after the file layer was prepared must tear it down as well:
-     * otherwise the held superblocks, the per-inode mapping denies and the
-     * pg_files_preparing state leak into a not-armed guard. */
+     * otherwise the held superblocks and the pg_files_preparing/ready state
+     * leak into a not-armed guard. */
     ksu_partition_guard_files_disable();
     if (!keep_refs) {
         pg_release_devices_locked();
