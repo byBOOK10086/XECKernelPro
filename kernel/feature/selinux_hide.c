@@ -1,4 +1,5 @@
 #include "selinux_hide.h"
+#include "feature/avc_spoof.h"
 #include "infra/symbol_resolver.h"
 #include "linux/jump_label.h"
 #include "linux/rcupdate.h"
@@ -836,6 +837,7 @@ void ksu_selinux_hide_handle_second_stage()
     } else {
         pr_debug("selinux_hide: fake status need late initialization\n");
     }
+    ksu_avc_spoof_init();
 }
 
 void ksu_selinux_hide_handle_post_fs_data()
@@ -849,6 +851,7 @@ void ksu_selinux_hide_handle_post_fs_data()
     if (!fake_status) {
         pr_err("selinux_hide: fake status is not initialized after post-fs-data!\n");
     }
+    ksu_avc_spoof_init();
 }
 
 static void hook_selinux_status_open()
@@ -888,6 +891,7 @@ void __init ksu_selinux_hide_init()
 
 void __exit ksu_selinux_hide_exit()
 {
+    ksu_avc_spoof_exit();
     mutex_lock(&selinux_hide_mutex);
     if (ksu_selinux_hide_running) {
         if (ksu_selinux_hide_disable() == 0) {

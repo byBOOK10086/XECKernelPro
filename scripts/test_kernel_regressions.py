@@ -61,6 +61,10 @@ CASES = {
         ("kernel/feature/selinux_hide.c", "ksu_context_has_hidden_type"),
         ("kernel/feature/selinux_hide.c", "ksu_buffer_has_hidden_context"),
     ],
+    "avc_spoof": [
+        ("kernel/feature/avc_spoof.c", "avc_sid_is_ours"),
+        ("kernel/feature/avc_spoof.c", "avc_spoof_sid"),
+    ],
     "legacy_supercalls": [
         ("kernel/supercall/supercall.c", "reboot_handler_pre"),
         ("kernel/hook/prctl_compat.c", "ksu_hook_prctl"),
