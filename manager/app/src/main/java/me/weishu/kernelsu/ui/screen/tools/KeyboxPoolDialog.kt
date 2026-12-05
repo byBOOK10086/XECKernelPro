@@ -100,7 +100,12 @@ fun KeyboxPoolDialog(onDismiss: () -> Unit) {
                     applying = true
                     scope.launch {
                         try {
-                            status = if (KeyboxPoolRepository.apply(context, chosen)) successText else failureText
+                            status = if (KeyboxPoolRepository.apply(context, chosen)) {
+                                KeyboxAutoUpdater.onManualApply(context, chosen.id)
+                                successText
+                            } else {
+                                failureText
+                            }
                         } catch (cancelled: CancellationException) {
                             throw cancelled
                         } catch (_: Exception) {

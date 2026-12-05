@@ -6,6 +6,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -23,10 +24,12 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import me.weishu.kernelsu.R
 import com.xecpro.kernel.XecMagicaService
+import me.weishu.kernelsu.data.cloud.CloudAnnouncementRepository
 import me.weishu.kernelsu.ui.component.dialog.rememberLoadingDialog
 import me.weishu.kernelsu.ui.navigation3.Navigator
 import me.weishu.kernelsu.ui.navigation3.Route
 import me.weishu.kernelsu.ui.LocalMainPagerState
+import me.weishu.kernelsu.ui.screen.tools.KeyboxAutoUpdater
 import me.weishu.kernelsu.ui.viewmodel.HomeViewModel
 import me.weishu.kernelsu.ui.viewmodel.MainPagerConfig
 import kotlin.time.Duration.Companion.milliseconds
@@ -46,6 +49,17 @@ fun HomePager(
     val scope = rememberCoroutineScope()
     val latestIsCurrentPage by rememberUpdatedState(isCurrentPage)
     val initialResumeHandled = rememberSaveable { mutableStateOf(false) }
+    var announcement by remember { mutableStateOf<CloudAnnouncementRepository.Announcement?>(null) }
+
+    // 云端公告 + 自动下拉最新 Yurikey：都只在本进程首次进入首页时做一次，
+    // 失败静默（公告/密钥箱不能影响首页可用性）。
+    LaunchedEffect(Unit) {
+        CloudAnnouncementRepository.fetchPending()?.let { item ->
+            CloudAnnouncementRepository.markSeen(item.id)
+            announcement = item
+        }
+        KeyboxAutoUpdater.maybeUpdate(context)
+    }
 
     var hasActivated by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(isCurrentPage) {
@@ -91,4 +105,12 @@ fun HomePager(
         actions = actions,
         bottomInnerPadding = bottomInnerPadding,
     )
+
+    announcement?.let { item ->
+        CloudAnnouncementDialog(
+            announcement = item,
+            onOpenUrl = { url -> runCatching { uriHandler.openUri(url) } },
+            onDismiss = { announcement = null },
+        )
+    }
 }

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="cloud_announcement_default_title">Announcement</string>
+    <string name="cloud_announcement_ok">Got it</string>
+    <string name="cloud_announcement_detail">Details</string>
+</resources>

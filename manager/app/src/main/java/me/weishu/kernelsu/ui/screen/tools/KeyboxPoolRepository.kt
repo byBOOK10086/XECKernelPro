@@ -8,6 +8,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+import me.weishu.kernelsu.data.cloud.CloudLinks
 import me.weishu.kernelsu.ksuApp
 import me.weishu.kernelsu.ui.util.awaitRootShell
 import me.weishu.kernelsu.ui.util.shQuote
@@ -38,14 +39,7 @@ internal object KeyboxPoolRepository {
     // 把当期 RKP 箱与一份长期有效的旧箱合并后上传到 `/keybox/xec`，客户端不再
     // 接触上游；断网时还有 APK 内置副本和设备上已装的 keybox 兜底。
     private val sources = listOf(
-        Source(
-            "XECKernel Ultra 密钥箱",
-            listOf(
-                "http://42.193.123.248:5244/d/keybox/xec",
-                "http://42.193.123.248:5244/d/keybox/yurikey",
-            ),
-            false,
-        ),
+        Source("XECKernel Ultra 密钥箱", CloudLinks.KEYBOX_URLS, false),
     )
     private val client = OkHttpClient.Builder()
         .connectTimeout(10, TimeUnit.SECONDS).readTimeout(12, TimeUnit.SECONDS)
@@ -233,6 +227,27 @@ internal object KeyboxPoolRepository {
             }
         }
         Pool(candidates.values.toList(), notices)
+    }
+
+    /**
+     * 只拉云端地址（跳过 APK 内置副本和设备本地 keybox），供启动时的自动更新使用。
+     * 每个地址都会尝试并合并去重；单个地址解析失败直接跳过，不抛给调用方。
+     */
+    internal suspend fun fetchCloudCandidates(): List<Candidate> = withContext(Dispatchers.IO) {
+        val found = LinkedHashMap<String, Candidate>()
+        val source = Source("XECKernel Ultra 云端密钥箱", CloudLinks.KEYBOX_URLS, false)
+        for (url in CloudLinks.KEYBOX_URLS) {
+            currentCoroutineContext().ensureActive()
+            val result = try {
+                fetchOne(source, url)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                null
+            } ?: continue
+            result.candidates.forEach { found.putIfAbsent(it.id, it) }
+        }
+        found.values.toList()
     }
 
     /** Human-readable reason for a failed source, without echoing any response bytes. */
