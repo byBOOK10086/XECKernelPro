@@ -5,6 +5,7 @@
 #include <linux/mm.h>
 #include <linux/mount.h>
 #include <linux/namei.h>
+#include <linux/ratelimit.h>
 #include <linux/rcupdate.h>
 #include <linux/sched.h>
 #include <linux/slab.h>
@@ -74,30 +75,52 @@ static bool pg_file_protected(struct inode *inode)
     return pg_inode_selected(inode, false);
 }
 
+/* The file layer must never wedge the running system. Kernel threads and init
+ * own the mounts and the metadata the device boots with; denying their writes
+ * freezes the system instead of protecting a partition, and no partition
+ * protection contract needs it. The block gate still covers raw writes. */
+static bool pg_file_deny_allowed(void)
+{
+    if (current->flags & PF_KTHREAD)
+        return false;
+    if (task_tgid_nr(current) <= 1)
+        return false;
+    return true;
+}
+
 bool ksu_partition_guard_files_denied(struct inode *inode, int mask)
 {
     // Character-device payloads are not files on the protected filesystem.
     // Binder, input, display and the manager's control fd must keep working.
     return (mask & (MAY_WRITE | MAY_APPEND)) && pg_file_protected(inode) &&
-           (S_ISREG(inode->i_mode) || S_ISDIR(inode->i_mode) || S_ISLNK(inode->i_mode));
+           (S_ISREG(inode->i_mode) || S_ISDIR(inode->i_mode) || S_ISLNK(inode->i_mode)) && pg_file_deny_allowed();
 }
 
 bool ksu_partition_guard_files_mapping_denied(struct inode *inode)
 {
-    return inode && S_ISREG(inode->i_mode) && pg_inode_selected(inode, true);
+    return inode && S_ISREG(inode->i_mode) && pg_inode_selected(inode, true) && pg_file_deny_allowed();
 }
 
 bool ksu_partition_guard_files_ioctl_denied(struct inode *inode)
 {
     // Filesystem-specific mutating ioctls have no universal allowlist. Refuse
     // all regular-file/directory ioctls while frozen, including read-only ones.
-    return pg_file_protected(inode) && (S_ISREG(inode->i_mode) || S_ISDIR(inode->i_mode));
+    return pg_file_protected(inode) && (S_ISREG(inode->i_mode) || S_ISDIR(inode->i_mode)) && pg_file_deny_allowed();
 }
+
+/* A frozen filesystem denies at operation frequency: every retrying service,
+ * every filesystem daemon and every app that touches the mount comes back here.
+ * The audit emit allocates from the atomic pool, so emitting per denial turned a
+ * working guard into an allocation storm in atomic context and stalled the
+ * device. Rate limit the emit and keep the return value per-call. */
+static DEFINE_RATELIMIT_STATE(pg_file_deny_rl, HZ, 20);
 
 static int pg_file_deny(struct inode *inode, const char *operation)
 {
     char object[64];
 
+    if (!__ratelimit(&pg_file_deny_rl))
+        return -EPERM;
     scnprintf(object, sizeof(object), "fs/%u:%u/inode/%lu", MAJOR(inode->i_sb->s_dev), MINOR(inode->i_sb->s_dev),
               inode->i_ino);
     ksu_sulog_emit_kernel_event(-EPERM, object, operation, GFP_ATOMIC);
@@ -129,13 +152,22 @@ static struct ksu_lsm_hook pg_mount_hook, pg_umount_hook, pg_remount_hook, pg_mo
 #define PG_XATTR_ARGS
 #endif
 
+/* Every file-layer entry point funnels through this predicate: a protected
+ * inode is only denied when the caller is an ordinary task. Keeping the check
+ * in one place is what stops a kernel thread (writeback, kswapd, an fs daemon)
+ * from being refused its own metadata work while the guard is armed. */
+static bool pg_file_blocked(struct inode *inode)
+{
+    return pg_file_protected(inode) && pg_file_deny_allowed();
+}
+
 typedef int (*pg_setattr_t)(PG_ATTR_PREFIX struct dentry *, struct iattr *);
 static int pg_setattr_entry(PG_ATTR_PREFIX struct dentry *dentry, struct iattr *attr)
 {
     struct inode *inode = d_backing_inode(dentry);
     pg_setattr_t original = (pg_setattr_t)pg_setattr_hook.original;
 
-    if (pg_file_protected(inode))
+    if (pg_file_blocked(inode))
         return pg_file_deny(inode, "inode:setattr");
     return original ? original(PG_ATTR_ARGS dentry, attr) : 0;
 }
@@ -147,7 +179,7 @@ static int pg_setxattr_entry(PG_XATTR_PREFIX struct dentry *dentry, const char *
     struct inode *inode = d_backing_inode(dentry);
     pg_setxattr_t original = (pg_setxattr_t)pg_setxattr_hook.original;
 
-    if (pg_file_protected(inode))
+    if (pg_file_blocked(inode))
         return pg_file_deny(inode, "inode:setxattr");
     return original ? original(PG_XATTR_ARGS dentry, name, value, size, flags) : 0;
 }
@@ -158,7 +190,7 @@ static int pg_removexattr_entry(PG_XATTR_PREFIX struct dentry *dentry, const cha
     struct inode *inode = d_backing_inode(dentry);
     pg_removexattr_t original = (pg_removexattr_t)pg_removexattr_hook.original;
 
-    if (pg_file_protected(inode))
+    if (pg_file_blocked(inode))
         return pg_file_deny(inode, "inode:removexattr");
     return original ? original(PG_XATTR_ARGS dentry, name) : 0;
 }
@@ -170,7 +202,7 @@ static int pg_mount_entry(const char *device, const struct path *path, const cha
     pg_mount_t original = (pg_mount_t)pg_mount_hook.original;
     struct inode *inode = d_backing_inode(path->dentry);
 
-    if (pg_file_protected(inode))
+    if (pg_file_blocked(inode))
         return pg_file_deny(inode, "mount:cover");
     return original ? original(device, path, type, flags, data) : 0;
 }
@@ -181,7 +213,7 @@ static int pg_umount_entry(struct vfsmount *mnt, int flags)
     pg_umount_t original = (pg_umount_t)pg_umount_hook.original;
     struct inode *inode = d_backing_inode(mnt->mnt_root);
 
-    if (pg_file_protected(inode))
+    if (pg_file_blocked(inode))
         return pg_file_deny(inode, "mount:umount");
     return original ? original(mnt, flags) : 0;
 }
@@ -192,7 +224,7 @@ static int pg_remount_entry(struct super_block *sb, void *data)
     pg_remount_t original = (pg_remount_t)pg_remount_hook.original;
     struct inode *inode = d_backing_inode(sb->s_root);
 
-    if (pg_file_protected(inode))
+    if (pg_file_blocked(inode))
         return pg_file_deny(inode, "mount:remount");
     return original ? original(sb, data) : 0;
 }
@@ -204,9 +236,9 @@ static int pg_move_entry(const struct path *from, const struct path *to)
     struct inode *source = d_backing_inode(from->dentry);
     struct inode *target = d_backing_inode(to->dentry);
 
-    if (pg_file_protected(source))
+    if (pg_file_blocked(source))
         return pg_file_deny(source, "mount:move-source");
-    if (pg_file_protected(target))
+    if (pg_file_blocked(target))
         return pg_file_deny(target, "mount:move-target");
     return original ? original(from, to) : 0;
 }
