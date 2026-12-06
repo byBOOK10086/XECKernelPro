@@ -43,6 +43,21 @@ internal object KeyboxAutoUpdater {
     }
 
     /**
+     * 用户从本地文件导入自带 keybox：这份箱子从此只由用户自己换。
+     *
+     * 与 [onManualApply] 的区别是**不**置 user_managed：自动更新只认
+     * "手动应用过云端箱"这一种授权，自带箱一旦被自动换成云端的，就等于用户的自定义
+     * 失效。清掉 last_auto_sha 是为了防止旧记录碰巧与新箱同哈希时又把授权算回来。
+     */
+    fun onCustomImport(context: Context, id: String) {
+        prefs(context).edit()
+            .putBoolean(KEY_USER_MANAGED, false)
+            .putString(KEY_LAST_APPLIED, id)
+            .remove(KEY_LAST_AUTO_SHA)
+            .apply()
+    }
+
+    /**
      * 返回本次自动应用的箱子 id；没有拉取/没有更新的可用箱/未获授权时返回 null。
      * 全程静默，任何异常都不冒泡到首页。
      */

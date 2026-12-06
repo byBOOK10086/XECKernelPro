@@ -16,4 +16,11 @@
     <string name="keybox_pool_applied">Imported successfully. The CLI validated the keybox and backed up the previous file if present. This does not confirm hardware attestation acceptance.</string>
     <string name="keybox_pool_apply_failed">Import failed or certificate dates changed. Check root access, the installed ta-enhanced CLI, network access for CLI validation, and the device clock. No command output or private key is shown.</string>
     <string name="keybox_pool_fetch_failed">Could not fetch the keybox pool. Check network access and the device clock.</string>
+    <string name="keybox_pool_import">Import keybox file…</string>
+    <string name="keybox_pool_importing">Reading keybox file…</string>
+    <string name="keybox_pool_import_hint">Choose an AndroidAttestation XML keybox exported from this device or from a source you trust. It is validated locally first; the live keybox is replaced only after you press Apply, and automatic replacement then stays paused so this keybox keeps taking effect.</string>
+    <string name="keybox_pool_import_source">Imported file: %1$s</string>
+    <string name="keybox_pool_import_failed">Import failed: %1$s</string>
+    <string name="keybox_pool_import_unavailable">This system image has no file picker, so a keybox file cannot be selected here. Copy it to /data/adb/tricky_store/keybox.xml and create .keybox-user-managed next to it instead.</string>
+    <string name="keybox_pool_import_applied">Custom keybox installed and pinned. Automatic keybox replacement stays paused, so only this keybox takes effect until you apply another one here. This still does not confirm hardware attestation acceptance.</string>
 </resources>

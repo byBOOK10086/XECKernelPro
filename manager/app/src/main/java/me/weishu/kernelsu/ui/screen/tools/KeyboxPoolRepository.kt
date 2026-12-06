@@ -31,7 +31,8 @@ import java.util.concurrent.TimeUnit
 
 /** No network response, XML, PEM, or command output is included in diagnostics. */
 internal object KeyboxPoolRepository {
-    private const val MAX_BYTES = 1_048_576
+    /** 用户从本地文件导入时同样按这个上限截断，避免把任意大文件读进内存。 */
+    internal const val MAX_BYTES = 1_048_576
     private const val LIMIT = 10
     private const val CLI = "/data/adb/.xudc_secure/ta-enhanced/bin/ta-enhanced"
     // 2026-11-18 用户要求：密钥池不再走任何上游 keybox 地址（Yurikey/Tricky 的
@@ -50,7 +51,7 @@ internal object KeyboxPoolRepository {
     /** 校验失败的原因码。只放固定文案，绝不带密钥、证书或响应正文。 */
     private class Rejected(val reason: String) : Exception(reason)
 
-    private fun reasonText(error: Throwable): String =
+    internal fun reasonText(error: Throwable): String =
         if (error is Rejected) error.reason else "结构、私钥或证书链不符"
 
     /** One feed's outcome, so the UI can say *why* nothing came back. */
@@ -171,6 +172,34 @@ internal object KeyboxPoolRepository {
             notices += "内置密钥箱：XML 解析失败，跳过。"
         }
         return found to notices
+    }
+
+    /**
+     * 用户自带 keybox：把文件选择器读到的字节走**同一条**本地校验，只取第一份合格
+     * 箱子。字节点必须是 `<AndroidAttestation>` 根——CLI 的 `keybox set-custom`
+     * 用 quick-xml 反序列化同一个根，裸 `<Keybox>` 会被它整份拒绝，这里先拦下来，
+     * 免得用户选完文件才看到失败。
+     *
+     * 失败抛 [Rejected]（[reasonText] 给出固定文案），成功返回可交给 [apply] 的候选。
+     */
+    suspend fun importLocal(raw: ByteArray, displayName: String): Candidate = withContext(Dispatchers.IO) {
+        check(raw.isNotEmpty() && raw.size <= MAX_BYTES)
+        val root = parse(raw)
+        check(root.name == "AndroidAttestation")
+        val boxes = root.children.filter { it.name == "Keybox" }
+        check(boxes.isNotEmpty())
+        var lastReason: String? = null
+        for (box in boxes.take(LIMIT)) {
+            currentCoroutineContext().ensureActive()
+            try {
+                return@withContext validate(box, "本地文件", displayName, null)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                lastReason = reasonText(error)
+            }
+        }
+        throw Rejected(lastReason ?: "结构、私钥或证书链不符")
     }
 
     suspend fun fetch(): Pool = withContext(Dispatchers.IO) {
