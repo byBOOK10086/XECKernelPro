@@ -4,6 +4,9 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 
+/** MIUI 标志橙，橙色主题的唯一真源（改这一个值就能整体挪色）。 */
+private val MIUI_ORANGE = Color(0xFFFF9402)
+
 /**
  * XEC Fluid Glass · 语义色令牌。
  *
@@ -122,8 +125,9 @@ private val XcDarkBase = XcColors(
  */
 private val XcDarkMiuixOrange = XcDarkBase.copy(
     accent = Color(0xFFFF9402),
-    accentSoft = Color(0xFFF3E6),
-    water = Color(0xFFFF9402).copy(alpha = 0.42f),
+    // 深色档的浅橙底：橙色压在深面板上的低饱和结果，不能直接给浅色纸面的 #FFF3E6。
+    accentSoft = Color(0xFF3A2A12),
+    water = MIUI_ORANGE.copy(alpha = 0.42f),
 )
 
 private val XcLightBase = XcColors(
@@ -150,9 +154,10 @@ private val XcLightBase = XcColors(
  * MIUI X 橙色浅色主题（2026-11-18 新增）。
  */
 private val XcLightMiuixOrange = XcLightBase.copy(
-    accent = Color(0xFFFF9402),
-    accentSoft = Color(0xFFF3E6),
-    water = Color(0xFFFF9402).copy(alpha = 0.42f),
+    accent = MIUI_ORANGE,
+    // 浅色纸面上的浅橙底。注意必须是 8 位 ARGB：写成 0xFFF3E6 会得到 alpha=0 的全透明。
+    accentSoft = Color(0xFFFFF3E6),
+    water = MIUI_ORANGE.copy(alpha = 0.42f),
 )
 
 /**
@@ -172,9 +177,9 @@ private val XcAmoled = XcDarkBase.copy(
  * DARK_AMOLED 橙色主题。
  */
 private val XcAmoledMiuixOrange = XcAmoled.copy(
-    accent = Color(0xFFFF9402),
-    accentSoft = Color(0xFFF3E6),
-    water = Color(0xFFFF9402).copy(alpha = 0.42f),
+    accent = MIUI_ORANGE,
+    accentSoft = Color(0xFF2A1E0C),
+    water = MIUI_ORANGE.copy(alpha = 0.42f),
 )
 
 fun xcColorsFor(isDark: Boolean, isAmoled: Boolean = false, useMiuixOrange: Boolean = false): XcColors = when {

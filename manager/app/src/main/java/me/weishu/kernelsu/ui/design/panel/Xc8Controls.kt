@@ -1,7 +1,8 @@
-package me.weishu.kernelsu.ui.design.panel
+﻿package me.weishu.kernelsu.ui.design.panel
 
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.EaseInOutCubic
+import FastOutSlowInEasing
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
@@ -91,7 +92,7 @@ fun Xc8Checkbox(
             checked -> Xc.colors.accent
             else -> Color.Transparent
         },
-        animationSpec = tween(150, easing = androidx.compose.animation.core.EaseInOutCubic),
+        animationSpec = tween(150, easing = FastOutSlowInEasing),
         label = "xc8CheckboxFill",
     )
     val rim by animateColorAsState(
@@ -100,7 +101,7 @@ fun Xc8Checkbox(
             checked -> Xc.colors.accent
             else -> Xc.colors.textMuted.copy(alpha = 0.55f)
         },
-        animationSpec = tween(150, easing = androidx.compose.animation.core.EaseInOutCubic),
+        animationSpec = tween(150, easing = FastOutSlowInEasing),
         label = "xc8CheckboxRim",
     )
     val interaction = remember { MutableInteractionSource() }
@@ -150,7 +151,7 @@ fun Xc8Radio(
             selected -> Xc.colors.accent
             else -> Color.Transparent
         },
-        animationSpec = tween(150, easing = androidx.compose.animation.core.EaseInOutCubic),
+        animationSpec = tween(150, easing = FastOutSlowInEasing),
         label = "xc8RadioFill",
     )
     val rim by animateColorAsState(
@@ -159,7 +160,7 @@ fun Xc8Radio(
             selected -> Xc.colors.accent
             else -> Xc.colors.textMuted.copy(alpha = 0.55f)
         },
-        animationSpec = tween(150, easing = androidx.compose.animation.core.EaseInOutCubic),
+        animationSpec = tween(150, easing = FastOutSlowInEasing),
         label = "xc8RadioRim",
     )
     val interaction = remember { MutableInteractionSource() }
