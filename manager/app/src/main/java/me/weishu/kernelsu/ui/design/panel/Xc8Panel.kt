@@ -43,30 +43,12 @@ import me.weishu.kernelsu.ui.design.token.XcBlockBackground
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 
-/**
- * MIUI 8 面板族（2026-11-08 全盘换装）。
- *
- * 这一层是"界面骨架"，不是又一套卡片皮肤：MIUI 8 的组织方式只有三样东西 ——
- * 浅灰底 + 白色分组面板 + 1px 分隔线。密度的来源不是间距变大变小，
- * 而是每一行都同时承载"标题 + 副标题 + 右值"三档信息。
- *
- * 与 [me.weishu.kernelsu.ui.design.glass.XGlassSurface] 的关系：面板本体复用
- * `xGlassBody`，这样主题里给某个区块配的背景图（[XcBlockBackground]）继续生效；
- * 今天 backdrop 恒为 null，于是它落在"实色 + 1px 描边"那一支，正好就是白面板。
- * 换句话说：没有主题时它就是纯白分组，有主题时仍然是用户自己设的那张图。
- *
- * 分隔线用"每行自绘上边线"而不是让面板去数第几个孩子：
- * 首行的线正好压在面板描边的同一像素上（两者同色同宽），看不出双线；
- * 面板一旦包住矩形子项就没有"第一个是谁"这个信息，硬算反而会在条件渲染时错位。
- */
+/** MIUI 8 面板族。 */
 
-/** 行内左右留白。MIUI 8 的行是 15dp，比 Material 的 16dp 略窄，为的是多塞一点字符。 */
 private val RowPaddingH = 14.dp
-
-/** 行内上下留白。13dp 是"有副标题也撑得住、没副标题也不塌"的那一档。 */
 private val RowPaddingV = 12.dp
 
-/** 分组标题：面板之外，左对齐，字号比正文小一档。 */
+/** 分组标题。 */
 @Composable
 fun Xc8SectionLabel(
     text: String,
@@ -91,12 +73,7 @@ fun Xc8SectionLabel(
     }
 }
 
-/**
- * 白色分组面板。子项之间靠 [Xc8Row] 自绘的上边线分隔，所以这里不加 spacing ——
- * 加了 spacing 会让线与面板底色之间露出一条更宽的缝，看着像每行各是一张卡。
- *
- * [block] 传主题区块 id 对应的背景；null = 今天这张纯白面板。
- */
+/** 白色分组面板。 */
 @Composable
 fun Xc8Panel(
     modifier: Modifier = Modifier,
@@ -104,8 +81,6 @@ fun Xc8Panel(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val shape = Xc.shapes.lg
-    // 主题/设置把组件调成半透明或全透明时，不能再走 xGlassBody：它的实色兜底一定会画
-    // 不透明底色（那是"没有 backdrop 时别塌成黑框"的保险）。这一支改用直接描边 + 可调 alpha。
     val translucent = Xc.surfaceAlpha < 0.999f
     val container = if (translucent) {
         modifier
@@ -122,11 +97,9 @@ fun Xc8Panel(
 }
 
 /**
- * 面板里的一行：可选左图标 + 标题/副标题 + 右侧插槽。
+ * 面板里的一行。
  *
- * [onClick] 为 null 时不可点（纯信息行）；不为 null 时按下整行转 [Xc.surfaceMuted]。
- * 这里刻意不要水波纹：MIUI 8 的列表按下是"整行压暗"，而 Material 的圆形水波纹
- * 在这套方角面板里会显得既不像也不齐。
+ * [onClick] 为 null 时不可点；不为 null 时按下整行转淡。
  */
 @Composable
 fun Xc8Row(
@@ -134,29 +107,16 @@ fun Xc8Row(
     modifier: Modifier = Modifier,
     subtitle: String? = null,
     leading: ImageVector? = null,
-    /**
-     * 自定义前导块（miuix 的 `startAction` 可以原样传进来）。
-     *
-     * 给了它就先画它、不再画 [leading] 的橙色图标砖：miuix 那些调用点早就自己带了
-     * 图标与间距，再套一层砖会变成"砖里套图标"的双层。
-     * 代价是禁用时的淡化由调用方自己负责（砖会自动转灰，这里不会）。
-     */
     leadingContent: (@Composable () -> Unit)? = null,
     trailing: @Composable RowScope.() -> Unit = {},
     onClick: (() -> Unit)? = null,
     titleColor: Color = Xc.colors.text,
-    /**
-     * false = 整行**看起来就是不可用**：标题/副标题转 `textMuted`、图标砖转淡、点击摘掉。
-     *
-     * 只靠 `onClick = null` 是不够的——那会出现"看着能点却点不动"，是设置页里最容易踩的假可用。
-     */
     enabled: Boolean = true,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val rim = Xc.colors.glassRim
     val clickable = onClick != null && enabled
-    // 按下=整行压暗，120ms 过渡（原型 `.row--action` 的 0.12s）；不是水波纹。
     val background by animateColorAsState(
         targetValue = if (pressed && clickable) Xc.surfaceMuted else Xc.surface,
         animationSpec = tween(Xc8Motion.press),
@@ -164,12 +124,6 @@ fun Xc8Row(
     )
     val effectiveTitleColor = if (enabled) titleColor else Xc.colors.textMuted
     val subtitleColor = if (enabled) Xc.colors.textSecondary else Xc.colors.textMuted
-    // §七.5：可点行按下时轻微缩到 0.98，与「压暗一档」叠加而不是替换 ——
-    // 压暗是这套面板原本的按下语言，缩放只补一层"被按住了"的物理感。
-    //
-    // 用 graphicsLayer 而不是 animateContentSize/尺寸动画：scale 只影响绘制，
-    // 不参与测量，列表行高与滚动位置都不会因为按下而抖动。
-    // 减少动态效果时不做缩放（缩放属于装饰，不是状态信息）。
     val rowReduced = me.weishu.kernelsu.ui.design.token.LocalXcReducedMotion.current
     val rowScale by animateFloatAsState(
         targetValue = if (pressed && clickable && !rowReduced) 0.98f else 1f,
