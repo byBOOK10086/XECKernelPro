@@ -182,7 +182,14 @@ android {
     testOptions {
         unitTests.isIncludeAndroidResources = true
         unitTests.all {
-            it.systemProperty("robolectric.dependency.repo.url", "https://repo.maven.apache.org/maven2")
+            // Robolectric 引导时要按需下载 android-all jar，源默认就是 Maven Central。
+            // 2026-12-07 实测它对本仓库持续返回 429（Too Many Requests），三个
+            // Robolectric 测试因此在 MavenArtifactFetcher 里抛 IOException 变红，
+            // 而它们和被测代码毫无关系。这里换到镜像；可用 -ProbolectricRepoUrl 覆盖。
+            val repo = providers.gradleProperty("robolectricRepoUrl").getOrElse(
+                "https://maven.aliyun.com/repository/public",
+            )
+            it.systemProperty("robolectric.dependency.repo.url", repo)
         }
     }
 

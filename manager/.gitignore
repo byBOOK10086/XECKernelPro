@@ -8,3 +8,6 @@ captures
 .cxx
 local.properties
 key.jks
+
+# JVM crash dumps
+hs_err_pid*.log
