@@ -1,8 +1,10 @@
 package me.weishu.kernelsu.ui.design.panel
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.EaseInOutCubic
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
@@ -14,6 +16,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -46,6 +49,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
@@ -87,7 +91,7 @@ fun Xc8Checkbox(
             checked -> Xc.colors.accent
             else -> Color.Transparent
         },
-        animationSpec = tween(Xc8Motion.press),
+        animationSpec = tween(150, easing = androidx.compose.animation.core.EaseInOutCubic),
         label = "xc8CheckboxFill",
     )
     val rim by animateColorAsState(
@@ -96,13 +100,20 @@ fun Xc8Checkbox(
             checked -> Xc.colors.accent
             else -> Xc.colors.textMuted.copy(alpha = 0.55f)
         },
-        animationSpec = tween(Xc8Motion.press),
+        animationSpec = tween(150, easing = androidx.compose.animation.core.EaseInOutCubic),
         label = "xc8CheckboxRim",
     )
     val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed && enabled) 0.92f else 1f,
+        animationSpec = tween(100),
+        label = "xc8CheckboxScale",
+    )
     Box(
         modifier = modifier
-            .size(18.dp)
+            .size(20.dp)
+            .graphicsLayer { scaleX = scale; scaleY = scale }
             .clip(Xc.shapes.xs)
             .background(fill)
             .border(1.5.dp, rim, Xc.shapes.xs)
@@ -139,7 +150,7 @@ fun Xc8Radio(
             selected -> Xc.colors.accent
             else -> Color.Transparent
         },
-        animationSpec = tween(Xc8Motion.press),
+        animationSpec = tween(150, easing = androidx.compose.animation.core.EaseInOutCubic),
         label = "xc8RadioFill",
     )
     val rim by animateColorAsState(
@@ -148,13 +159,20 @@ fun Xc8Radio(
             selected -> Xc.colors.accent
             else -> Xc.colors.textMuted.copy(alpha = 0.55f)
         },
-        animationSpec = tween(Xc8Motion.press),
+        animationSpec = tween(150, easing = androidx.compose.animation.core.EaseInOutCubic),
         label = "xc8RadioRim",
     )
     val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed && enabled) 0.92f else 1f,
+        animationSpec = tween(100),
+        label = "xc8RadioScale",
+    )
     Box(
         modifier = modifier
-            .size(18.dp)
+            .size(20.dp)
+            .graphicsLayer { scaleX = scale; scaleY = scale }
             .clip(CircleShape)
             .background(fill)
             .border(1.5.dp, rim, CircleShape)
