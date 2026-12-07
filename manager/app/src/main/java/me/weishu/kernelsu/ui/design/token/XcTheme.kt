@@ -36,7 +36,11 @@ fun XcTheme(
     content: @Composable () -> Unit,
 ) {
     val baseColors = remember(isDark, isAmoled, theme) {
-        theme?.colorsFor(isDark, isAmoled) ?: xcColorsFor(isDark, isAmoled)
+        // 自定义主题永远优先；没有主题时才落到内置外观。
+        // 内置外观走 MIUI 橙：这是 2026-11-18 定稿的 MIUI X 设计稿口径，
+        // 与墨绿那套（useMiuixOrange = false）的差别只有强调色一族。
+        theme?.colorsFor(isDark, isAmoled)
+            ?: xcColorsFor(isDark, isAmoled, useMiuixOrange = true)
     }
     // 2026-11-18 用户要求「所有底框变透明，也不要描边」：描边/分隔线统一用 glassRim，
     // 这里把它按同一个组件透明度乘数缩放 —— 滑杆到底（0）时 1px 边线和分隔线一起消失，
