@@ -12,10 +12,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.GetApp
-import androidx.compose.material.icons.rounded.Palette
-import androidx.compose.material.icons.rounded.Star
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -74,29 +70,6 @@ fun StoreHomePage(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(bottom = 14.dp),
         ) {
-            item(key = "shortcuts", contentType = "shortcuts") {
-                StoreShortcutRow(
-                    entries = listOf(
-                        StoreShortcut(
-                            label = stringResource(R.string.store_tab_rank),
-                            route = StoreRoute.Rank,
-                            icon = Icons.Rounded.Star,
-                        ),
-                        StoreShortcut(
-                            label = stringResource(R.string.store_tab_browse),
-                            route = StoreRoute.Browse,
-                            icon = Icons.Rounded.Palette,
-                        ),
-                        StoreShortcut(
-                            label = stringResource(R.string.store_tab_mine),
-                            route = StoreRoute.Library,
-                            icon = Icons.Rounded.GetApp,
-                        ),
-                    ),
-                    onOpen = actions.open,
-                )
-            }
-
             val banners = state.banners
             if (banners.isNotEmpty()) {
                 item(key = "banners", contentType = "banners") {
@@ -164,7 +137,7 @@ fun StoreHomePage(
             }
 
             item(key = "footer", contentType = "footer") {
-                StoreFooter(state = state, onRefresh = actions.refresh)
+                StoreFooter(state = state)
             }
         }
     }
@@ -172,7 +145,7 @@ fun StoreHomePage(
 
 /** 页脚：数据源、上次更新时间、缓存提示 —— 商店的"透明度"放这里。 */
 @Composable
-internal fun StoreFooter(state: StoreState, onRefresh: () -> Unit) {
+internal fun StoreFooter(state: StoreState) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -215,19 +188,6 @@ internal fun StoreFooter(state: StoreState, onRefresh: () -> Unit) {
                 color = Xc.colors.warning,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
-            )
-        }
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = 8.dp),
-            horizontalArrangement = Arrangement.Center,
-        ) {
-            StoreActionButton(
-                label = stringResource(R.string.themes_refresh),
-                primary = false,
-                enabled = !state.loading && !state.refreshing,
-                onClick = onRefresh,
             )
         }
     }

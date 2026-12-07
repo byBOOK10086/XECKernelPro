@@ -195,6 +195,11 @@ fun MiuixKernelSUTheme(
             // luma 73–82，半透明底压上去依然安全。
             //
             // AMOLED 档位例外：纯黑底是这个档位的全部意义，直接取实色把图盖掉。
+            // 模态遮罩：以前直接复用 backdropScrim（0.95 不透明），miuix
+            // OverlayListPopup / OverlayDialog 一打开就是一层几乎实心的纸色/墨色
+            // “迷雾”。这里改成标准的半透明黑纱；分组浮层自己会选择是否需要。
+            val windowScrim = Color.Black.copy(alpha = if (darkTheme) 0.52f else 0.32f)
+
             val colors = if (darkTheme) {
                 accented.copy(
                     // 扁平方案 A：整页实色，不再让壁纸透出来（之前的 0.80 会把
@@ -203,7 +208,7 @@ fun MiuixKernelSUTheme(
                     // 强调色钉死成设计稿那一个值：materialkolor 派生会把 #6B84FF
                     // 拉成一族相近但不相同的蓝，按钮和设计稿就对不上了。
                     primary = xc.accent,
-                    onPrimary = Color(0xFF0B0B0E),
+                    onPrimary = xc.onAccent,
                     onBackground = xc.text,
                     // 容器：全部实色，层级靠 1px 发丝线而不是半透明叠色。
                     surface = xc.surface,
@@ -232,7 +237,7 @@ fun MiuixKernelSUTheme(
                     dividerLine = xc.glassRim.copy(alpha = 0.55f),
                     // 遮罩。（miuix 无 outlineVariant / inverseSurface / inverseOnSurface 槽位，
                     // 描边档位统一收在 outline + dividerLine 这两条上。）
-                    windowDimming = xc.backdropScrim,
+                    windowDimming = windowScrim,
                 )
             } else {
                 // 浅色档同样接管中性色，不再沿用 miuix 的灰阶。
@@ -245,7 +250,7 @@ fun MiuixKernelSUTheme(
                 accented.copy(
                     background = if (globalBackgroundActive) Color.Transparent else xc.backdrop,
                     primary = xc.accent,
-                    onPrimary = Color.White,
+                    onPrimary = xc.onAccent,
                     onBackground = xc.text,
                     surface = xc.surface,
                     surfaceVariant = xc.surfaceMuted,
@@ -261,7 +266,7 @@ fun MiuixKernelSUTheme(
                     disabledOnSurface = xc.textMuted.copy(alpha = 0.38f),
                     outline = xc.glassRim,
                     dividerLine = xc.glassRim.copy(alpha = 0.55f),
-                    windowDimming = xc.backdropScrim,
+                    windowDimming = windowScrim,
                 )
             }
             MiuixTheme(

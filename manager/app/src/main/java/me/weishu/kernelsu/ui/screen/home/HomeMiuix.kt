@@ -25,10 +25,13 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.add
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -96,6 +99,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.semantics
@@ -113,9 +117,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import me.weishu.kernelsu.Natives
 import me.weishu.kernelsu.R
+import me.weishu.kernelsu.BuildConfig
+import me.weishu.kernelsu.ui.component.DeveloperListDialog
 import me.weishu.kernelsu.ui.component.WarningLevel
-import me.weishu.kernelsu.ui.component.dialog.XDialog
-import me.weishu.kernelsu.ui.component.dialog.XDialogTitle
 import me.weishu.kernelsu.ui.component.dialog.rememberConfirmDialog
 import com.xecpro.kernel.XecMagicaService
 import me.weishu.kernelsu.privilege.AutoReplayService
@@ -123,6 +127,7 @@ import me.weishu.kernelsu.privilege.AutoReplayService
 import me.weishu.kernelsu.ui.component.miuix.WarningCard
 import me.weishu.kernelsu.ui.component.rebootlistpopup.RebootListPopupMiuix
 import me.weishu.kernelsu.ui.design.glass.rememberXcBlock
+import me.weishu.kernelsu.ui.design.island.IslandTopBar
 import me.weishu.kernelsu.ui.design.panel.Xc8Chevron
 import me.weishu.kernelsu.ui.design.panel.Xc8Panel
 import me.weishu.kernelsu.ui.design.panel.Xc8Row
@@ -195,10 +200,19 @@ fun HomePagerMiuix(
     val moduleEnabled = if (moduleState.hasLoaded) moduleState.modules.count { it.enabled } else null
 
     var showStatEditor by remember { mutableStateOf(false) }
+    val layoutDirection = LocalLayoutDirection.current
 
     Scaffold(
         containerColor = Color.Transparent,
-        topBar = { HomeHeader(isRefreshing = state.isRefreshing, onRefresh = actions.onRefresh) },
+        topBar = {
+            IslandTopBar(
+                islandTitle = stringResource(R.string.home_section_device),
+                islandLive = null,
+                statusActive = Natives.isFullFeatured() || BuildConfig.PREVIEW_UNLOCK_ALL,
+            ) {
+                HomeHeader(isRefreshing = state.isRefreshing, onRefresh = actions.onRefresh)
+            }
+        },
         popupHost = { },
         contentWindowInsets = WindowInsets.systemBars.add(WindowInsets.displayCutout)
             .only(WindowInsetsSides.Horizontal),
@@ -207,15 +221,28 @@ fun HomePagerMiuix(
         // nestedScrollConnection，却没有任何 TopAppBar 消费它（顶栏已改成自绘的
         // HomeHeader）。连接器会吞掉一部分 fling，手势就时灵时不灵。
         // 现在改由 miuix 的 PullToRefresh 接管下拉手势，滚动本身走默认实现。
+        val contentPadding = PaddingValues(
+            top = innerPadding.calculateTopPadding() + 6.dp,
+            start = innerPadding.calculateStartPadding(layoutDirection),
+            end = innerPadding.calculateEndPadding(layoutDirection),
+        )
+        val refreshTexts = listOf(
+            stringResource(R.string.refresh_pulling),
+            stringResource(R.string.refresh_release),
+            stringResource(R.string.refresh_refresh),
+            stringResource(R.string.refresh_complete),
+        )
         PullToRefresh(
             isRefreshing = state.isRefreshing,
             onRefresh = actions.onRefresh,
+            contentPadding = contentPadding,
+            refreshTexts = refreshTexts,
         ) {
             LazyColumn(
                 modifier = Modifier
                     .fillMaxHeight()
                     .padding(horizontal = 22.dp),
-                contentPadding = innerPadding,
+                contentPadding = contentPadding,
                 overscrollEffect = null,
             ) {
             item {
@@ -314,12 +341,16 @@ fun HomePagerMiuix(
 
                     Xc8SectionLabel(text = stringResource(R.string.home8_section_security))
                     SecurityPanel(state = state)
-                    Xc8SectionLabel(text = stringResource(R.string.home8_section_overview))
-                    OverviewPanel(
-                        state = state,
-                        rootGrantCount = rootGrantCount,
-                        actions = actions,
-                    )
+                    // 无 root 时超级用户/授权记录没有可操作内容，也不再给出
+                    // 指向已隐藏主分页的入口。
+                    if (state.isRootAvailable || BuildConfig.PREVIEW_UNLOCK_ALL) {
+                        Xc8SectionLabel(text = stringResource(R.string.home8_section_overview))
+                        OverviewPanel(
+                            state = state,
+                            rootGrantCount = rootGrantCount,
+                            actions = actions,
+                        )
+                    }
                     Xc8SectionLabel(text = stringResource(R.string.home8_section_support))
                     SupportPanel(
                         actions = actions,
@@ -660,9 +691,9 @@ private fun HomeHeroCard(
                 .matchParentSize()
                 .background(
                     Brush.verticalGradient(
-                        0f to Color.Black.copy(alpha = 0.12f),
-                        0.45f to Color.Black.copy(alpha = 0.34f),
-                        1f to Color.Black.copy(alpha = 0.52f),
+                        0f to Color.Black.copy(alpha = 0.28f),
+                        0.45f to Color.Black.copy(alpha = 0.44f),
+                        1f to Color.Black.copy(alpha = 0.58f),
                     ),
                 ),
         )
@@ -946,10 +977,17 @@ private fun DeviceSection(state: HomeUiState, onRefresh: () -> Unit) {
         )
         // 2026-11-14 用户要求：设备区把「Zygisk 实现」换成「TEE 实现」。
         // 这一行说的是密钥证明链由谁接管，不是第三方 Zygisk 的运行状态。
+        // 值必须来自真实探针：无 root / 探针未落定时不能继续报「内置 · TEESimulator」。
+        val teeText = when {
+            !state.isRootAvailable -> stringResource(R.string.home_tee_engine_unknown)
+            state.teeInjected == true -> stringResource(R.string.home_tee_engine_value)
+            state.teeInjected == false -> stringResource(R.string.home_tee_engine_inactive)
+            else -> stringResource(R.string.home_tee_engine_unknown)
+        }
         Xc8Row(
             title = stringResource(R.string.home_tee_engine),
             leading = Icons.Rounded.Security,
-            trailing = { Xc8Value(stringResource(R.string.home_tee_engine_value)) },
+            trailing = { Xc8Value(teeText) },
         )
         Xc8Row(
             title = stringResource(R.string.home_device_model),
@@ -1034,7 +1072,7 @@ private fun UpdateCard(
                         text = updateText,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold,
-                        color = Color.White,
+                        color = Xc.colors.onAccent,
                     )
                 }
             }
@@ -1042,15 +1080,15 @@ private fun UpdateCard(
     }
 }
 
-/** 安全状态：SELinux / SUSFS / Seccomp / 启动状态，异常档直接给标签。 */
+/** 安全状态：SELinux / SUSFS / Seccomp / 启动状态。 */
 @Composable
 private fun SecurityPanel(state: HomeUiState) {
     // 文案统一走 HomeStatItem.kt 里的 selinuxLabel()：设备表 / 安全面板 / 数据面板
     // 三处曾经各抄一份 when，删一处就会漏一处。
     val selinuxText = selinuxLabel(state.systemInfo.selinuxStatus)
     val seccompText = seccompLabel(state.systemInfo.seccompStatus)
-    // SUSFS 行：null = 探测不到（无 root / shell 失败）→ 整行隐藏；
-    // "unsupport" = 内核没打 SUSFS 补丁，明确告知用户而不是静默。
+    // SUSFS 行始终显示：null 只代表"没探测到"，不是"这一项不存在"。
+    // "unsupport" = 内核没打 SUSFS 补丁，明确告知用户而不是静默隐藏。
     val susfsVersion = state.susfsVersion
     Xc8Panel {
         Xc8Row(
@@ -1069,42 +1107,67 @@ private fun SecurityPanel(state: HomeUiState) {
                 )
             },
         )
-        if (susfsVersion != null) {
-            val susfsSupported = susfsVersion != "unsupport"
-            val susfsText = when {
-                !susfsSupported -> stringResource(R.string.home_susfs_unsupported)
-                state.susfsVariant != null -> "$susfsVersion · ${state.susfsVariant}"
-                else -> susfsVersion
-            }
-            Xc8Row(
-                title = stringResource(R.string.home_susfs_status),
-                subtitle = susfsText,
-                leading = Icons.Rounded.Extension,
-                trailing = {
-                    Xc8Tag(
-                        text = if (susfsSupported) {
-                            stringResource(R.string.home8_tag_on)
-                        } else {
-                            stringResource(R.string.home8_tag_off)
-                        },
-                        tone = if (susfsSupported) Xc8Tone.Success else Xc8Tone.Neutral,
-                    )
-                },
-            )
+        val susfsSupported = susfsVersion != null && susfsVersion != "unsupport"
+        val susfsText = when {
+            susfsVersion == null -> stringResource(R.string.home8_tag_undetected)
+            !susfsSupported -> stringResource(R.string.home_susfs_unsupported)
+            state.susfsVariant != null -> "$susfsVersion · ${state.susfsVariant}"
+            else -> susfsVersion
         }
+        Xc8Row(
+            title = stringResource(R.string.home_susfs_status),
+            subtitle = susfsText,
+            leading = Icons.Rounded.Extension,
+            trailing = {
+                Xc8Tag(
+                    text = when {
+                        susfsVersion == null -> stringResource(R.string.home8_tag_undetected)
+                        susfsSupported -> stringResource(R.string.home8_tag_on)
+                        else -> stringResource(R.string.home8_tag_off)
+                    },
+                    tone = when {
+                        susfsVersion == null -> Xc8Tone.Neutral
+                        susfsSupported -> Xc8Tone.Success
+                        else -> Xc8Tone.Neutral
+                    },
+                )
+            },
+        )
         Xc8Row(
             title = stringResource(R.string.home_seccomp_status),
             leading = Icons.Rounded.FilterList,
-            trailing = { Xc8Value(seccompText) },
+            trailing = {
+                Xc8Tag(
+                    text = seccompText,
+                    tone = when (state.systemInfo.seccompStatus) {
+                        1, 2 -> Xc8Tone.Success
+                        0 -> Xc8Tone.Warning
+                        else -> Xc8Tone.Neutral
+                    },
+                )
+            },
         )
         Xc8Row(
             title = stringResource(R.string.home8_boot_state),
             leading = Icons.Rounded.PowerSettingsNew,
             trailing = {
-                if (state.isSafeMode) {
-                    Xc8Tag(text = stringResource(R.string.safe_mode), tone = Xc8Tone.Warning)
-                } else {
-                    Xc8Tag(text = stringResource(R.string.home8_tag_stable), tone = Xc8Tone.Success)
+                when {
+                    !state.rootProbeSettled -> Xc8Tag(
+                        text = stringResource(R.string.home8_tag_unknown),
+                        tone = Xc8Tone.Neutral,
+                    )
+                    !state.isRootAvailable -> Xc8Tag(
+                        text = stringResource(R.string.home8_tag_undetected),
+                        tone = Xc8Tone.Neutral,
+                    )
+                    state.isSafeMode -> Xc8Tag(
+                        text = stringResource(R.string.safe_mode),
+                        tone = Xc8Tone.Warning,
+                    )
+                    else -> Xc8Tag(
+                        text = stringResource(R.string.home8_tag_stable),
+                        tone = Xc8Tone.Success,
+                    )
                 }
             },
         )
@@ -1172,23 +1235,8 @@ private fun SupportPanel(
         )
     }
 
-    XDialog(
+    DeveloperListDialog(
         show = showDevelopers,
         onDismissRequest = { showDevelopers = false },
-    ) {
-        XDialogTitle(text = stringResource(R.string.home_support_title))
-        // 这里不要再挂 verticalScroll：XGlassDialog 的面板本身就是一个纵向滚动容器，
-        // 子项再嵌一层同方向滚动时 Compose 会直接抛
-        // IllegalStateException: Vertically scrollable component was measured with
-        // an infinity maximum height constraints。
-        Text(
-            text = stringResource(R.string.home_developers_list),
-            color = Xc.colors.textSecondary,
-            fontSize = 15.sp,
-            lineHeight = 22.sp,
-            modifier = Modifier
-                .padding(top = 8.dp)
-                .fillMaxWidth(),
-        )
-    }
+    )
 }

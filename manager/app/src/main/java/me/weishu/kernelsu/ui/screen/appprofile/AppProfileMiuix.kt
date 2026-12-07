@@ -113,7 +113,7 @@ fun AppProfileScreenMiuix(
     val scrollBehavior = MiuixScrollBehavior()
     val backdrop = rememberBlurBackdrop(enableBlur)
     val blurActive = backdrop != null
-    val barColor = if (blurActive) Color.Transparent else colorScheme.surface.copy(alpha = 1f)
+    val barColor = Color.Transparent
     // 模板清单要跑一次 root shell（`xudc profile list-templates`）。以前它在
     // AppProfileInner 的 composition 里用 `remember { listAppProfileTemplates() }`
     // 同步执行：只要 root shell 还在建/正忙（例如刚启动时 su 授权探测），主线程就会
@@ -617,6 +617,7 @@ private fun TopBar(
                     }
                     OverlayListPopup(
                         show = showTopPopup.value,
+                        enableWindowDim = false,
                         popupPositionProvider = ListPopupDefaults.MenuPositionProvider,
                         alignment = PopupPositionProvider.Align.TopEnd,
                         onDismissRequest = { showTopPopup.value = false },

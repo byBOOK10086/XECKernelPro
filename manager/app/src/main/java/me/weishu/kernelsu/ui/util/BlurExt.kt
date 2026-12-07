@@ -1,5 +1,6 @@
 package me.weishu.kernelsu.ui.util
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
@@ -69,9 +70,18 @@ fun BlurredBar(
     inset: Dp = 12.dp,
     blurActive: Boolean = true,
     tint: Color = Xc.colors.clearGlassTint,
-    solidTint: Color = MiuixTheme.colorScheme.surface.copy(alpha = 1f),
+    solidTint: Color = Color.Transparent,
     content: @Composable () -> Unit,
 ) {
+    // 当前 MIUI 8 渲染链固定关闭 blur（LocalEnableBlur=false）。没有采样源时
+    // 不再画实色玻璃兜底，也不再加 12dp 内缩/圆角；顶栏直接是一条全宽透明栏，
+    // 和 ThemeScreen / About / Tools 的 TopAppBar 保持同一种外观。
+    if (backdrop == null) {
+        Box(modifier = modifier.fillMaxWidth()) {
+            content()
+        }
+        return
+    }
     // 栏是压在滚动内容最上层的，一旦半透明，文字就会和下面的列表糊在一起。
     // 所以只有「真的能模糊」时才用玻璃上覆色；其余情况由玻璃层提供一个不透明底，
     // 取 `surface` 的实色正好等于调用方原本自己画的 barColor，叠加后完全一致。

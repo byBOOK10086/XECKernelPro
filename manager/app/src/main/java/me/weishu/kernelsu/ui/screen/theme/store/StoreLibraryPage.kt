@@ -1,7 +1,6 @@
 package me.weishu.kernelsu.ui.screen.theme.store
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,7 +15,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -42,12 +40,9 @@ import me.weishu.kernelsu.ui.design.panel.Xc8Chevron
 import me.weishu.kernelsu.ui.navigation3.LocalNavigator
 import me.weishu.kernelsu.ui.navigation3.Route
 import androidx.compose.material.icons.rounded.Wallpaper
-import top.yukonga.miuix.kmp.basic.Card
-import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextField
-import me.weishu.kernelsu.ui.design.token.XcRadius
 
 /**
  * 「我的」页：下载管理 + 收藏 + 发布入口。
@@ -98,45 +93,21 @@ fun StoreLibraryPage(state: StoreState, actions: StoreActions) {
  */
 @Composable
 private fun SourceEntry(state: StoreState, onClick: () -> Unit) {
-    Card(cornerRadius = XcRadius.md, 
+    Xc8Panel(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 2.dp)
-            .clickable(onClick = onClick),
-        colors = CardDefaults.defaultColors(color = Xc.colors.surfaceMuted),
+            .padding(horizontal = 12.dp, vertical = 2.dp),
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = stringResource(R.string.store_source_title),
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = Xc.colors.text,
-                )
-                Text(
-                    text = if (state.sourceUrl.isEmpty()) {
-                        stringResource(R.string.store_source_builtin)
-                    } else {
-                        state.sourceUrl
-                    },
-                    fontSize = 12.sp,
-                    color = Xc.colors.textMuted,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            Icon(
-                imageVector = Icons.Rounded.ChevronRight,
-                contentDescription = null,
-                tint = Xc.colors.textMuted,
-                modifier = Modifier.size(18.dp),
-            )
-        }
+        Xc8Row(
+            title = stringResource(R.string.store_source_title),
+            subtitle = if (state.sourceUrl.isEmpty()) {
+                stringResource(R.string.store_source_builtin)
+            } else {
+                state.sourceUrl
+            },
+            onClick = onClick,
+            trailing = { Xc8Chevron() },
+        )
     }
 }
 
@@ -192,41 +163,17 @@ private fun SourceDialog(state: StoreState, actions: StoreActions) {
 /** 发布入口：入口必须长在商店里（用户原话是"根本没找到发布按钮"）。 */
 @Composable
 private fun PublishEntry(themeCount: Int, onClick: () -> Unit) {
-    Card(cornerRadius = XcRadius.md, 
+    Xc8Panel(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 6.dp)
-            .clickable(onClick = onClick),
-        colors = CardDefaults.defaultColors(color = Xc.colors.surfaceMuted),
+            .padding(horizontal = 12.dp, vertical = 6.dp),
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = stringResource(R.string.themes_publish_entry_title),
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = Xc.colors.text,
-                )
-                Text(
-                    text = stringResource(R.string.themes_publish_entry_summary, themeCount),
-                    fontSize = 12.sp,
-                    color = Xc.colors.textMuted,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            Icon(
-                imageVector = Icons.Rounded.ChevronRight,
-                contentDescription = null,
-                tint = Xc.colors.textMuted,
-                modifier = Modifier.size(18.dp),
-            )
-        }
+        Xc8Row(
+            title = stringResource(R.string.themes_publish_entry_title),
+            subtitle = stringResource(R.string.themes_publish_entry_summary, themeCount),
+            onClick = onClick,
+            trailing = { Xc8Chevron() },
+        )
     }
 }
 

@@ -1,7 +1,6 @@
 package me.weishu.kernelsu.ui.screen.theme.store
 
 import android.widget.Toast
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -13,6 +12,7 @@ import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
@@ -31,6 +31,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.navigationevent.NavigationEventInfo
+import androidx.navigationevent.compose.NavigationBackHandler
+import androidx.navigationevent.compose.rememberNavigationEventState
 import me.weishu.kernelsu.R
 import me.weishu.kernelsu.ui.design.token.Xc
 import top.yukonga.miuix.kmp.basic.Icon
@@ -63,7 +66,12 @@ fun ThemeStoreScreen(
             actions.consumeNotice()
         }
     }
-    BackHandler(enabled = state.canGoBack) { actions.back() }
+    val navEventState = rememberNavigationEventState(NavigationEventInfo.None)
+    NavigationBackHandler(
+        state = navEventState,
+        isBackEnabled = state.canGoBack,
+        onBackCompleted = { actions.back() },
+    )
 
     val layoutDirection = androidx.compose.ui.platform.LocalLayoutDirection.current
     Column(
@@ -86,7 +94,11 @@ fun ThemeStoreScreen(
                 is StoreRoute.Detail -> StoreDetailPage(state = state, actions = actions, themeId = route.themeId)
             }
         }
-        StoreBottomBar(state = state, actions = actions)
+        // 详情/搜索是压栈页：详情自己已经有底部操作栏，再叠一条商店底栏
+        // 会变成两条 bar，既占空间又容易点错。
+        if (state.route !is StoreRoute.Detail && state.route != StoreRoute.Search) {
+            StoreBottomBar(state = state, actions = actions)
+        }
     }
 }
 
@@ -174,6 +186,7 @@ private fun StoreBottomBar(state: StoreState, actions: StoreActions) {
         modifier = Modifier
             .fillMaxWidth()
             .background(Xc.colors.surface.copy(alpha = 0.92f))
+            .navigationBarsPadding()
             .padding(vertical = 6.dp),
         horizontalArrangement = Arrangement.SpaceEvenly,
         verticalAlignment = Alignment.CenterVertically,

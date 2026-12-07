@@ -112,7 +112,7 @@ fun PrivilegeScreen(updateMode: Boolean = false) {
     val scrollBehavior = MiuixScrollBehavior()
     val backdrop = rememberBlurBackdrop(enableBlur)
     val blurActive = backdrop != null
-    val barColor = if (blurActive) Color.Transparent else colorScheme.surface.copy(alpha = 1f)
+    val barColor = Color.Transparent
 
     val runner = remember { GhostLockRunner(context) }
     val scope = rememberCoroutineScope()
@@ -362,7 +362,7 @@ private fun DeviceCard(
                         ),
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Medium,
-                        color = if (supported) Color(0xFF4CAF50) else Color(0xFFFFB300),
+                        color = if (supported) Xc.colors.success else Xc.colors.warning,
                     )
                 }
             }
@@ -504,7 +504,7 @@ private fun RunCard(
                     text = it,
                     fontSize = 13.sp,
                     lineHeight = 19.sp,
-                    color = if (phase == GhostLockRunner.Phase.SUCCESS) Color(0xFF4CAF50) else Color(0xFFEF5350),
+                    color = if (phase == GhostLockRunner.Phase.SUCCESS) Xc.colors.success else Xc.colors.danger,
                     modifier = Modifier.padding(bottom = 10.dp),
                 )
             }
@@ -639,7 +639,7 @@ private fun ManualCard(
                         Text(
                             text = stringResource(R.string.privilege_delete),
                             fontSize = 13.sp,
-                            color = Color(0xFFEF5350),
+                            color = Xc.colors.danger,
                             modifier = Modifier.clickable(
                                 interactionSource = remember { MutableInteractionSource() },
                                 indication = null,
@@ -700,7 +700,7 @@ private fun BootloaderCard(state: BootlockStatus.State) {
                 Icon(
                     imageVector = if (state.locked == false) Icons.Rounded.LockOpen else Icons.Rounded.Lock,
                     contentDescription = null,
-                    tint = if (state.locked == false) Color(0xFF4CAF50) else Color(0xFFFFB300),
+                    tint = if (state.locked == false) Xc.colors.success else Xc.colors.warning,
                     modifier = Modifier.size(18.dp),
                 )
                 Spacer(Modifier.width(8.dp))
@@ -721,7 +721,7 @@ private fun BootloaderCard(state: BootlockStatus.State) {
                     ),
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Medium,
-                    color = if (state.locked == false) Color(0xFF4CAF50) else Color(0xFFFFB300),
+                    color = if (state.locked == false) Xc.colors.success else Xc.colors.warning,
                 )
             }
             Text(
@@ -824,7 +824,7 @@ private fun PermanentCard(
                     Text(
                         text = stringResource(R.string.permanent_success),
                         fontSize = 13.sp,
-                        color = Color(0xFF4CAF50),
+                        color = Xc.colors.success,
                         modifier = Modifier.padding(top = 10.dp),
                     )
                     TextButton(
@@ -839,7 +839,7 @@ private fun PermanentCard(
                         text = stringResource(R.string.permanent_failed) + " " + outcome.message,
                         fontSize = 13.sp,
                         lineHeight = 19.sp,
-                        color = Color(0xFFEF5350),
+                        color = Xc.colors.danger,
                         modifier = Modifier.padding(top = 10.dp),
                     )
                     // stringResource 是 @Composable：先在组合上下文里取出，

@@ -102,14 +102,15 @@ private class MainPageState(
 object MainPagerConfig {
     /**
      * 7 → 5（2026-10-06）：底栏收敛——终端并入设置页入口卡。
-     * 4 → 5（2026-11-08）：检测页按 MIUI 8 原型重新立起来，顺序为
-     * Home / SuperUser / Module / Detect / Setting。
+     * 4 → 5（2026-11-08）：检测页按 MIUI 8 原型重新立起来。
+     * 5 → 4（2026-12）：检测页降级为二级页面，主 pager 只保留
+     * 设备 / 超级用户 / 模块 / 设置；底栏直达设置时不再扫过检测页。
      *
-     * 旧版本存过的 selected_main_page 会被 [coercePage] 夹回范围；另外索引 3
-     * 从"设置"变成了"检测"，装了旧版且停在设置页的用户，升级后第一次打开会落到
-     * 检测页。这是可接受的：页码是纯 UI 偏好，没有数据副作用。
+     * 旧版本存过的 selected_main_page 会被 [coercePage] 夹回范围；旧索引 4
+     * （设置）自动落到新索引 3，旧索引 3（检测）会落到设置页——可接受的纯 UI
+     * 偏好迁移，没有数据副作用。
      */
-    const val PAGE_COUNT = 5
+    const val PAGE_COUNT = 4
     const val LAST_PAGE_INDEX = PAGE_COUNT - 1
 
     fun coercePage(page: Int): Int = page.coerceIn(0, LAST_PAGE_INDEX)

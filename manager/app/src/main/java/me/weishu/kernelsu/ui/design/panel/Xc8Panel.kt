@@ -230,7 +230,7 @@ fun Xc8Row(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            if (subtitle != null) {
+            if (!subtitle.isNullOrBlank()) {
                 Spacer(Modifier.height(2.dp))
                 Text(
                     text = subtitle,
@@ -388,7 +388,7 @@ fun Xc8Button(
     )
     val contentColor = when {
         !enabled -> Xc.colors.textMuted
-        primary -> Color.White
+        primary -> Xc.colors.onAccent
         pressed -> Xc.colors.accent
         else -> Xc.colors.text
     }

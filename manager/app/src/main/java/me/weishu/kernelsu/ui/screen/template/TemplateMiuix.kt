@@ -146,7 +146,7 @@ fun AppProfileTemplateScreenMiuix(
     val enableBlur = LocalEnableBlur.current
     val backdrop = rememberBlurBackdrop(enableBlur)
     val blurActive = backdrop != null
-    val barColor = if (blurActive) Color.Transparent else colorScheme.surface.copy(alpha = 1f)
+    val barColor = Color.Transparent
 
     Scaffold(
         containerColor = Color.Transparent,
@@ -416,6 +416,7 @@ private fun TopBar(
                 val showTopPopup = remember { mutableStateOf(false) }
                 OverlayListPopup(
                     show = showTopPopup.value,
+                    enableWindowDim = false,
                     popupPositionProvider = ListPopupDefaults.MenuPositionProvider,
                     alignment = PopupPositionProvider.Align.TopEnd,
                     onDismissRequest = {

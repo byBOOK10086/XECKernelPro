@@ -110,7 +110,7 @@ fun Xc8Checkbox(
             Icon(
                 imageVector = Icons.Rounded.Check,
                 contentDescription = null,
-                tint = Color.White,
+                tint = Xc.colors.onAccent,
                 modifier = Modifier.size(13.dp),
             )
         }
@@ -155,7 +155,7 @@ fun Xc8Radio(
                 modifier = Modifier
                     .size(6.dp)
                     .clip(CircleShape)
-                    .background(Color.White),
+                    .background(Xc.colors.onAccent),
             )
         }
     }
@@ -389,7 +389,7 @@ fun Xc8Badge(
             text = if (count > 99) "99+" else count.toString(),
             fontSize = 12.sp,
             fontWeight = FontWeight.Medium,
-            color = Color.White,
+            color = Xc.colors.onAccent,
             maxLines = 1,
         )
     }

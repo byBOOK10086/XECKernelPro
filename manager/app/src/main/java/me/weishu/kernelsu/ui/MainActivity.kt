@@ -27,6 +27,8 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.dynamicDarkColorScheme
+import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
@@ -75,6 +77,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import me.weishu.kernelsu.Natives
 import me.weishu.kernelsu.R
+import me.weishu.kernelsu.BuildConfig
 import me.weishu.kernelsu.ui.component.bottombar.BottomBar
 import me.weishu.kernelsu.ui.component.bottombar.MainPagerState
 import me.weishu.kernelsu.ui.component.bottombar.NavigationBadgeState
@@ -103,7 +106,7 @@ import me.weishu.kernelsu.ui.screen.colorpalette.ColorPaletteScreen
 import me.weishu.kernelsu.ui.screen.executemoduleaction.ExecuteModuleActionScreen
 import me.weishu.kernelsu.ui.screen.flash.FlashScreen
 import me.weishu.kernelsu.ui.screen.hmaoss.HmaOssScreen
-import me.weishu.kernelsu.ui.screen.detect.DetectPager
+import me.weishu.kernelsu.ui.screen.detect.DetectScreen
 import me.weishu.kernelsu.ui.screen.home.HomePager
 import me.weishu.kernelsu.ui.screen.remote.RemoteAssistantScreen
 import me.weishu.kernelsu.ui.screen.susfs.SusfsScreen
@@ -223,6 +226,20 @@ open class MainActivity : ComponentActivity() {
             val activeGlobalBitmap = globalBitmap?.takeIf { it.first == globalBackground.image }?.second
             val globalBackgroundActive = activeGlobalBitmap != null
             val darkMode = appSettings.colorMode.isDark || (appSettings.colorMode.isSystem && isSystemInDarkTheme())
+            // XEC 组件一直读固定 Xc.colors.accent，导致 keyColor / Monet 只改了
+            // miuix 的少数容器槽位。这里把同一颗种子算成运行期强调色，交给
+            // XcTheme 覆盖默认外观；自定义主题仍然使用主题自己的 accent。
+            val dynamicAccent = remember(appSettings.keyColor, appSettings.colorMode, darkMode) {
+                when {
+                    appSettings.keyColor != 0 -> Color(appSettings.keyColor)
+                    appSettings.colorMode.isMonet -> if (darkMode) {
+                        dynamicDarkColorScheme(appContext).primary
+                    } else {
+                        dynamicLightColorScheme(appContext).primary
+                    }
+                    else -> null
+                }
+            }
 
             DisposableEffect(darkMode) {
                 enableEdgeToEdge(
@@ -263,6 +280,7 @@ open class MainActivity : ComponentActivity() {
                     isDark = isInDarkTheme(),
                     isAmoled = appSettings.colorMode.isAmoled,
                     theme = uiState.theme,
+                    accentOverride = dynamicAccent,
                     // 设置里的「组件透明」：0f = 全透明（只留 1px 描边与文字），
                     // 1f = 不透明。它乘在主题 `XcGlass.surfaceAlpha` 上面，
                     // 所以主题自带的不透明度不会被这个开关抹掉。
@@ -389,6 +407,19 @@ open class MainActivity : ComponentActivity() {
                                         onPageChanged = viewModel::setSelectedMainPage,
                                     )
                                 }
+                                // 主分页继续透出壁纸；独立子页面只铺一层轻遮罩。
+                                // 根层已经画了用户自定义背景（含背景模糊/全局背景），
+                                // 这里不再用 92% 实色盖死它；轻遮罩只负责让上一页不要
+                                // 完全透出来，自定义背景的模糊仍然可见。
+                                val pageSurface: @Composable (@Composable () -> Unit) -> Unit = { content ->
+                                    Box(
+                                        Modifier
+                                            .fillMaxSize()
+                                            .background(Xc.colors.backdrop.copy(alpha = 0.35f)),
+                                    ) {
+                                        content()
+                                    }
+                                }
 
                                 val navDisplay = @Composable {
                                     // 转场只能在这里先算好：transitionSpec 的 lambda 不是
@@ -448,24 +479,25 @@ open class MainActivity : ComponentActivity() {
                                         },
                                         entryProvider = entryProvider {
                                             entry<Route.Main> { mainScreenEntry() }
-                                            entry<Route.About> { AboutScreen() }
-                                            entry<Route.Sulog> { SulogScreen() }
-                                            entry<Route.ColorPalette> { ColorPaletteScreen() }
-                                            entry<Route.Wallpaper> { WallpaperScreen() }
-                entry<Route.Themes> { ThemeScreen() }
-                                            entry<Route.AppProfileTemplate> { AppProfileTemplateScreen() }
-                                            entry<Route.TemplateEditor> { key -> TemplateEditorScreen(key.template, key.readOnly) }
-                                            entry<Route.AppProfile> { key -> AppProfileScreen(key.uid) }
-                                            entry<Route.ModuleRepo> { ModuleRepoScreen() }
-                                            entry<Route.ModuleRepoDetail> { key -> ModuleRepoDetailScreen(key.module) }
-                                            entry<Route.Install> { InstallScreen() }
-                                            entry<Route.Flash> { key -> FlashScreen(key.flashIt) }
-                                            entry<Route.ExecuteModuleAction> { key -> ExecuteModuleActionScreen(key.moduleId, key.fromShortcut) }
-                                            entry<Route.RemoteAssistant> { RemoteAssistantScreen() }
-                                            entry<Route.Tools> { ToolsScreen() }
-                                            entry<Route.HmaOss> { HmaOssScreen() }
-                                            entry<Route.Susfs> { SusfsScreen() }
-                                            entry<Route.Privilege> { key -> PrivilegeScreen(key.updateMode) }
+                                            entry<Route.About> { pageSurface { AboutScreen() } }
+                                            entry<Route.Sulog> { pageSurface { SulogScreen() } }
+                                            entry<Route.ColorPalette> { pageSurface { ColorPaletteScreen() } }
+                                            entry<Route.Wallpaper> { pageSurface { WallpaperScreen() } }
+                                            entry<Route.Themes> { pageSurface { ThemeScreen() } }
+                                            entry<Route.AppProfileTemplate> { pageSurface { AppProfileTemplateScreen() } }
+                                            entry<Route.TemplateEditor> { key -> pageSurface { TemplateEditorScreen(key.template, key.readOnly) } }
+                                            entry<Route.AppProfile> { key -> pageSurface { AppProfileScreen(key.uid) } }
+                                            entry<Route.ModuleRepo> { pageSurface { ModuleRepoScreen() } }
+                                            entry<Route.ModuleRepoDetail> { key -> pageSurface { ModuleRepoDetailScreen(key.module) } }
+                                            entry<Route.Install> { pageSurface { InstallScreen() } }
+                                            entry<Route.Flash> { key -> pageSurface { FlashScreen(key.flashIt) } }
+                                            entry<Route.ExecuteModuleAction> { key -> pageSurface { ExecuteModuleActionScreen(key.moduleId, key.fromShortcut) } }
+                                            entry<Route.RemoteAssistant> { pageSurface { RemoteAssistantScreen() } }
+                                            entry<Route.Detect> { pageSurface { DetectScreen() } }
+                                            entry<Route.Tools> { pageSurface { ToolsScreen() } }
+                                            entry<Route.HmaOss> { pageSurface { HmaOssScreen() } }
+                                            entry<Route.Susfs> { pageSurface { SusfsScreen() } }
+                                            entry<Route.Privilege> { key -> pageSurface { PrivilegeScreen(key.updateMode) } }
                                             entry<Route.Home> { mainScreenEntry() }
                                             entry<Route.SuperUser> { mainScreenEntry() }
                                             entry<Route.Module> { mainScreenEntry() }
@@ -654,17 +686,24 @@ fun MainScreen(
     val enableBlur = LocalEnableBlur.current
     val enableFloatingBottomBar = LocalEnableFloatingBottomBar.current
     val enableFloatingBottomBarBlur = LocalEnableFloatingBottomBarBlur.current
-    val useNavigationRail = useNavigationRail(enableFloatingBottomBar)
+    val isFullFeatured = Natives.isFullFeatured() || BuildConfig.PREVIEW_UNLOCK_ALL
+    val useNavigationRail = useNavigationRail(enableFloatingBottomBar) && isFullFeatured
+    // 无 root / 驱动未应答时隐藏超级用户与模块两页；已保存的 1/2 页码不能
+    // 让首屏落在不可达的页面里。
+    val safeInitialPage = when {
+        isFullFeatured -> initialPage
+        initialPage == MainPagerConfig.LAST_PAGE_INDEX -> initialPage
+        else -> 0
+    }
     // 旧版本存过的 selected_main_page 可能越界（7 页时代存了 5/6），读出侧夹回。
     val pagerState = rememberPagerState(
-        initialPage = initialPage.coerceIn(0, MainPagerConfig.LAST_PAGE_INDEX),
+        initialPage = safeInitialPage.coerceIn(0, MainPagerConfig.LAST_PAGE_INDEX),
         pageCount = { MainPagerConfig.PAGE_COUNT },
     )
     val mainPagerState = rememberMainPagerState(
         pagerState = pagerState,
         animatePageChanges = !useNavigationRail,
     )
-    val isFullFeatured = Natives.isFullFeatured()
     var userScrollEnabled by remember(isFullFeatured) { mutableStateOf(isFullFeatured) }
 
     val enableNavigationBadge = LocalEnableNavigationBadge.current
@@ -751,19 +790,6 @@ fun MainScreen(
 
     MainScreenBackHandler(mainPagerState, navController)
 
-    // 工具箱这类 NavDisplay 独立 entry 通过事件通道请求切主分页（见 MainPagerBus）：
-    // 它们读不到 LocalMainPagerState，所以只能发请求、由这里真正执行。
-    // 2026-11-10：通道改成"粘滞待办"——工具箱压在上面时本页已退出组合，旧 SharedFlow
-    // 会把请求丢掉，回到主分页后仍停在原页（真机故障：XEC SCORE 卡点了没反应）。
-    LaunchedEffect(mainPagerState) {
-        MainPagerBus.pending.collect { page ->
-            if (page != null) {
-                mainPagerState.animateToPage(page)
-                MainPagerBus.consume()
-            }
-        }
-    }
-
     CompositionLocalProvider(
         LocalMainPagerState provides mainPagerState
     ) {
@@ -783,8 +809,7 @@ fun MainScreen(
                         0 -> if (contentReady || isCurrentPage) HomePager(navController, bottomInnerPadding, isCurrentPage)
                         1 -> if (contentReady || isCurrentPage) SuperUserPager(navController, bottomInnerPadding, isCurrentPage)
                         2 -> if (contentReady || isCurrentPage) ModulePager(bottomInnerPadding, isCurrentPage)
-                        3 -> if (contentReady || isCurrentPage) DetectPager(bottomInnerPadding, isCurrentPage)
-                        4 -> if (contentReady || isCurrentPage) SettingPager(navController, bottomInnerPadding, isCurrentPage)
+                        3 -> if (contentReady || isCurrentPage) SettingPager(navController, bottomInnerPadding, isCurrentPage)
                     }
                 }
             }
@@ -820,6 +845,8 @@ fun MainScreen(
                         moduleBadge = navigationBadge.moduleUpdatableCount
                             .takeIf { it > 0 } ?: navigationBadge.moduleEnabledCount,
                         superuserCount = navigationBadge.superuserCount,
+                        fullFeatured = isFullFeatured,
+                        floating = enableFloatingBottomBar,
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
                             .onSizeChanged { dockHeightPx = it.height },

@@ -83,6 +83,29 @@ data class XcColors(
      * [danger] 一族在深浅两档都偏中艳，白色是唯一两档都稳的取值。
      */
     val onSemanticSolid: Color get() = Color.White
+
+    /**
+     * 压在 [accent] 实底上的前景色。
+     *
+     * 以前全站默认白色：浅色 accent #668674 只有 4.02:1，深色 accent
+     * #8FAE9B 只有 2.41:1，12–13sp 的文字在深色档基本读不出来。这里按
+     * accent 的相对亮度在黑白之间选对比度更高的一侧，用户换 keyColor /
+     * Monet / 自定义主题时都自动成立。
+     */
+    val onAccent: Color
+        get() {
+            val white = contrastRatio(accent, Color.White)
+            val black = contrastRatio(accent, Color.Black)
+            return if (white >= black) Color.White else Color.Black
+        }
+
+    /** 压在 [danger] 实底上的前景色；深色档的 danger 是浅红，白字会读不清。 */
+    val onDangerSolid: Color
+        get() {
+            val white = contrastRatio(danger, Color.White)
+            val black = contrastRatio(danger, Color.Black)
+            return if (white >= black) Color.White else Color.Black
+        }
 }
 
 /** 把 [this] 按 [alpha] 压在 [base] 上，返回一个不透明的合成色。 */
@@ -91,6 +114,34 @@ private fun Color.over(base: Color, alpha: Float): Color = Color(
     green = green * alpha + base.green * (1f - alpha),
     blue = blue * alpha + base.blue * (1f - alpha),
     alpha = 1f,
+)
+
+/** WCAG 相对亮度：用于在 accent / 前景之间做黑白选择。 */
+private fun Color.relativeLuminance(): Double {
+    fun linearize(channel: Float): Double {
+        val s = channel.toDouble()
+        return if (s <= 0.03928) s / 12.92 else Math.pow((s + 0.055) / 1.055, 2.4)
+    }
+    return 0.2126 * linearize(red) + 0.7152 * linearize(green) + 0.0722 * linearize(blue)
+}
+
+private fun contrastRatio(a: Color, b: Color): Double {
+    val l1 = a.relativeLuminance()
+    val l2 = b.relativeLuminance()
+    val (hi, lo) = if (l1 >= l2) l1 to l2 else l2 to l1
+    return (hi + 0.05) / (lo + 0.05)
+}
+
+/**
+ * 把当前外观的强调色换成运行期派生色（keyColor / Monet / 系统动态色）。
+ *
+ * 只换强调色本身与由它合成的软底/水色；背景、文字、语义色保持主题原值。
+ * 自定义主题（id 非空）不走这条覆盖，主题作者的 accent 优先。
+ */
+fun XcColors.withAccent(accent: Color): XcColors = copy(
+    accent = accent,
+    accentSoft = accent.over(surface, if (isDark) 0.22f else 0.14f),
+    water = accent.copy(alpha = 0.42f),
 )
 
 private val XcDarkBase = XcColors(

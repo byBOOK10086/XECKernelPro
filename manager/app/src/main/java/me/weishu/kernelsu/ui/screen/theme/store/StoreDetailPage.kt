@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -286,7 +287,7 @@ private fun DetailHeader(theme: StoreTheme) {
                 else -> StoreBadge(
                     text = priceText(theme.priceCents),
                     background = Xc.colors.accent,
-                    contentColor = Xc.colors.onSemanticSolid,
+                    contentColor = Xc.colors.onAccent,
                 )
             }
         }
@@ -430,6 +431,7 @@ private fun DetailActionBar(
         modifier = Modifier
             .fillMaxWidth()
             .background(Xc.colors.surface.copy(alpha = 0.94f))
+            .navigationBarsPadding()
             .padding(horizontal = 14.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),

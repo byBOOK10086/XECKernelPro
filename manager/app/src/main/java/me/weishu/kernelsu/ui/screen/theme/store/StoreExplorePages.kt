@@ -176,7 +176,7 @@ fun StoreRankPage(state: StoreState, actions: StoreActions) {
                         onOpen = { actions.open(StoreRoute.Detail(theme.themeId)) },
                     )
                 }
-                item(key = "rank-footer") { StoreFooter(state = state, onRefresh = actions.refresh) }
+                item(key = "rank-footer") { StoreFooter(state = state) }
             }
         }
     }

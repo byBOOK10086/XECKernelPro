@@ -15,6 +15,8 @@
     <string name="home_device_model">Device model</string>
     <string name="home_tee_engine">TEE implementation</string>
     <string name="home_tee_engine_value">Built-in · TEESimulator</string>
+    <string name="home_tee_engine_inactive">Built-in · TEESimulator (not injected)</string>
+    <string name="home_tee_engine_unknown">Not detected</string>
     <string name="home_kernel">Kernel version</string>
     <string name="home_manager_version">Manager version</string>
     <string name="home_download_count">Downloads</string>
@@ -122,6 +124,7 @@ Aborted — the device was NOT rebooted.</string>
     <string name="safe_mode">Safe mode</string>
     <string name="jailbreak_mode">Jailbreak mode</string>
     <string name="home_jailbreak">Jailbreak</string>
+    <string name="home_jailbreak_entry_summary">Use Magica to regain root on this boot</string>
     <string name="jailbreak_timeout">Jailbreak may have failed, please check logs</string>
     <string name="jailbreak_reboot_warning">You are in Jailbreak mode. Rebooting will lose root access, and you will have to jailbreak again after the device starts up. Reboot anyway?</string>
     <string name="safe_mode_module_disabled">Module installation is disabled in safe mode</string>
@@ -132,6 +135,15 @@ Aborted — the device was NOT rebooted.</string>
     <string name="home_click_to_learn_kernelsu">Learn how to install XECKernel Ultra and use modules.</string>
     <string name="home_support_title">Developers</string>
     <string name="home_support_content">Project developers and contributors (official)</string>
+    <string name="developers_group_authors">Project developers / authors</string>
+    <string name="developers_group_icon">APK icon</string>
+    <string name="developers_group_ui">UI aesthetic design</string>
+    <string name="developers_group_testing">Bug testing and quality feedback</string>
+    <string name="developers_group_modules">Module support</string>
+    <string name="developers_group_ak3">AK3 build</string>
+    <string name="developers_group_api">API support</string>
+    <string name="developers_acknowledgements">Based on tiann/KernelSU. Thanks to HMA-OSS, TEESimulator-RS, Tricky Addon, susfs4ksu, LSPosed, GhostLock and KPatch-Next for their upstream work.</string>
+    <string name="developers_footer">Announced with thanks. Official group: 941895988</string>
     <string name="home_developers_list"><![CDATA[
 Project developers and contributors (official)
 
@@ -760,10 +772,40 @@ See the log below for details.</string>
     <string name="theme_editor_summary">One-line summary</string>
     <string name="theme_editor_description">Description</string>
     <string name="theme_editor_hint_tokens">Tap a colour to change it. Only the tokens you touch are written into the package — everything else follows the built-in defaults.</string>
+    <string name="theme_token_backdrop">Page background</string>
+    <string name="theme_token_backdropScrim">Background scrim</string>
+    <string name="theme_token_surface">Card surface</string>
+    <string name="theme_token_surfaceMuted">Secondary card</string>
+    <string name="theme_token_glassTint">Glass tint</string>
+    <string name="theme_token_clearGlassTint">Clear glass</string>
+    <string name="theme_token_glassRim">Rim / divider</string>
+    <string name="theme_token_text">Primary text</string>
+    <string name="theme_token_textSecondary">Secondary text</string>
+    <string name="theme_token_textMuted">Muted text</string>
+    <string name="theme_token_accent">Accent</string>
+    <string name="theme_token_accentSoft">Accent soft</string>
+    <string name="theme_token_water">Water</string>
+    <string name="theme_token_danger">Danger</string>
+    <string name="theme_token_warning">Warning</string>
+    <string name="theme_token_success">Success</string>
     <string name="theme_editor_colors_dark">Dark colours</string>
     <string name="theme_editor_colors_light">Light colours</string>
     <string name="theme_editor_shapes">Corner radius</string>
+    <string name="theme_shape_xs">Small radius</string>
+    <string name="theme_shape_sm">Small+ radius</string>
+    <string name="theme_shape_md">Medium radius</string>
+    <string name="theme_shape_lg">Large radius</string>
+    <string name="theme_shape_xl">Extra-large radius</string>
+    <string name="theme_shape_bar">Bar radius</string>
+    <string name="theme_shape_pressRadius">Press radius</string>
     <string name="theme_editor_glass">Glass</string>
+    <string name="theme_glass_blurRadius">Blur radius</string>
+    <string name="theme_glass_refraction">Refraction</string>
+    <string name="theme_glass_tintAlpha">Tint strength</string>
+    <string name="theme_glass_rimAlpha">Rim strength</string>
+    <string name="theme_glass_specular">Specular</string>
+    <string name="theme_glass_shadeAlpha">Shade</string>
+    <string name="theme_glass_sheenAlpha">Sheen</string>
     <string name="theme_editor_glass_hint">1.0 is the current look. Smaller = clearer, larger = deeper.</string>
     <string name="theme_editor_neon">Module page (neon)</string>
     <string name="theme_editor_neon_hint">The module page keeps its own palette unless you override it here.</string>
@@ -1142,6 +1184,9 @@ See the log below for details.</string>
     <string name="home8_tag_on">Enabled</string>
     <string name="home8_tag_off">Disabled</string>
     <string name="home8_tag_stable">Stable</string>
+    <string name="home8_tag_unknown">Unknown</string>
+    <string name="home8_tag_undetected">Not detected</string>
+    <string name="home8_tag_no_root">No root</string>
     <string name="home8_root_count">Root grants</string>
     <string name="home8_root_count_sub">Apps you enabled by hand</string>
     <string name="home8_auth_records">Authorization log</string>

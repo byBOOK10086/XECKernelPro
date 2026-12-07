@@ -125,7 +125,7 @@ fun SuperUserPagerMiuix(
 
     val backdrop = rememberBlurBackdrop(enableBlur)
     val blurActive = backdrop != null
-    val barColor = if (blurActive) Color.Transparent else colorScheme.surface.copy(alpha = 1f)
+    val barColor = Color.Transparent
 
     Scaffold(
         containerColor = Color.Transparent,
@@ -137,7 +137,7 @@ fun SuperUserPagerMiuix(
                     R.string.island_granted,
                     uiState.groupedApps.count { it.anyAllowSu },
                 ),
-                statusActive = me.weishu.kernelsu.Natives.isFullFeatured(),
+                statusActive = me.weishu.kernelsu.Natives.isFullFeatured() || me.weishu.kernelsu.BuildConfig.PREVIEW_UNLOCK_ALL,
             ) {
                 searchStatus.TopAppBarAnim(backgroundColor = Color.Transparent) {
                     TopAppBar(
@@ -159,6 +159,7 @@ fun SuperUserPagerMiuix(
                                 val showSortPopup = remember { mutableStateOf(false) }
                                 OverlayListPopup(
                                     show = showSortPopup.value,
+                                    enableWindowDim = false,
                                     popupPositionProvider = ListPopupDefaults.MenuPositionProvider,
                                     alignment = PopupPositionProvider.Align.TopEnd,
                                     onDismissRequest = { showSortPopup.value = false },
@@ -221,6 +222,7 @@ fun SuperUserPagerMiuix(
                                 val showTopPopup = remember { mutableStateOf(false) }
                                 OverlayListPopup(
                                     show = showTopPopup.value,
+                                    enableWindowDim = false,
                                     popupPositionProvider = ListPopupDefaults.MenuPositionProvider,
                                     alignment = PopupPositionProvider.Align.TopEnd,
                                     onDismissRequest = {

@@ -76,7 +76,7 @@ fun FlashScreenMiuix(
     val scrollState = rememberScrollState()
     val backdrop = rememberBlurBackdrop(enableBlur)
     val blurActive = backdrop != null
-    val barColor = if (blurActive) Color.Transparent else colorScheme.surface.copy(alpha = 1f)
+    val barColor = Color.Transparent
 
     // 对话框是同窗口玻璃浮层，必须叠在 Scaffold 之上，所以整体包一层 Box
     Box(modifier = Modifier.fillMaxSize()) {

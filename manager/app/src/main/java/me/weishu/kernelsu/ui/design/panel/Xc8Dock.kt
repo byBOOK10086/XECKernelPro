@@ -28,7 +28,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import me.weishu.kernelsu.R
 import me.weishu.kernelsu.ui.design.token.Xc
 import me.weishu.kernelsu.ui.design.token.XcEasing
 import top.yukonga.miuix.kmp.basic.Icon
@@ -62,7 +64,7 @@ private val DockGap = 6.dp
  * 一坨脏色。这一栏保持"微透明实色 + 1px 描边"，与设计稿的克制方向一致。
  *
  * 页面索引与 [me.weishu.kernelsu.ui.viewmodel.MainPagerConfig] 保持一致：
- * 0 设备 / 1 超级用户 / 2 模块 / 4 设置（3 检测只在工具箱里可达）。
+ * 0 设备 / 1 超级用户 / 2 模块 / 3 设置（检测已降级为二级页面）。
  */
 @Composable
 fun Xc8Dock(
@@ -70,14 +72,25 @@ fun Xc8Dock(
     onSelectPage: (Int) -> Unit,
     modifier: Modifier = Modifier,
     moduleBadge: Int = 0,
-    @Suppress("UNUSED_PARAMETER") superuserCount: Int = 0,
+    superuserCount: Int = 0,
+    /**
+     * false = 只有管理器、没有完整 KernelSU（无 root / 驱动未应答）。
+     *
+     * 旧 miuix 底栏（BottomBarMiuix / NavigationRailMiuix）本来就有
+     * `if (!fullFeatured) return`；换成 Xc8Dock 后这条门禁丢了，超级用户和
+     * 模块页会在完全没有 root 的设备上继续暴露。这里把两席隐藏，只留
+     * 设备与设置；已保存的 1/2 页码由 MainScreen 夹回。
+     */
+    fullFeatured: Boolean = true,
+    /** true = 悬浮药丸；false = 贴底整宽栏（设置里的“悬浮底栏”开关）。 */
+    floating: Boolean = true,
 ) {
     val items = listOf(
-        DockItem(Icons.Rounded.Cottage, "设备", 0),
-        DockItem(Icons.Rounded.Person, "超级用户", 1),
-        DockItem(Icons.Rounded.Extension, "模块", 2),
-        DockItem(Icons.Rounded.Settings, "设置", 4),
-    )
+        DockItem(Icons.Rounded.Cottage, stringResource(R.string.home_section_device), 0),
+        DockItem(Icons.Rounded.Person, stringResource(R.string.superuser), 1),
+        DockItem(Icons.Rounded.Extension, stringResource(R.string.module), 2),
+        DockItem(Icons.Rounded.Settings, stringResource(R.string.settings), 3),
+    ).filter { fullFeatured || it.page == 0 || it.page == 3 }
     val surface = Xc.colors.surface
     val rim = Xc.colors.glassRim
     val accent = Xc.colors.accent
@@ -85,9 +98,35 @@ fun Xc8Dock(
     // 但不做 backdrop 模糊 —— 扁平面板一旦半透明到 70% 以下，文字会开始发虚。
     val trayAlpha = if (Xc.colors.isDark) 0.82f else 0.88f
 
-    // selectedPage 有可能是 3（检测页）—— 那一页只在工具箱里可达，底栏没有对应席位。
-    // 找不到就落到第一席，不能让它算成 -1 把滑块顶到托盘外。
-    val selectedIndex = items.indexOfFirst { it.page == selectedPage }.coerceAtLeast(0)
+    // 无 root 时 1/2 会被过滤掉；找不到就落到第一席，不能让它算成 -1
+    // 把滑块顶到托盘外。
+    val effectiveSelectedPage = items.firstOrNull { it.page == selectedPage }?.page
+        ?: items.firstOrNull()?.page
+        ?: 0
+    val selectedIndex = items.indexOfFirst { it.page == effectiveSelectedPage }.coerceAtLeast(0)
+
+    if (!floating) {
+        Row(
+            modifier = modifier
+                .fillMaxWidth()
+                .background(surface.copy(alpha = trayAlpha))
+                .navigationBarsPadding()
+                .padding(vertical = 4.dp),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            items.forEach { item ->
+                DockItemCell(
+                    item = item,
+                    selected = item.page == effectiveSelectedPage,
+                    showBadge = (item.page == 2 && moduleBadge > 0) ||
+                        (item.page == 1 && superuserCount > 0),
+                    onClick = { onSelectPage(item.page) },
+                )
+            }
+        }
+        return
+    }
 
     val pitch = DockSlot + DockGap
     val indicatorOffset by animateDpAsState(
@@ -127,8 +166,9 @@ fun Xc8Dock(
                     items.forEach { item ->
                         DockItemCell(
                             item = item,
-                            selected = item.page == selectedPage,
-                            showBadge = item.page == 2 && moduleBadge > 0,
+                            selected = item.page == effectiveSelectedPage,
+                            showBadge = (item.page == 2 && moduleBadge > 0) ||
+                                (item.page == 1 && superuserCount > 0),
                             onClick = { onSelectPage(item.page) },
                         )
                     }

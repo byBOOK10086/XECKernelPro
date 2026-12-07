@@ -197,7 +197,7 @@ fun StoreChipsRow(
                 text = chip.label,
                 fontSize = 13.sp,
                 fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
-                color = if (selected) Xc.colors.onSemanticSolid else Xc.colors.textSecondary,
+                color = if (selected) Xc.colors.onAccent else Xc.colors.textSecondary,
                 maxLines = 1,
                 modifier = Modifier
                     .clip(Xc.shapes.pill)
@@ -278,7 +278,7 @@ fun StoreBannerCarousel(
                         .background(
                             Brush.verticalGradient(
                                 0.45f to Color.Transparent,
-                                1f to Color.Black.copy(alpha = 0.66f),
+                                1f to Color.Black.copy(alpha = 0.74f),
                             )
                         ),
                 )
@@ -303,7 +303,7 @@ fun StoreBannerCarousel(
                             StoreBadge(
                                 text = stringResource(R.string.themes_featured),
                                 background = Xc.colors.accent,
-                                contentColor = Xc.colors.onSemanticSolid,
+                                contentColor = Xc.colors.onAccent,
                             )
                         }
                     }
@@ -438,7 +438,7 @@ fun StoreThemeCard(
                         .background(
                             Brush.verticalGradient(
                                 0.62f to Color.Transparent,
-                                1f to Color.Black.copy(alpha = 0.55f),
+                                1f to Color.Black.copy(alpha = 0.68f),
                             )
                         ),
                 )
@@ -470,20 +470,27 @@ fun StoreThemeCard(
                         else -> StoreBadge(
                             text = priceText(theme.priceCents),
                             background = Xc.colors.accent,
-                            contentColor = Xc.colors.onSemanticSolid,
+                            contentColor = Xc.colors.onAccent,
                         )
                     }
                 }
                 if (isFavorite) {
-                    Icon(
-                        imageVector = Icons.Rounded.Bookmark,
-                        contentDescription = null,
-                        tint = Color.White,
+                    Box(
                         modifier = Modifier
                             .align(Alignment.TopStart)
                             .padding(6.dp)
-                            .size(14.dp),
-                    )
+                            .size(22.dp)
+                            .clip(Xc.shapes.pill)
+                            .background(Color.Black.copy(alpha = 0.35f)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Bookmark,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(14.dp),
+                        )
+                    }
                 }
                 if (running != null) {
                     Box(
@@ -923,7 +930,7 @@ fun StoreEmptyState(
                 text = actionLabel,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Medium,
-                color = Xc.colors.onSemanticSolid,
+                color = Xc.colors.onAccent,
                 modifier = Modifier
                     .clip(Xc.shapes.pill)
                     .background(Xc.colors.accent)
@@ -1057,17 +1064,28 @@ fun StoreActionButton(
     Row(
         modifier = modifier
             .clip(Xc.shapes.pill)
-            .background(if (primary) Xc.colors.accent else Xc.colors.surfaceMuted)
+            .background(
+                when {
+                    primary && enabled -> Xc.colors.accent
+                    primary -> Xc.colors.accent.copy(alpha = 0.45f)
+                    else -> Xc.colors.surfaceMuted
+                }
+            )
             .clickable(enabled = enabled, onClick = onClick)
             .padding(horizontal = 18.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
+        val foreground = when {
+            !enabled -> Xc.colors.textMuted
+            primary -> Xc.colors.onAccent
+            else -> Xc.colors.textSecondary
+        }
         if (icon != null) {
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = if (primary) Xc.colors.onSemanticSolid else Xc.colors.textSecondary,
+                tint = foreground,
                 modifier = Modifier.size(15.dp),
             )
         }
@@ -1075,11 +1093,7 @@ fun StoreActionButton(
             text = label,
             fontSize = 13.sp,
             fontWeight = FontWeight.Medium,
-            color = if (primary) {
-                Xc.colors.onSemanticSolid
-            } else {
-                if (enabled) Xc.colors.textSecondary else Xc.colors.textMuted
-            },
+            color = foreground,
         )
     }
 }

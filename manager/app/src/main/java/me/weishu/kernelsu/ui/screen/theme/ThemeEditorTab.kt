@@ -34,7 +34,6 @@ import me.weishu.kernelsu.R
 import me.weishu.kernelsu.data.theme.ThemeCodec
 import me.weishu.kernelsu.ui.component.dialog.XDialog
 import me.weishu.kernelsu.ui.component.dialog.XDialogTitle
-import me.weishu.kernelsu.ui.design.glass.xGlassBody
 import me.weishu.kernelsu.ui.design.token.XC_COLOR_TOKENS
 import me.weishu.kernelsu.ui.design.token.XC_GLASS_TOKENS
 import me.weishu.kernelsu.ui.design.token.XC_NEON_TOKENS
@@ -45,19 +44,17 @@ import me.weishu.kernelsu.ui.design.token.XcColors
 import me.weishu.kernelsu.ui.design.token.XcNeonColors
 import me.weishu.kernelsu.ui.design.token.xcColorsFor
 import me.weishu.kernelsu.ui.design.token.xcNeonFor
+import me.weishu.kernelsu.ui.design.panel.Xc8Panel
+import me.weishu.kernelsu.ui.design.panel.Xc8SectionLabel
 import me.weishu.kernelsu.ui.theme.isInDarkTheme
 import me.weishu.kernelsu.ui.theme.keyColorOptions
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.Card
-import top.yukonga.miuix.kmp.basic.CardDefaults
-import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.blur.LayerBackdrop
 import java.util.Locale
 import kotlin.math.roundToInt
-import me.weishu.kernelsu.ui.design.token.XcRadius
 
 // ------------------------------------------------------------------ 常量 / 纯函数
 
@@ -440,7 +437,7 @@ private fun ColorSection(
     }
 }
 
-/** 一行颜色令牌：色块（点它开取色面板）+ 令牌名 + 当前 hex + 复位。 */
+/** 一行颜色令牌：色块（点它开取色面板）+ 中文语义名 + 当前 hex + 复位。 */
 @Composable
 private fun ColorTokenRow(
     token: String,
@@ -452,7 +449,7 @@ private fun ColorTokenRow(
     Row(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         SwatchBox(color = effective, size = 26.dp, modifier = Modifier.clickable { onClick() })
         Column(modifier = Modifier.weight(1f).padding(start = 10.dp)) {
-            Text(text = token, fontSize = 13.sp, color = Xc.colors.text)
+            Text(text = colorTokenLabel(token), fontSize = 13.sp, color = Xc.colors.text)
             MutedText(override ?: hexOf(effective))
         }
         // 没改过的令牌没有"复位"可言，灰掉比点了没反应好。
@@ -462,6 +459,28 @@ private fun ColorTokenRow(
             enabled = override != null,
         )
     }
+}
+
+/** 颜色令牌 → 用户能读懂的语义名；未知令牌保留原名，方便主题作者排查。 */
+@Composable
+private fun colorTokenLabel(token: String): String = when (token) {
+    "backdrop" -> stringResource(R.string.theme_token_backdrop)
+    "backdropScrim" -> stringResource(R.string.theme_token_backdropScrim)
+    "surface" -> stringResource(R.string.theme_token_surface)
+    "surfaceMuted" -> stringResource(R.string.theme_token_surfaceMuted)
+    "glassTint" -> stringResource(R.string.theme_token_glassTint)
+    "clearGlassTint" -> stringResource(R.string.theme_token_clearGlassTint)
+    "glassRim" -> stringResource(R.string.theme_token_glassRim)
+    "text" -> stringResource(R.string.theme_token_text)
+    "textSecondary" -> stringResource(R.string.theme_token_textSecondary)
+    "textMuted" -> stringResource(R.string.theme_token_textMuted)
+    "accent" -> stringResource(R.string.theme_token_accent)
+    "accentSoft" -> stringResource(R.string.theme_token_accentSoft)
+    "water" -> stringResource(R.string.theme_token_water)
+    "danger" -> stringResource(R.string.theme_token_danger)
+    "warning" -> stringResource(R.string.theme_token_warning)
+    "success" -> stringResource(R.string.theme_token_success)
+    else -> token
 }
 
 /** 霓虹板的一行：跟颜色令牌一样的形态，只是动作走霓虹那对回调。 */
@@ -503,7 +522,7 @@ private fun ShapesCard(
             // 先算出"现在是多少"，再看两个方向 —— 直接对 `?:` 的结果做加减会被优先级坑到。
             val current = (spec.shapes[token] ?: defaultDp).coerceIn(SHAPE_MIN, SHAPE_MAX)
             StepRow(
-                label = token,
+                label = shapeTokenLabel(token),
                 value = "${current}dp",
                 onMinus = { actions.onSetShape(token, (current - SHAPE_STEP).coerceIn(SHAPE_MIN, SHAPE_MAX)) },
                 onPlus = { actions.onSetShape(token, (current + SHAPE_STEP).coerceIn(SHAPE_MIN, SHAPE_MAX)) },
@@ -528,7 +547,7 @@ private fun GlassCard(
         XC_GLASS_TOKENS.forEach { token ->
             val current = (spec.glass[token] ?: 1f).coerceIn(GLASS_MIN, GLASS_MAX)
             StepRow(
-                label = token,
+                label = glassTokenLabel(token),
                 value = String.format(Locale.US, "%.2f", current),
                 onMinus = { actions.onSetGlass(token, stepGlass(current, -1)) },
                 onPlus = { actions.onSetGlass(token, stepGlass(current, 1)) },
@@ -552,6 +571,30 @@ private fun StepRow(label: String, value: String, onMinus: () -> Unit, onPlus: (
         TextButton(text = "-", onClick = onMinus)
         TextButton(text = "+", onClick = onPlus)
     }
+}
+
+@Composable
+private fun shapeTokenLabel(token: String): String = when (token) {
+    "xs" -> stringResource(R.string.theme_shape_xs)
+    "sm" -> stringResource(R.string.theme_shape_sm)
+    "md" -> stringResource(R.string.theme_shape_md)
+    "lg" -> stringResource(R.string.theme_shape_lg)
+    "xl" -> stringResource(R.string.theme_shape_xl)
+    "bar" -> stringResource(R.string.theme_shape_bar)
+    "pressRadius" -> stringResource(R.string.theme_shape_pressRadius)
+    else -> token
+}
+
+@Composable
+private fun glassTokenLabel(token: String): String = when (token) {
+    "blurRadius" -> stringResource(R.string.theme_glass_blurRadius)
+    "refraction" -> stringResource(R.string.theme_glass_refraction)
+    "tintAlpha" -> stringResource(R.string.theme_glass_tintAlpha)
+    "rimAlpha" -> stringResource(R.string.theme_glass_rimAlpha)
+    "specular" -> stringResource(R.string.theme_glass_specular)
+    "shadeAlpha" -> stringResource(R.string.theme_glass_shadeAlpha)
+    "sheenAlpha" -> stringResource(R.string.theme_glass_sheenAlpha)
+    else -> token
 }
 
 // ------------------------------------------------------------------ 霓虹
@@ -933,24 +976,24 @@ private fun ColorPickerDialog(
 
 // ------------------------------------------------------------------ 公共小件
 
-/** 分组小标题（miuix SmallTitle）+ 可选的一行说明。 */
+/** 分组小标题（与首页/设置同一套 Xc8 标签）+ 可选的一行说明。 */
 @Composable
 private fun SectionTitle(titleRes: Int, hintRes: Int? = null) {
     Column(modifier = Modifier.fillMaxWidth()) {
-        SmallTitle(text = stringResource(titleRes))
+        Xc8SectionLabel(text = stringResource(titleRes))
         if (hintRes != null) {
             MutedText(stringResource(hintRes))
         }
     }
 }
 
-/** 玻璃卡片：本页所有分组的统一容器（内容自带 14dp 内边距）。 */
+/** 分组卡片：本页所有分组的统一容器（内容自带 14dp 内边距）。 */
 @Composable
-private fun ThemeCard(backdrop: LayerBackdrop?, content: @Composable () -> Unit) {
-    Card(cornerRadius = XcRadius.md, 
-        modifier = Modifier.fillMaxWidth().xGlassBody(backdrop = backdrop, shape = Xc.shapes.md),
-        colors = CardDefaults.defaultColors(color = Color.Transparent),
-    ) {
+private fun ThemeCard(
+    @Suppress("UNUSED_PARAMETER") backdrop: LayerBackdrop?,
+    content: @Composable () -> Unit,
+) {
+    Xc8Panel(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(14.dp)) { content() }
     }
 }

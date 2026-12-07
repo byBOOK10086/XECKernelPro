@@ -4,7 +4,6 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
@@ -129,11 +128,10 @@ fun SearchStatus.SearchPager(
     ) {
         onSearchStatusChange(searchStatus.onAnimationComplete())
     }
-    val surfaceAlpha by animateFloatAsState(
-        if (searchStatus.shouldExpand()) 1f else 0f,
-        animationSpec = tween(200, easing = FastOutSlowInEasing),
-        label = "SearchPagerSurfaceAlpha"
-    )
+    // 展开后的搜索页必须是实色：以前用 200ms 的 surfaceAlpha 0→1 淡入，
+    // 底下页面会透出来，看起来就是一层“迷雾”。这里直接按状态给 0/1，
+    // 搜索页要么是完整页面，要么完全不存在。
+    val surfaceAlpha = if (searchStatus.isCollapsed()) 0f else 1f
     val surfaceColor = colorScheme.surface
 
     Column(

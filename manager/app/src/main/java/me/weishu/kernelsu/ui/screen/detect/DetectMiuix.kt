@@ -23,10 +23,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -38,7 +35,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import me.weishu.kernelsu.Natives
 import me.weishu.kernelsu.R
 import me.weishu.kernelsu.ui.design.kit.XcCard
 import me.weishu.kernelsu.ui.design.kit.XcHero
@@ -57,6 +53,8 @@ import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TopAppBar
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.extended.Back
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 
@@ -72,26 +70,18 @@ import top.yukonga.miuix.kmp.utils.scrollEndHaptic
  * 两页读同一份状态，不会出现"首页说正常、检测页说异常"。
  */
 @Composable
-fun DetectPager(
-    bottomInnerPadding: Dp,
-    isCurrentPage: Boolean = true,
-) {
+fun DetectScreen() {
+    val navigator = me.weishu.kernelsu.ui.navigation3.LocalNavigator.current
     val viewModel = viewModel<HomeViewModel>()
     val state by viewModel.uiState.collectAsStateWithLifecycle()
-    // 与首页一致：第一次滑到这一页时刷新一次，避免拿着旧的探测结果给人下结论。
-    var hasActivated by rememberSaveable { mutableStateOf(false) }
-    LaunchedEffect(isCurrentPage) {
-        if (isCurrentPage && !hasActivated) {
-            hasActivated = true
-            viewModel.refresh()
-        }
-    }
+    LaunchedEffect(Unit) { viewModel.refresh() }
     val result = remember(state) { XecScore.evaluate(state) }
 
     DetectContent(
         result = result,
         onRefresh = { viewModel.refresh() },
-        bottomInnerPadding = bottomInnerPadding,
+        bottomInnerPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 12.dp,
+        onBack = navigator::pop,
     )
 }
 
@@ -100,6 +90,7 @@ private fun DetectContent(
     result: XecScoreResult,
     onRefresh: () -> Unit,
     bottomInnerPadding: Dp,
+    onBack: (() -> Unit)? = null,
 ) {
     val scrollBehavior = MiuixScrollBehavior()
     Scaffold(
@@ -111,6 +102,19 @@ private fun DetectContent(
                 titleColor = Xc.colors.text,
                 largeTitleColor = Xc.colors.text,
                 scrollBehavior = scrollBehavior,
+                navigationIcon = if (onBack != null) {
+                    {
+                        top.yukonga.miuix.kmp.basic.IconButton(onClick = onBack) {
+                            top.yukonga.miuix.kmp.basic.Icon(
+                                imageVector = MiuixIcons.Back,
+                                contentDescription = stringResource(R.string.close),
+                                tint = Xc.colors.text,
+                            )
+                        }
+                    }
+                } else {
+                    {}
+                },
             )
         },
         popupHost = { },
@@ -134,7 +138,9 @@ private fun DetectContent(
                     // 「减量 XEC」：hero 用左文 + 右状态药丸，不再用自绘的 page heading。
                     XcHero(
                         kicker = stringResource(R.string.detect_kicker),
-                        title = stringResource(R.string.home8_detect),
+                        // 顶栏已经叫「检测」，hero 再写一次就是同页重复标题；
+                        // 这里改成评分本身的品牌名，页面层级才清楚。
+                        title = "XEC SCORE",
                         subtitle = stringResource(R.string.detect_desc),
                         status = result.rank.name,
                         statusTone = if (result.isHealthy) XcTone.Success else XcTone.Amber,
@@ -184,15 +190,7 @@ private fun DetectContent(
                         }
                     }
 
-                    Spacer(
-                        Modifier.height(
-                            bottomInnerPadding + 12.dp + if (!Natives.isFullFeatured()) {
-                                WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-                            } else {
-                                0.dp
-                            }
-                        )
-                    )
+                    Spacer(Modifier.height(bottomInnerPadding))
                 }
             }
         }
