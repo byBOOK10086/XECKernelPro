@@ -114,6 +114,18 @@ private val XcDarkBase = XcColors(
     success = XcPaletteReduced.dSuccess,
 )
 
+/**
+ * MIUI X 橙色主题（2026-11-18 新增）。
+ *
+ * 在默认绿色主题的基础上，把 accent 和相关衍生色全部换成 MIUI 标志橙 `#FF9402`。
+ * 其余令牌保持不变，只改强调色。
+ */
+private val XcDarkMiuixOrange = XcDarkBase.copy(
+    accent = Color(0xFFFF9402),
+    accentSoft = Color(0xFFF3E6),
+    water = Color(0xFFFF9402).copy(alpha = 0.42f),
+)
+
 private val XcLightBase = XcColors(
     isDark = false,
     // 「减量 XEC」：奶白纸面 + 纯白卡 + 1px 发丝线，整页不再透出壁纸
@@ -135,6 +147,15 @@ private val XcLightBase = XcColors(
 )
 
 /**
+ * MIUI X 橙色浅色主题（2026-11-18 新增）。
+ */
+private val XcLightMiuixOrange = XcLightBase.copy(
+    accent = Color(0xFFFF9402),
+    accentSoft = Color(0xFFF3E6),
+    water = Color(0xFFFF9402).copy(alpha = 0.42f),
+)
+
+/**
  * DARK_AMOLED 档位：底色压到纯黑，面板与分组再抬一档，
  * 否则纯黑底上的面板边界与 1px 分隔线会糊成一片。
  */
@@ -147,10 +168,19 @@ private val XcAmoled = XcDarkBase.copy(
     glassRim = Color(0xFF272E29),
 )
 
-fun xcColorsFor(isDark: Boolean, isAmoled: Boolean = false): XcColors = when {
-    !isDark -> XcLightBase
-    isAmoled -> XcAmoled
-    else -> XcDarkBase
+/**
+ * DARK_AMOLED 橙色主题。
+ */
+private val XcAmoledMiuixOrange = XcAmoled.copy(
+    accent = Color(0xFFFF9402),
+    accentSoft = Color(0xFFF3E6),
+    water = Color(0xFFFF9402).copy(alpha = 0.42f),
+)
+
+fun xcColorsFor(isDark: Boolean, isAmoled: Boolean = false, useMiuixOrange: Boolean = false): XcColors = when {
+    !isDark -> if (useMiuixOrange) XcLightMiuixOrange else XcLightBase
+    isAmoled -> if (useMiuixOrange) XcAmoledMiuixOrange else XcAmoled
+    else -> if (useMiuixOrange) XcDarkMiuixOrange else XcDarkBase
 }
 
 val LocalXcColors = staticCompositionLocalOf { XcDarkBase }

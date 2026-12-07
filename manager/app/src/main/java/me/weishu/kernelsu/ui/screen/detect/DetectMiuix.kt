@@ -140,7 +140,7 @@ private fun DetectContent(
                         statusTone = if (result.isHealthy) XcTone.Success else XcTone.Amber,
                     )
 
-                    ScorePanel(result = result)
+                    XecScoreCard(result = result)
 
                     XcSectionTitle(
                         title = stringResource(R.string.detect_checks),
@@ -199,55 +199,7 @@ private fun DetectContent(
     }
 }
 
-/**
- * 结果面板：左边大号分数，右边一句结论。
- *
- * 分数用强调色而不是语义色：它不是"错误提示"，语义色留给下面的检查项标签，
- * 否则整块面板会同时出现橙和绿两种强调，反而看不出重点。
- */
-@Composable
-private fun ScorePanel(result: XecScoreResult) {
-    XcCard {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = result.total.toString(),
-                fontSize = 32.sp,
-                fontWeight = FontWeight(650),
-                color = Xc.colors.accent,
-            )
-            Text(
-                text = " / 100",
-                fontSize = 13.sp,
-                color = Xc.colors.textMuted,
-                modifier = Modifier.padding(top = 12.dp),
-            )
-            Spacer(Modifier.width(14.dp))
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    text = stringResource(
-                        if (result.isHealthy) R.string.detect_all_ok else R.string.detect_some_failed
-                    ),
-                    fontSize = XcType.body,
-                    fontWeight = FontWeight(620),
-                    color = Xc.colors.text,
-                )
-                Text(
-                    text = stringResource(
-                        R.string.detect_detail,
-                        result.passed,
-                        result.items.size,
-                        result.rank.name,
-                    ),
-                    fontSize = XcType.caption,
-                    color = Xc.colors.textSecondary,
-                )
-            }
-        }
-    }
-}
+
 
 private fun checkLabel(id: XecScoreItemId): Int = when (id) {
     XecScoreItemId.ROOT -> R.string.xec_score_check_root
