@@ -79,28 +79,22 @@ const fn resetprop() -> ResetProp {
 
 /// 开机环境伪装（属性 + cmdline 回锁）的开关。
 ///
-/// **默认关闭**（2026-10-16 用户实测反馈后改的）：游戏/银行在设备上看到的"环境"
-/// 由两半组成 —— 属性视图（这里改的）和密钥证明（TEE 引擎伪造的）。只改属性、
-/// 密钥证明还是真实 TEE 时，两边**互相矛盾**（属性说已回锁、证明说 deviceLocked=false），
-/// 而"矛盾"比"诚实的解锁态"更容易被判定成「环境异常」：原版 KernelSU 什么都不改，
-/// 反而没有这种自相矛盾。
+/// **缺省开启**：文件不存在 = 开启（与 `defs::BOOTSTATE_FLAG_PATH` 的注释一致）。
+/// 这与 2026-10-16 那版"默认关闭"的取舍不同，原因是当时 TEE 引擎要用户自己装：
+/// 只改属性、证明还是真实 TEE，两边互相矛盾，比诚实地解锁更容易被判「环境异常」。
+/// 现在 TEE 引擎随包内置且默认启用，属性、cmdline、证明三条链可以同时成立，
+/// 再保持"只改一半"才会稳定制造矛盾（Maple 的「证明与启动命令行不符」就是它）。
 ///
-/// 所以这条开关与"装不装 TEE 模块"绑在一起用：
-///   * 装了 TEE 引擎（外部模块）→ 可以打开，两半一致，整套伪装自洽；
-///   * 没装 → 保持关闭，环境与原生系统完全一致（游戏的判定基准也一致）。
-///
-/// 开关文件仍是 [`defs::BOOTSTATE_FLAG_PATH`]，管理器检测页的开关写的也是它。
-///
-/// 解析规则只有这一份：缺失、空文件、以及任何**不在显式开启列表**里的内容都算关闭
-/// （未知/损坏文本不能悄悄打开伪装）。`module::builtin_spoof_enabled()` 与 CLI 的
-/// 状态显示都调用它，避免"UI 显示关、开机却在伪装"。
+/// 显式关闭 = 文件内容为 0/off/false/no/disable/disabled。未知文本按关闭处理，
+/// 避免损坏的开关文件悄悄打开伪装。
 pub fn enabled() -> bool {
-    fs::read_to_string(defs::BOOTSTATE_FLAG_PATH).is_ok_and(|value| {
-        matches!(
+    match fs::read_to_string(defs::BOOTSTATE_FLAG_PATH) {
+        Ok(value) => matches!(
             value.trim().to_ascii_lowercase().as_str(),
             "1" | "on" | "true" | "yes" | "enable" | "enabled"
-        )
-    })
+        ),
+        Err(_) => true,
+    }
 }
 
 /// Rewrite the boot-state properties to the locked view. Never fails the boot:

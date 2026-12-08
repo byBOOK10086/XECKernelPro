@@ -461,6 +461,35 @@ static ssize_t my_write_validatetrans(struct file *file, const char __user *ubuf
 KSU_SUSFS_LINKAGE DEFINE_STATIC_KEY_FALSE(fake_status_initialize_key);
 KSU_SUSFS_LINKAGE struct page *fake_status = NULL;
 
+/*
+ * 状态页里应该出现的「初始」计数器。
+ *
+ * 探测器（Maple 2.8.2）会按内核代际判断这组值是不是一次干净启动该有的样子：
+ * 落在它认识的初值之外就记为 "Non-initial status counters"。厂商内核在开机
+ * 阶段可能自己重载过策略，所以「复制当时的状态页」并不可靠——KSU 自己的策略
+ * 加载同样会把 sequence/policyload 推高（实测 5.10.226 上是 4/4）。
+ *
+ * 因此这里按内核代际给固定初值，并且伪造页与 access 节点的 seqno 必须用同
+ * 一个值：两者对不上本身就是一条可比的信号。
+ */
+static u32 ksu_initial_status_sequence(void)
+{
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 10, 0)
+    return 4; /* modern initial */
+#else
+    return 0; /* legacy initial */
+#endif
+}
+
+static u32 ksu_initial_policyload(void)
+{
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 10, 0)
+    return 1;
+#else
+    return 0;
+#endif
+}
+
 KSU_SUSFS_LINKAGE void initialize_fake_status()
 {
     mutex_lock(&selinux_state.status_lock);
@@ -472,10 +501,8 @@ KSU_SUSFS_LINKAGE void initialize_fake_status()
     }
 
     struct selinux_kernel_status *status = page_address(selinux_state.status_page);
-    /* Remember the pristine policy generation before KSU loads its clone. The
-     * access node exposes avd.seqno; delegating to native SELinux must not leak
-     * the +1 from the KSU policy clone. */
-    ksu_stock_seqno = status->sequence;
+    /* access 节点对外报的 seqno 与状态页保持一致；不要保留运行期被推高的值。 */
+    ksu_stock_seqno = ksu_initial_status_sequence();
     ksu_stock_seqno_valid = true;
     if (!status->enforcing && !ksu_late_loaded) {
         pr_debug("initialize_fake_status: skip not enforcing\n");
@@ -490,11 +517,10 @@ KSU_SUSFS_LINKAGE void initialize_fake_status()
 
     struct selinux_kernel_status *new_status = page_address(new_page);
     memcpy(new_status, status, sizeof(*status));
-    /* Keep the counters captured in the pristine status page. They describe
-     * this device's boot, not a value guessed from LINUX_VERSION_CODE: vendor
-     * kernels can and do diverge from upstream's sequence/policyload pattern.
-     * initialize_fake_status() is called before apply_kernelsu_rules() on both
-     * boot paths, so `status` is still the stock view. */
+    /* 只把两个计数器归一到该内核代的干净初值；version/enforcing/deny_unknown
+     * 仍按本机 stock 页，避免和厂商内核的 ABI 差异冲突。 */
+    new_status->sequence = ksu_initial_status_sequence();
+    new_status->policyload = ksu_initial_policyload();
     if (!new_status->enforcing) {
         new_status->enforcing = 1;
     }

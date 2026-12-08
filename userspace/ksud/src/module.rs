@@ -70,10 +70,17 @@ pub fn builtin_set_spoof(value: &str) -> Result<&'static str> {
         if let Err(e) = restore_syscon(path) {
             warn!("label {} failed: {e}", path.display());
         }
-    } else if path.exists() {
-        // 关闭 = 删掉开关文件（"文件不存在 = 关闭"），比写 0 更不容易被值解析搞混。
-        std::fs::remove_file(path)
-            .with_context(|| format!("Failed to remove {}", path.display()))?;
+    } else {
+        // 关闭必须写显式的 "0"：文件缺失现在是"开启"，删文件会把开关重新打开。
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir)
+                .with_context(|| format!("Failed to create {}", dir.display()))?;
+        }
+        std::fs::write(path, "0\n")
+            .with_context(|| format!("Failed to write {}", path.display()))?;
+        if let Err(e) = restore_syscon(path) {
+            warn!("label {} failed: {e}", path.display());
+        }
     }
     info!("bootstate spoof -> {}", if on { "on" } else { "off" });
     Ok(if on { "on" } else { "off" })
