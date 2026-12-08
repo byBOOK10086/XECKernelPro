@@ -141,3 +141,28 @@ RSA key: chain_valid=true   key_match="mismatched"
 2. 在 `scripts/check_keybox_freshness.py` / keybox 引入流程里加 `key_match` 校验，杜绝再随包发一份签不出证明的箱子。
 
 代码侧本轮已把 4 项中「命令行半边」修好并真机验证；剩下 4 项 TEE 卡在 keybox 数据上。
+
+## 7. 修复：keybox 私钥必须是 PKCS#8（2026-12-08 21:0x）
+
+**设备侧实证**（`ta-enhanced keybox validate`，同一个箱子只改私钥编码）：
+
+```
+SEC1  (BEGIN EC PRIVATE KEY / BEGIN RSA PRIVATE KEY):
+  ok:false  key_match:"mismatched"  errors:["private key present but unparseable
+            (encrypted PKCS#8, unsupported curve, or corrupt)"]
+PKCS#8 (BEGIN PRIVATE KEY):
+  ok:true   key_match:"matched"     leaf_days_left:1388
+```
+
+`ta-enhanced` 的 Rust 解析器只认 PKCS#8。仓库里随包的 `keybox.xml` 用的是 SEC1，
+于是出现「Python 门禁全绿、设备上签不出证明」的分裂：引擎认为 keybox 不可用 →
+`_route_decision` 把检测器从 target.txt 剥掉 → 检测工具拿到**真实 TEE**
+（`deviceLocked=false`）→ 与已锁定的 cmdline 矛盾 → TEE 四项全红。
+
+**改动**：
+1. `userspace/ksud/builtin/tricky_store/keybox.xml`、`manager/app/src/main/assets/xec_keybox.xml`
+   的 EC/RSA 私钥转成 PKCS#8（证书链与叶子有效期不变，哈希 `9ed61722…`）。
+2. `scripts/check_keybox_freshness.py` 增加硬校验：私钥不是 `BEGIN PRIVATE KEY` 直接判错，
+   避免以后再把 Python 能读、引擎读不了的箱子发出去。
+
+这条修复跟 KMI/bootstate 无关，但它是「装到别的设备也不出现 TEE 红」的前提条件。
