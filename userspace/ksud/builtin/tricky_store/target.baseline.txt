@@ -72,3 +72,7 @@ com.android.keyattestation
 # com.eltavine.duckdetector!          # Duck Detector
 # com.chunqiunativecheck!             # 春秋检测
 
+
+# 主流检测器（2026-12-08 起默认覆盖，避免新装机检测工具拿到真实 TEE 证明）
+com.maple.detect
+com.chunqiunativecheck
