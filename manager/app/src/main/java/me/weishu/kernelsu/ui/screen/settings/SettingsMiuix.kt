@@ -562,6 +562,11 @@ fun SettingPagerMiuix(
                     // —— 它改的是"所有面板的底色有多实"，属于外观。
                     Xc8Panel(modifier = Modifier.padding(top = 12.dp)) {
                         Xc8Row(
+                            title = stringResource(R.string.home_canvas_title),
+                            onClick = actions.onOpenHomeCanvas,
+                            trailing = { Xc8Chevron() },
+                        )
+                        Xc8Row(
                             title = stringResource(id = R.string.settings8_component_transparent),
                             subtitle = stringResource(id = R.string.settings8_component_transparent_summary),
                             leading = Icons.Rounded.Opacity,

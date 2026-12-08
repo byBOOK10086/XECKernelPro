@@ -72,6 +72,8 @@ import androidx.compose.material.icons.rounded.VolunteerActivism
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.key
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -119,6 +121,13 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import me.weishu.kernelsu.Natives
+import me.weishu.kernelsu.data.home.HomeCanvasAppearance
+import me.weishu.kernelsu.data.home.HomeCanvasDraft
+import me.weishu.kernelsu.data.home.HomeCanvasStore
+import me.weishu.kernelsu.data.home.HomeCanvasWidget
+import me.weishu.kernelsu.data.home.HomeCanvasWidgetType
+import me.weishu.kernelsu.ui.design.token.LocalXcGlass
+import me.weishu.kernelsu.ui.design.token.XcGlass
 import me.weishu.kernelsu.R
 import me.weishu.kernelsu.BuildConfig
 import me.weishu.kernelsu.ui.component.DeveloperListDialog
@@ -175,6 +184,8 @@ fun HomePagerMiuix(
     state: HomeUiState,
     actions: HomeActions,
     bottomInnerPadding: Dp,
+    customCanvas: HomeCanvasDraft? = null,
+    onOpenModules: (() -> Unit)? = null,
 ) {
     val warningBlock = rememberXcBlock(XcBlocks.HOME_WARNING)
 
@@ -201,15 +212,30 @@ fun HomePagerMiuix(
     val moduleState by moduleViewModel.uiState.collectAsStateWithLifecycle()
     val moduleTotal = if (moduleState.hasLoaded) moduleState.modules.size else null
     val moduleEnabled = if (moduleState.hasLoaded) moduleState.modules.count { it.enabled } else null
+    val statInputs = HomeStatInputs(state, rootGrantCount, moduleTotal, moduleEnabled)
+    val canvas = remember(customCanvas) { customCanvas?.let(HomeCanvasStore::normalize) }
 
+    val heroContext = LocalContext.current.applicationContext
+    val onJailbreak: () -> Unit = {
+        // Keep the same recovery services as BootCompletedReceiver.
+        runCatching { heroContext.startService(Intent(heroContext, XecMagicaService::class.java)) }
+        runCatching {
+            ContextCompat.startForegroundService(heroContext, Intent(heroContext, AutoReplayService::class.java))
+        }
+        Toast.makeText(heroContext, R.string.jailbreak_resume_started, Toast.LENGTH_SHORT).show()
+    }
     var showStatEditor by remember { mutableStateOf(false) }
     val layoutDirection = LocalLayoutDirection.current
+    val onEditStats = { showStatEditor = true }
 
     // SELinux 宽容模式守卫：Permissive 会让部分应用直接发现 Root，首次探测到就提示
     // 切回 Enforcing（重启后回到系统默认值）。每个进程只自动弹一次，用户可稍后从
     // SELinux 状态行重新触发。
     var showSelinuxGuard by rememberSaveable { mutableStateOf(false) }
     var selinuxGuardPrompted by rememberSaveable { mutableStateOf(false) }
+    val onSelinuxClick: (() -> Unit)? = if (state.isSELinuxPermissive) {
+        { showSelinuxGuard = true }
+    } else null
     LaunchedEffect(state.isSELinuxPermissive) {
         if (state.isSELinuxPermissive && !selinuxGuardPrompted) {
             selinuxGuardPrompted = true
@@ -256,7 +282,7 @@ fun HomePagerMiuix(
             LazyColumn(
                 modifier = Modifier
                     .fillMaxHeight()
-                    .padding(horizontal = 22.dp),
+                    .padding(horizontal = canvas?.horizontalPaddingDp?.dp ?: 22.dp),
                 contentPadding = contentPadding,
                 overscrollEffect = null,
             ) {
@@ -313,72 +339,74 @@ fun HomePagerMiuix(
                         WarningCard(stringResource(id = R.string.home_daemon_missing), block = warningBlock)
                     }
 
-                    // 越狱恢复入口要用的 context 只能在组合里取，先拿到再进 lambda。
-                    val heroContext = LocalContext.current.applicationContext
-                    HomeHeroCard(
-                        state = state,
-                        inputs = HomeStatInputs(
+                    if (canvas == null) {
+                        // Preserve the built-in layout exactly when no custom draft is active.
+                        HomeHeroCard(
                             state = state,
-                            rootGrantCount = rootGrantCount,
-                            moduleTotal = moduleTotal,
-                            moduleEnabled = moduleEnabled,
-                        ),
-                        onInstall = actions.onInstallClick,
-                        onEdit = { showStatEditor = true },
-                        onJailbreak = {
-                            // 与 BootCompletedReceiver 同一条恢复链：Magica 优先，
-                            // 不行时由 AutoReplayService 收尾。两条都只是 start，
-                            // 没有 root 时也不会崩。
-                            runCatching {
-                                heroContext.startService(
-                                    Intent(heroContext, XecMagicaService::class.java),
-                                )
-                            }
-                            runCatching {
-                                ContextCompat.startForegroundService(
-                                    heroContext,
-                                    Intent(heroContext, AutoReplayService::class.java),
-                                )
-                            }
-                            Toast.makeText(
-                                heroContext,
-                                R.string.jailbreak_resume_started,
-                                Toast.LENGTH_SHORT,
-                            ).show()
-                        },
-                    )
-
-                    if (state.checkUpdateEnabled) {
-                        UpdateCard(state = state, actions = actions)
-                    }
-
-                    DeviceSection(state = state, onRefresh = actions.onRefresh)
-
-                    Xc8SectionLabel(text = stringResource(R.string.home8_section_security))
-                    SecurityPanel(
-                        state = state,
-                        // 宽容模式下点这一行可以重新打开守卫（自动提示每进程只弹一次）。
-                        onSelinuxClick = if (state.isSELinuxPermissive) {
-                            { showSelinuxGuard = true }
-                        } else {
-                            null
-                        },
-                    )
-                    // 无 root 时超级用户/授权记录没有可操作内容，也不再给出
-                    // 指向已隐藏主分页的入口。
-                    if (state.isRootAvailable || BuildConfig.PREVIEW_UNLOCK_ALL) {
-                        Xc8SectionLabel(text = stringResource(R.string.home8_section_overview))
-                        OverviewPanel(
-                            state = state,
-                            rootGrantCount = rootGrantCount,
-                            actions = actions,
+                            inputs = statInputs,
+                            onInstall = actions.onInstallClick,
+                            onEdit = onEditStats,
+                            onJailbreak = onJailbreak,
                         )
+
+                        if (state.checkUpdateEnabled) UpdateCard(state = state, actions = actions)
+                        DeviceSection(state = state, onRefresh = actions.onRefresh)
+
+                        Xc8SectionLabel(text = stringResource(R.string.home8_section_security))
+                        SecurityPanel(state = state, onSelinuxClick = onSelinuxClick)
+                        // 无 root 时超级用户/授权记录没有可操作内容，也不再给出
+                        // 指向已隐藏主分页的入口。
+                        if (state.isRootAvailable || BuildConfig.PREVIEW_UNLOCK_ALL) {
+                            Xc8SectionLabel(text = stringResource(R.string.home8_section_overview))
+                            OverviewPanel(state = state, rootGrantCount = rootGrantCount, actions = actions)
+                        }
+                        Xc8SectionLabel(text = stringResource(R.string.home8_section_support))
+                        SupportPanel(actions = actions, block = rememberXcBlock(XcBlocks.HOME_SUPPORT))
+                    } else {
+                        val widgets = canvas.widgets
+                        // Installation/status entry points cannot be hidden by removing the status tile.
+                        if (widgets.none { it.type == HomeCanvasWidgetType.STATUS } && needsInstallEntry(state)) {
+                            CanvasWidgetContent(
+                                type = HomeCanvasWidgetType.STATUS,
+                                state = state,
+                                actions = actions,
+                                statInputs = statInputs,
+                                onEditStats = onEditStats,
+                                onJailbreak = onJailbreak,
+                                onSelinuxClick = onSelinuxClick,
+                                moduleTotal = moduleTotal,
+                                moduleEnabled = moduleEnabled,
+                                onOpenModules = onOpenModules,
+                            )
+                        }
+                        if (state.checkUpdateEnabled) UpdateCard(state = state, actions = actions)
+                        CompositionLocalProvider(LocalXcGlass provides LocalXcGlass.current.copy(surfaceAlpha = 0f)) {
+                            Column(verticalArrangement = Arrangement.spacedBy(canvas.spacingDp.dp)) {
+                                widgets.forEach { widget ->
+                                    key(widget.id) {
+                                        HomeCanvasCard(
+                                            widget = widget,
+                                            modifier = Modifier.fillMaxWidth(),
+                                            statusSurface = widget.type == HomeCanvasWidgetType.STATUS,
+                                        ) {
+                                            CanvasWidgetContent(
+                                                type = widget.type,
+                                                state = state,
+                                                actions = actions,
+                                                statInputs = statInputs,
+                                                onEditStats = onEditStats,
+                                                onJailbreak = onJailbreak,
+                                                onSelinuxClick = onSelinuxClick,
+                                                moduleTotal = moduleTotal,
+                                                moduleEnabled = moduleEnabled,
+                                                onOpenModules = onOpenModules,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
-                    Xc8SectionLabel(text = stringResource(R.string.home8_section_support))
-                    SupportPanel(
-                        actions = actions,
-                        block = rememberXcBlock(XcBlocks.HOME_SUPPORT),
-                    )
 
                     Spacer(
                         Modifier.height(
@@ -967,28 +995,30 @@ private fun StatDivider(line: Color) {
 
 /** 设备表：标签在左、真值在右；刷新入口挂在分组标题上（删掉「常用操作」后的手动入口）。 */
 @Composable
-private fun DeviceSection(state: HomeUiState, onRefresh: () -> Unit) {
-    Xc8SectionLabel(
-        text = stringResource(R.string.home_section_device),
-        modifier = Modifier.padding(top = 22.dp),
-        trailing = {
-            Row(
-                modifier = Modifier
-                    .clip(Xc.shapes.xs)
-                    .clickable(onClick = onRefresh)
-                    .padding(start = 8.dp, top = 2.dp, bottom = 2.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = stringResource(R.string.home_refresh),
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = Xc.colors.accent,
-                )
-                Xc8Chevron()
-            }
-        },
-    )
+private fun DeviceSection(state: HomeUiState, onRefresh: () -> Unit, showLabel: Boolean = true) {
+    if (showLabel) {
+        Xc8SectionLabel(
+            text = stringResource(R.string.home_section_device),
+            modifier = Modifier.padding(top = 22.dp),
+            trailing = {
+                Row(
+                    modifier = Modifier
+                        .clip(Xc.shapes.xs)
+                        .clickable(onClick = onRefresh)
+                        .padding(start = 8.dp, top = 2.dp, bottom = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = stringResource(R.string.home_refresh),
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Xc.colors.accent,
+                    )
+                    Xc8Chevron()
+                }
+            },
+        )
+    }
     Xc8Panel {
         Xc8Row(
             title = stringResource(R.string.home_kernel),
@@ -1266,4 +1296,191 @@ private fun SupportPanel(
         show = showDevelopers,
         onDismissRequest = { showDevelopers = false },
     )
+}
+
+// ---------------------------------------------------------------------------
+// 自定义画布（首页 DIY）
+//
+// 用户排的是"组件"而不是自由坐标：组件仍然走既有面板与既有数据来源，画布只决定
+// 顺序与外观。以下三件事不可由画布取消：
+//  * 顶部告警（WarningCard 系列）永远在画布之外；
+//  * 内核/root/安装链条需要处理时，即使画布里没有状态组件也会强制补一张；
+//  * 下拉刷新与底部安全区照旧。
+// ---------------------------------------------------------------------------
+
+/**
+ * 画布删掉状态组件之后，是否仍然必须补一张状态/安装入口。
+ *
+ * 判据取"用户此刻需要动手"的那几种形态：探测未落定、root 不可用、需要换内核/管理器、
+ * 内置 LKM 有更新、安全模式、越狱设备等待重新注入。全部不成立时允许画布没有状态卡。
+ */
+private fun needsInstallEntry(state: HomeUiState): Boolean =
+    !state.rootProbeSettled ||
+        !state.isRootAvailable ||
+        state.requiresNewKernel ||
+        state.requiresNewManager ||
+        state.showLkmUpdate ||
+        state.isSafeMode ||
+        state.lateLoadSeen
+
+/**
+ * 一个画布组件的实际内容。
+ *
+ * 只做"把既有面板摆进来"，不新增数据来源：统计走 [HomeStats]，设备走 [DeviceSection]，
+ * 安全走 [SecurityPanel]，支持走 [SupportPanel]。
+ */
+@Composable
+private fun CanvasWidgetContent(
+    type: HomeCanvasWidgetType,
+    state: HomeUiState,
+    actions: HomeActions,
+    statInputs: HomeStatInputs,
+    onEditStats: () -> Unit,
+    onJailbreak: () -> Unit,
+    onSelinuxClick: (() -> Unit)?,
+    moduleTotal: Int?,
+    moduleEnabled: Int?,
+    onOpenModules: (() -> Unit)? = null,
+) {
+    when (type) {
+        HomeCanvasWidgetType.STATUS -> CanvasStatusSummary(
+            state = state,
+            onInstall = actions.onInstallClick,
+            onJailbreak = onJailbreak,
+        )
+
+        HomeCanvasWidgetType.STATS -> HomeStats(
+            inputs = statInputs,
+            onEdit = onEditStats,
+            valueColor = Xc.colors.text,
+            labelColor = Xc.colors.textMuted,
+            dividerColor = Xc.colors.glassRim,
+        )
+
+        HomeCanvasWidgetType.DEVICE -> DeviceSection(
+            state = state,
+            onRefresh = actions.onRefresh,
+            showLabel = false,
+        )
+
+        HomeCanvasWidgetType.SECURITY -> SecurityPanel(state = state, onSelinuxClick = onSelinuxClick)
+
+        HomeCanvasWidgetType.MODULES -> CanvasModulesPanel(
+            moduleTotal = moduleTotal,
+            moduleEnabled = moduleEnabled,
+            onOpenModules = onOpenModules,
+        )
+
+        HomeCanvasWidgetType.SUPPORT -> SupportPanel(actions = actions, block = null)
+    }
+}
+
+/**
+ * 画布里的状态组件：比内置的深色 Hero 卡轻一档，只保留"能不能用 + 现在什么模式"。
+ *
+ * 不复用 [HomeHeroCard]：那张卡自带窗口底图与压暗纱，套进 [HomeCanvasCard] 会出现
+ * 双层底色；画布里的外观由用户自己选，所以这里只画内容，底由外层负责。
+ */
+@Composable
+private fun CanvasStatusSummary(
+    state: HomeUiState,
+    onInstall: () -> Unit,
+    onJailbreak: () -> Unit,
+) {
+    val running = state.ksuVersion != null
+    val jailbreakPending = state.lateLoadSeen && !state.isLateLoadMode && !running
+    val canInstall = !running && state.isRootAvailable && state.rootProbeSettled
+    val statusColor = when {
+        running || jailbreakPending -> Xc.colors.success
+        !state.rootProbeSettled -> Xc.colors.textMuted
+        else -> Xc.colors.danger
+    }
+    val statusLabel = when {
+        jailbreakPending -> stringResource(R.string.home_hero_jailbreak_status)
+        running -> stringResource(R.string.home_hero_ready)
+        !state.rootProbeSettled -> stringResource(R.string.home_hero_probing)
+        else -> stringResource(R.string.home_hero_idle)
+    }
+    val title = when {
+        jailbreakPending -> stringResource(R.string.home_hero_jailbreak_title)
+        running -> stringResource(R.string.home_hero_running)
+        canInstall -> stringResource(R.string.home_hero_ready_title)
+        else -> stringResource(R.string.home_hero_inactive)
+    }
+    val modeText = when {
+        state.isLateLoadMode || state.lateLoadSeen -> stringResource(R.string.jailbreak_mode)
+        state.lkmMode == true -> "LKM"
+        running -> stringResource(R.string.home_hero_kernel_mode)
+        else -> stringResource(R.string.home_not_installed)
+    }
+    val subtitle = "$modeText · SELinux ${selinuxLabel(state.systemInfo.selinuxStatus)}"
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(Xc.shapes.md)
+            .clickable(onClick = if (jailbreakPending) onJailbreak else onInstall),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                modifier = Modifier
+                    .size(7.dp)
+                    .clip(CircleShape)
+                    .background(statusColor),
+            )
+            Spacer(Modifier.width(8.dp))
+            Text(
+                text = statusLabel,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                letterSpacing = 1.sp,
+                color = Xc.colors.textMuted,
+            )
+        }
+        Spacer(Modifier.height(8.dp))
+        Text(
+            text = title,
+            style = Xc.typography.display,
+            color = Xc.colors.text,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+            text = subtitle,
+            fontSize = 13.sp,
+            lineHeight = 18.sp,
+            color = Xc.colors.textSecondary,
+            modifier = Modifier.padding(top = 4.dp),
+        )
+    }
+}
+
+/** 画布里的模块组件：只给两个计数和去模块页的入口，不放列表（列表属于模块页）。 */
+@Composable
+private fun CanvasModulesPanel(
+    moduleTotal: Int?,
+    moduleEnabled: Int?,
+    onOpenModules: (() -> Unit)?,
+) {
+    val placeholder = HOME_STAT_PLACEHOLDER
+    Xc8Panel {
+        Xc8Row(
+            title = stringResource(R.string.home_stat_module_total),
+            leading = Icons.Rounded.Extension,
+            onClick = onOpenModules,
+            trailing = {
+                Xc8Value(moduleTotal?.toString() ?: placeholder)
+                if (onOpenModules != null) Xc8Chevron()
+            },
+        )
+        Xc8Row(
+            title = stringResource(R.string.home_stat_module_enabled),
+            leading = Icons.Rounded.CheckCircle,
+            onClick = onOpenModules,
+            trailing = {
+                Xc8Value(moduleEnabled?.toString() ?: placeholder)
+                if (onOpenModules != null) Xc8Chevron()
+            },
+        )
+    }
 }

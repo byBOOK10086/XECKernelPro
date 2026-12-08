@@ -112,6 +112,7 @@ import me.weishu.kernelsu.ui.screen.executemoduleaction.ExecuteModuleActionScree
 import me.weishu.kernelsu.ui.screen.flash.FlashScreen
 import me.weishu.kernelsu.ui.screen.hmaoss.HmaOssScreen
 import me.weishu.kernelsu.ui.screen.detect.DetectScreen
+import me.weishu.kernelsu.ui.screen.home.HomeCanvasEditorScreen
 import me.weishu.kernelsu.ui.screen.home.HomePager
 import me.weishu.kernelsu.ui.screen.remote.RemoteAssistantScreen
 import me.weishu.kernelsu.ui.screen.susfs.SusfsScreen
@@ -507,6 +508,7 @@ open class MainActivity : ComponentActivity() {
                                             entry<Route.Sulog> { pageSurface { SulogScreen() } }
                                             entry<Route.ColorPalette> { pageSurface { ColorPaletteScreen() } }
                                             entry<Route.Wallpaper> { pageSurface { WallpaperScreen() } }
+                                            entry<Route.HomeCanvasEditor> { pageSurface { HomeCanvasEditorScreen(onDismissRequest = navigator::pop) } }
                                             entry<Route.Themes> { pageSurface { ThemeScreen() } }
                                             entry<Route.AppProfileTemplate> { pageSurface { AppProfileTemplateScreen() } }
                                             entry<Route.TemplateEditor> { key -> pageSurface { TemplateEditorScreen(key.template, key.readOnly) } }

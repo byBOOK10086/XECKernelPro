@@ -58,6 +58,10 @@ sealed interface Route : NavKey, Parcelable {
     @Serializable
     data object ColorPalette : Route
 
+    @Parcelize
+    @Serializable
+    data object HomeCanvasEditor : Route
+
     /**
      * 自定义背景：本机私有目录里的浅/深两档壁纸。
      *

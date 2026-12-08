@@ -87,6 +87,7 @@ data class SettingsScreenActions(
     /** 主题商城 / 我的主题 / 编辑器（换肤与分享）。 */
     val onOpenThemes: () -> Unit,
     val onOpenWallpaper: () -> Unit,
+    val onOpenHomeCanvas: () -> Unit,
     val onOpenProfileTemplate: () -> Unit,
     val onOpenRemoteAssistant: () -> Unit,
     /** GhostLock 提权 / 越狱控制台。 */

@@ -49,6 +49,7 @@ fun SettingPager(
         // 主题商城/编辑器是独立一屏：调色屏改的是"当前外观"，主题屏管的是"整套皮肤"。
         onOpenThemes = { navigator.push(Route.Themes) },
         onOpenWallpaper = { navigator.push(Route.Wallpaper) },
+        onOpenHomeCanvas = { navigator.push(Route.HomeCanvasEditor) },
         onOpenProfileTemplate = { navigator.push(Route.AppProfileTemplate) },
         onOpenRemoteAssistant = { navigator.push(Route.RemoteAssistant) },
         onOpenPrivilege = { navigator.push(Route.Privilege()) },

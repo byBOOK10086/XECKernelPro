@@ -1,0 +1,559 @@
+package me.weishu.kernelsu.ui.screen.home
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.ArrowDownward
+import androidx.compose.material.icons.rounded.ArrowUpward
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.Security
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.DialogProperties
+import kotlinx.coroutines.launch
+import me.weishu.kernelsu.R
+import me.weishu.kernelsu.data.home.HomeCanvasAppearance
+import me.weishu.kernelsu.data.home.HomeCanvasCodec
+import me.weishu.kernelsu.data.home.HomeCanvasDraft
+import me.weishu.kernelsu.data.home.HomeCanvasStore
+import me.weishu.kernelsu.data.home.HomeCanvasWidget
+import me.weishu.kernelsu.data.home.HomeCanvasWidgetType
+import me.weishu.kernelsu.ui.design.token.Xc
+import top.yukonga.miuix.kmp.basic.Icon
+import top.yukonga.miuix.kmp.basic.Text
+
+private val draftSaver = Saver<HomeCanvasDraft, String>(
+    save = { HomeCanvasCodec.encode(it) },
+    restore = { HomeCanvasCodec.decode(it) },
+)
+
+private enum class CanvasConfirmation { CLEAR, LOAD, DEFAULT }
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun HomeCanvasEditorScreen(onDismissRequest: () -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val savedDraft = remember(context) { HomeCanvasStore.lastSaved(context) }
+    val hasAppliedCanvas = remember(context) { HomeCanvasStore.read(context) != null }
+    var draft by rememberSaveable(stateSaver = draftSaver) { mutableStateOf(HomeCanvasDraft()) }
+    var selectedId by rememberSaveable { mutableStateOf<String?>(null) }
+    var appearanceId by remember { mutableStateOf<String?>(null) }
+    var showCatalogue by remember { mutableStateOf(false) }
+    var showPreview by rememberSaveable { mutableStateOf(false) }
+    var confirmation by remember { mutableStateOf<CanvasConfirmation?>(null) }
+    var saving by remember { mutableStateOf(false) }
+    var saveFailed by remember { mutableStateOf(false) }
+    val addedTypes = draft.widgets.map { it.type }.toSet()
+
+    fun updateWidgets(widgets: List<HomeCanvasWidget>) {
+        draft = HomeCanvasStore.normalize(draft.copy(widgets = widgets))
+    }
+
+    fun commit(restoreDefault: Boolean) {
+        if (saving) return
+        saving = true
+        saveFailed = false
+        val committed = draft
+        scope.launch {
+            val success = if (restoreDefault) {
+                HomeCanvasStore.restoreDefault(context)
+            } else {
+                HomeCanvasStore.apply(context, committed)
+            }
+            saving = false
+            if (success) onDismissRequest() else saveFailed = true
+        }
+    }
+
+    BackHandler(enabled = saving) {}
+    Column(
+        Modifier.fillMaxSize().background(Xc.colors.backdrop)
+            .windowInsetsPadding(WindowInsets.safeDrawing),
+    ) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IconButton(onClick = onDismissRequest, enabled = !saving) {
+                Icon(Icons.Rounded.Close, stringResource(R.string.home_canvas_close), tint = Xc.colors.text)
+            }
+            Text(
+                stringResource(R.string.home_canvas_title),
+                color = Xc.colors.text,
+                style = Xc.typography.title,
+                modifier = Modifier.weight(1f).semantics { heading() },
+            )
+        }
+        LazyColumn(
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+            contentPadding = PaddingValues(horizontal = 18.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            item {
+                Row(
+                    Modifier.fillMaxWidth().background(Xc.surface, Xc.shapes.lg).padding(14.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(Icons.Rounded.Security, null, tint = Xc.colors.accent)
+                    Text(stringResource(R.string.home_canvas_safety_note), color = Xc.colors.textSecondary, fontSize = 13.sp)
+                }
+            }
+            item {
+                Column(
+                    Modifier.fillMaxWidth().background(Xc.colors.accentSoft, Xc.shapes.lg).padding(16.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    CanvasPhonePreview(draft, compact = true)
+                    if (draft.widgets.isEmpty()) {
+                        Text(stringResource(R.string.home_canvas_empty_title), color = Xc.colors.text, fontWeight = FontWeight.SemiBold)
+                        Text(
+                            stringResource(R.string.home_canvas_empty_summary),
+                            color = Xc.colors.textSecondary,
+                            fontSize = 13.sp,
+                            textAlign = TextAlign.Center,
+                        )
+                    }
+                    CanvasPrimaryButton(
+                        label = stringResource(R.string.home_canvas_add_component),
+                        enabled = !saving && addedTypes.size < HomeCanvasWidgetType.entries.size,
+                        onClick = { showCatalogue = true },
+                    )
+                }
+            }
+            items(draft.widgets, key = { it.id }) { widget ->
+                val index = draft.widgets.indexOfFirst { it.id == widget.id }
+                CanvasWidgetRow(
+                    widget = widget,
+                    selected = selectedId == widget.id,
+                    enabled = !saving,
+                    canMoveUp = index > 0,
+                    canMoveDown = index < draft.widgets.lastIndex,
+                    onSelect = { selectedId = widget.id },
+                    onMove = { delta ->
+                        val currentIndex = draft.widgets.indexOfFirst { it.id == widget.id }
+                        val target = currentIndex + delta
+                        if (currentIndex >= 0 && target in draft.widgets.indices) {
+                            val ordered = draft.widgets.toMutableList()
+                            ordered.add(target, ordered.removeAt(currentIndex))
+                            updateWidgets(ordered)
+                            selectedId = widget.id
+                        }
+                    },
+                    onDelete = {
+                        updateWidgets(draft.widgets.filterNot { it.id == widget.id })
+                        if (selectedId == widget.id) selectedId = null
+                    },
+                    onAppearance = {
+                        selectedId = widget.id
+                        appearanceId = widget.id
+                    },
+                )
+            }
+            item {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    CanvasTextButton(
+                        stringResource(R.string.home_canvas_load_saved),
+                        enabled = savedDraft != null && !saving,
+                    ) {
+                        if (draft.widgets.isEmpty()) {
+                            draft = savedDraft ?: draft
+                            selectedId = null
+                        } else {
+                            confirmation = CanvasConfirmation.LOAD
+                        }
+                    }
+                    CanvasTextButton(
+                        stringResource(R.string.home_canvas_clear),
+                        enabled = draft.widgets.isNotEmpty() && !saving,
+                    ) { confirmation = CanvasConfirmation.CLEAR }
+                    if (hasAppliedCanvas) {
+                        CanvasTextButton(stringResource(R.string.home_canvas_reset), enabled = !saving) {
+                            saveFailed = false
+                            confirmation = CanvasConfirmation.DEFAULT
+                        }
+                    }
+                }
+            }
+        }
+        CanvasPrimaryButton(
+            label = stringResource(R.string.home_canvas_preview),
+            enabled = !saving,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 8.dp),
+        ) {
+            saveFailed = false
+            showPreview = true
+        }
+    }
+
+    if (showCatalogue) {
+        ModalBottomSheet(
+            onDismissRequest = { showCatalogue = false },
+            containerColor = Xc.colors.surface,
+        ) {
+            LazyColumn(contentPadding = PaddingValues(start = 18.dp, end = 18.dp, bottom = 16.dp)) {
+                item {
+                    Text(
+                        stringResource(R.string.home_canvas_catalogue_title),
+                        style = Xc.typography.title,
+                        color = Xc.colors.text,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp).semantics { heading() },
+                    )
+                }
+                items(HomeCanvasWidgetType.entries) { type ->
+                    val added = type in addedTypes
+                    CanvasTextButton(
+                        label = if (added) stringResource(R.string.home_canvas_catalogue_added, widgetLabel(type)) else widgetLabel(type),
+                        enabled = !added,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        if (draft.widgets.none { it.type == type }) {
+                            val widget = HomeCanvasWidget(id = type.key, type = type)
+                            updateWidgets(draft.widgets + widget)
+                            selectedId = widget.id
+                        }
+                        showCatalogue = false
+                    }
+                }
+            }
+        }
+    }
+
+    draft.widgets.firstOrNull { it.id == appearanceId }?.let { widget ->
+        AppearanceSheet(widget, onDismiss = { appearanceId = null }) { appearance ->
+            updateWidgets(draft.widgets.map { if (it.id == widget.id) it.copy(appearance = appearance) else it })
+        }
+    }
+
+    if (showPreview) {
+        AlertDialog(
+            onDismissRequest = { if (!saving) showPreview = false },
+            properties = DialogProperties(dismissOnBackPress = !saving, dismissOnClickOutside = !saving),
+            containerColor = Xc.colors.surface,
+            title = { CanvasDialogTitle(stringResource(R.string.home_canvas_preview)) },
+            text = {
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        stringResource(if (draft.widgets.isEmpty()) R.string.home_canvas_apply_empty else R.string.home_canvas_sample_note),
+                        color = Xc.colors.textSecondary,
+                        fontSize = 13.sp,
+                    )
+                    CanvasPhonePreview(draft, compact = false)
+                    if (saveFailed) SaveError()
+                }
+            },
+            confirmButton = {
+                CanvasPrimaryButton(
+                    label = stringResource(if (saving) R.string.home_canvas_applying else R.string.home_canvas_apply),
+                    enabled = draft.widgets.isNotEmpty() && !saving,
+                ) { commit(restoreDefault = false) }
+            },
+            dismissButton = {
+                CanvasTextButton(stringResource(R.string.home_canvas_edit_canvas), enabled = !saving) { showPreview = false }
+            },
+        )
+    }
+
+    confirmation?.let { action ->
+        val title = when (action) {
+            CanvasConfirmation.CLEAR -> R.string.home_canvas_clear
+            CanvasConfirmation.LOAD -> R.string.home_canvas_load_saved
+            CanvasConfirmation.DEFAULT -> R.string.home_canvas_reset
+        }
+        val message = when (action) {
+            CanvasConfirmation.CLEAR -> R.string.home_canvas_clear_confirm
+            CanvasConfirmation.LOAD -> R.string.home_canvas_load_confirm
+            CanvasConfirmation.DEFAULT -> R.string.home_canvas_reset_confirm
+        }
+        AlertDialog(
+            onDismissRequest = { if (!saving) confirmation = null },
+            properties = DialogProperties(dismissOnBackPress = !saving, dismissOnClickOutside = !saving),
+            containerColor = Xc.colors.surface,
+            title = { CanvasDialogTitle(stringResource(title)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(stringResource(message), color = Xc.colors.textSecondary)
+                    if (saveFailed && action == CanvasConfirmation.DEFAULT) SaveError()
+                }
+            },
+            confirmButton = {
+                val confirmLabel = when {
+                    saving -> R.string.home_canvas_applying
+                    else -> title
+                }
+                CanvasPrimaryButton(stringResource(confirmLabel), enabled = !saving) {
+                    if (action == CanvasConfirmation.DEFAULT) {
+                        commit(restoreDefault = true)
+                    } else {
+                        draft = if (action == CanvasConfirmation.LOAD) savedDraft ?: draft else HomeCanvasDraft()
+                        selectedId = null
+                        confirmation = null
+                    }
+                }
+            },
+            dismissButton = {
+                CanvasTextButton(stringResource(android.R.string.cancel), enabled = !saving) { confirmation = null }
+            },
+        )
+    }
+}
+
+@Composable
+private fun CanvasWidgetRow(
+    widget: HomeCanvasWidget,
+    selected: Boolean,
+    enabled: Boolean,
+    canMoveUp: Boolean,
+    canMoveDown: Boolean,
+    onSelect: () -> Unit,
+    onMove: (Int) -> Unit,
+    onDelete: () -> Unit,
+    onAppearance: () -> Unit,
+) {
+    val shape = Xc.shapes.lg
+    Column(
+        Modifier.fillMaxWidth().clip(shape).background(Xc.surface)
+            .border(1.dp, if (selected) Xc.colors.accent else Xc.colors.glassRim, shape),
+    ) {
+        Text(
+            widgetLabel(widget.type),
+            color = Xc.colors.text,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.fillMaxWidth().selectable(selected, enabled, role = Role.RadioButton, onClick = onSelect)
+                .padding(horizontal = 14.dp, vertical = 14.dp),
+        )
+        if (selected) {
+            Row(Modifier.padding(horizontal = 4.dp)) {
+                CanvasIconButton(Icons.Rounded.ArrowUpward, R.string.home_canvas_move_up, enabled && canMoveUp) { onMove(-1) }
+                CanvasIconButton(Icons.Rounded.ArrowDownward, R.string.home_canvas_move_down, enabled && canMoveDown) { onMove(1) }
+                CanvasIconButton(Icons.Rounded.Palette, R.string.home_canvas_edit_style, enabled, onAppearance)
+                CanvasIconButton(Icons.Rounded.Delete, R.string.home_canvas_delete, enabled, onDelete)
+            }
+        }
+    }
+}
+
+@Composable
+private fun CanvasPhonePreview(draft: HomeCanvasDraft, compact: Boolean) {
+    val shape = RoundedCornerShape(20.dp)
+    val density = LocalDensity.current
+    Box(
+        Modifier.widthIn(max = if (compact) 124.dp else 224.dp)
+            .heightIn(max = if (compact) 240.dp else 344.dp)
+            .aspectRatio(9f / 17f, matchHeightConstraintsFirst = true)
+            .border(3.dp, Xc.colors.textSecondary, shape).clip(shape).background(Xc.colors.backdrop).padding(6.dp),
+    ) {
+        Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
+            Box(Modifier.padding(vertical = 4.dp).size(28.dp, 3.dp).background(Xc.colors.textMuted, RoundedCornerShape(50)))
+            if (draft.widgets.isEmpty()) {
+                Box(Modifier.weight(1f).fillMaxWidth().padding(10.dp), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Rounded.Add, stringResource(R.string.home_canvas_preview_empty), tint = Xc.colors.accent, modifier = Modifier.size(32.dp))
+                }
+            } else {
+                val scale = if (compact) 0.34f else 0.59f
+                CompositionLocalProvider(LocalDensity provides Density(density.density * scale, density.fontScale)) {
+                    LazyColumn(
+                        modifier = Modifier.weight(1f).fillMaxWidth(),
+                        userScrollEnabled = !compact,
+                        contentPadding = PaddingValues(horizontal = draft.horizontalPaddingDp.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(draft.spacingDp.dp),
+                    ) {
+                        items(draft.widgets, key = { it.id }) { HomeCanvasSampleCard(it) }
+                    }
+                }
+            }
+            Box(Modifier.padding(top = 4.dp, bottom = 2.dp).size(38.dp, 3.dp).background(Xc.colors.textMuted, RoundedCornerShape(50)))
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun AppearanceSheet(widget: HomeCanvasWidget, onDismiss: () -> Unit, onDone: (HomeCanvasAppearance) -> Unit) {
+    var style by remember(widget.id) { mutableStateOf(widget.appearance) }
+    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = Xc.colors.surface) {
+        LazyColumn(
+            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            item { CanvasDialogTitle(stringResource(R.string.home_canvas_style_title)) }
+            item { HomeCanvasSampleCard(widget.copy(appearance = style)) }
+            item {
+                val options = listOf(
+                    R.string.home_canvas_theme_default to null,
+                    R.string.home_canvas_transparent to 0x00000000L,
+                    R.string.home_canvas_soft to 0x2020B486L,
+                    R.string.home_canvas_accent to 0x484B74DAL,
+                )
+                ChoiceGroup(stringResource(R.string.home_canvas_background), options, style.backgroundArgb) { value ->
+                    style = style.copy(backgroundArgb = value)
+                }
+            }
+            item {
+                val options = listOf(
+                    R.string.home_canvas_theme_default to null,
+                    R.string.home_canvas_soft to 0x667A8599L,
+                    R.string.home_canvas_accent to 0xCF4B74DAL,
+                )
+                ChoiceGroup(stringResource(R.string.home_canvas_border_tint), options, style.borderArgb) { value ->
+                    style = style.copy(borderArgb = value, borderDp = style.borderDp.coerceAtLeast(1))
+                }
+            }
+            item {
+                DpChoices(R.string.home_canvas_border_width, listOf(0, 1, 2), style.borderDp) { style = style.copy(borderDp = it) }
+            }
+            item {
+                DpChoices(R.string.home_canvas_radius, listOf(8, 12, 16, 20, 24), style.cornerDp) { style = style.copy(cornerDp = it) }
+            }
+            item {
+                DpChoices(R.string.home_canvas_padding, listOf(12, 16, 20), style.paddingDp) { style = style.copy(paddingDp = it) }
+            }
+            item {
+                CanvasPrimaryButton(stringResource(android.R.string.ok), modifier = Modifier.fillMaxWidth()) {
+                    onDone(style)
+                    onDismiss()
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun <T> ChoiceGroup(title: String, choices: List<Pair<Int, T>>, selected: T, onSelect: (T) -> Unit) {
+    Text(title, color = Xc.colors.textSecondary, fontWeight = FontWeight.Medium)
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        choices.forEach { (label, value) ->
+            FilterChip(value == selected, { onSelect(value) }, label = { Text(stringResource(label)) })
+        }
+    }
+}
+
+@Composable
+private fun DpChoices(title: Int, values: List<Int>, selected: Int, onSelect: (Int) -> Unit) {
+    Text(stringResource(title), color = Xc.colors.textSecondary, fontWeight = FontWeight.Medium)
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        values.forEach { value ->
+            FilterChip(value == selected, { onSelect(value) }, label = { Text(stringResource(R.string.home_canvas_dp, value)) })
+        }
+    }
+}
+
+@Composable
+private fun CanvasPrimaryButton(label: String, enabled: Boolean = true, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val accent = Xc.colors.accent
+    val foreground = if (accent.luminance() > 0.179f) Color.Black else Color.White
+    Button(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = modifier,
+        shape = Xc.shapes.lg,
+        colors = ButtonDefaults.buttonColors(
+            containerColor = accent,
+            contentColor = foreground,
+            disabledContainerColor = Xc.colors.surfaceMuted,
+            disabledContentColor = Xc.colors.textMuted,
+        ),
+    ) {
+        Text(label, color = if (enabled) foreground else Xc.colors.textMuted, textAlign = TextAlign.Center)
+    }
+}
+
+@Composable
+private fun CanvasTextButton(label: String, enabled: Boolean = true, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    TextButton(onClick = onClick, enabled = enabled, modifier = modifier) {
+        Text(label, color = if (enabled) Xc.colors.accent else Xc.colors.textMuted, textAlign = TextAlign.Center)
+    }
+}
+
+@Composable
+private fun CanvasIconButton(icon: androidx.compose.ui.graphics.vector.ImageVector, label: Int, enabled: Boolean, onClick: () -> Unit) {
+    IconButton(onClick = onClick, enabled = enabled) {
+        Icon(icon, stringResource(label), tint = if (enabled) Xc.colors.text else Xc.colors.textMuted)
+    }
+}
+
+@Composable
+private fun CanvasDialogTitle(label: String) {
+    Text(label, color = Xc.colors.text, style = Xc.typography.title, modifier = Modifier.semantics { heading() })
+}
+
+@Composable
+private fun SaveError() {
+    Text(
+        stringResource(R.string.home_canvas_save_error),
+        color = Xc.colors.danger,
+        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+    )
+}
+
+@Composable
+private fun widgetLabel(type: HomeCanvasWidgetType): String = stringResource(
+    when (type) {
+        HomeCanvasWidgetType.STATUS -> R.string.home_canvas_widget_status
+        HomeCanvasWidgetType.STATS -> R.string.home_canvas_widget_stats
+        HomeCanvasWidgetType.DEVICE -> R.string.home_canvas_widget_device
+        HomeCanvasWidgetType.SECURITY -> R.string.home_canvas_widget_security
+        HomeCanvasWidgetType.MODULES -> R.string.home_canvas_widget_modules
+        HomeCanvasWidgetType.SUPPORT -> R.string.home_canvas_widget_support
+    },
+)
