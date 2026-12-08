@@ -100,3 +100,18 @@ app uid 读伪造页：1  0 1 0 1   （legacy initial，符合 5.10）
 3. Maple 3.3.0 → 危险应从 6 降到 ≤1
 4. 春秋 4.6.5 → SELinux Policy 项应转正常
 5. 至少两台不同 KMI（5.10 / 6.1）复测
+
+---
+
+## 5. 2026-12-08 追查记录（TEE 链）
+
+1. `engineconf.sh::apply_detector_routing()` 的设计：keybox 叶子剩余 < 7 天时**不给检测工具注入**，让它们看到真实 TEE。
+   内置 `userspace/ksud/builtin/tricky_store/keybox.xml`（sha256 `4a9726b5…`）叶子已于 2026-12-01 过期，因此 Maple 拿到 `deviceLocked=false`。
+2. 已把设备上的 keybox 换成 `fallback58`（sha256 `320bcb11…`，叶子 2030-09-26）并重启引擎，`target.txt` 也补入了 `com.maple.detect` / `com.chunqiunativecheck`。
+3. OMK 注入器实测可工作：日志 `inject - injection completed`，keystore2 的 maps 里能看到 `/data/adb/tricky_store/engine/libs/arm64-v8a/inject`。
+4. 但 Maple 3.3.0 重扫仍是 6 项危险，说明 **attestation 侧仍未按锁定态签发**（或 Maple 读取的 cmdline 不是被 bind 覆盖的那份）。
+5. 结论：TEE 链的剩余工作不在 KMI，也不在 ksud，而在 **OhMyKeymint 引擎的 keybox/证明签发路径**（第三方二进制，仓库内只有运行期文件，没有源码）。
+   要做“装到别的设备也不再出现”，需要：
+   - 让 OMK 的 `device_locked`/`verified_boot_state` 与 bootstate 锁定视图同源；
+   - 或换用能保证 `RootOfTrust(704)` 输出 3 级（locked+verified）的引擎实现；
+   - 并确认 `att_a01_boot_status`/`attestation_root_of_trust` 读取的是同一份证明。
