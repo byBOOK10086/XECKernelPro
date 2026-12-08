@@ -331,8 +331,20 @@ def inspect_box(index, box, now, denylist):
             private = key.find("PrivateKey")
             if private is None or not (private.text or "").strip():
                 facts.errors.append("%s has no PrivateKey" % label)
-            elif private_public_key(clean_pem(private.text)) != cert_public_key(pems[0]):
-                facts.errors.append("%s private key does not match the leaf certificate" % label)
+            else:
+                # ta-enhanced 的 Rust 解析器只认 PKCS#8（BEGIN PRIVATE KEY）。
+                # SEC1（BEGIN EC PRIVATE KEY / RSA PRIVATE KEY）在 Python 这侧能解析、
+                # 门禁全绿，但设备上会报 "private key present but unparseable"，
+                # key_match=mismatched → 引擎签不出证明 → 检测工具拿到真实 TEE。
+                # 31461 随包的箱子就是这个形态，2026-12-08 真机定位。
+                private_text = clean_pem(private.text)
+                if "BEGIN PRIVATE KEY" not in private_text:
+                    facts.errors.append(
+                        "%s private key is not PKCS#8 (BEGIN PRIVATE KEY); "
+                        "ta-enhanced cannot parse it" % label
+                    )
+                if private_public_key(private_text) != cert_public_key(pems[0]):
+                    facts.errors.append("%s private key does not match the leaf certificate" % label)
         except RuntimeError as error:
             facts.errors.append("%s private key cannot be validated: %s" % (label, error))
 
