@@ -44,16 +44,16 @@ import me.weishu.kernelsu.R
 import me.weishu.kernelsu.data.theme.ThemeRepository
 import me.weishu.kernelsu.ui.component.dialog.XDialog
 import me.weishu.kernelsu.ui.component.dialog.XDialogTitle
+import me.weishu.kernelsu.ui.design.island.IslandTopBar
+import me.weishu.kernelsu.ui.design.panel.Xc8Segmented
 import me.weishu.kernelsu.ui.design.token.Xc
 import me.weishu.kernelsu.ui.theme.LocalEnableBlur
-import me.weishu.kernelsu.ui.util.BlurredBar
 import me.weishu.kernelsu.ui.util.rememberBlurBackdrop
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
-import top.yukonga.miuix.kmp.basic.TabRow
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.TopAppBar
@@ -85,8 +85,6 @@ fun ThemeScreenMiuix(
     val scope = rememberCoroutineScope()
     val enableBlur = LocalEnableBlur.current
     val backdrop = rememberBlurBackdrop(enableBlur)
-    val blurActive = backdrop != null
-    val barColor = if (blurActive) Color.Transparent else colorScheme.surface.copy(alpha = 1f)
     val scrollBehavior = MiuixScrollBehavior()
 
     val tabs = listOf(
@@ -99,9 +97,14 @@ fun ThemeScreenMiuix(
     Scaffold(
         containerColor = Color.Transparent,
         topBar = {
-            BlurredBar(backdrop) {
+            IslandTopBar(
+                islandTitle = stringResource(R.string.themes_title),
+                islandLive = null,
+                statusActive = me.weishu.kernelsu.Natives.isFullFeatured() ||
+                    me.weishu.kernelsu.BuildConfig.PREVIEW_UNLOCK_ALL,
+            ) {
                 TopAppBar(
-                    color = barColor,
+                    color = Color.Transparent,
                     title = stringResource(R.string.themes_title),
                     navigationIcon = {
                         IconButton(onClick = actions.onBack) {
@@ -121,14 +124,24 @@ fun ThemeScreenMiuix(
             .only(WindowInsetsSides.Horizontal),
     ) { innerPadding ->
         Box(modifier = if (backdrop != null) Modifier.layerBackdrop(backdrop) else Modifier) {
-            Column(Modifier.fillMaxSize()) {
-                TabRow(
-                    tabs = tabs,
-                    selectedTabIndex = pagerState.currentPage,
-                    onTabSelected = { index ->
+            Column(
+                Modifier
+                    .fillMaxSize()
+                    // miuix Scaffold 的 content 槽是全屏的，topBar 只是覆盖绘制；
+                    // 这里必须自己消费顶部 padding，否则 TabRow 会藏到顶栏下面。
+                    .padding(top = innerPadding.calculateTopPadding()),
+            ) {
+                Xc8Segmented(
+                    options = tabs,
+                    selectedIndex = pagerState.currentPage,
+                    onSelect = { index ->
                         actions.onSelectTab(index)
                         scope.launch { pagerState.animateScrollToPage(index) }
                     },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp),
+                    stretch = true,
                 )
                 // 外部（例如「我的」里点编辑）切 Tab 时把 pager 同步过去。用 LaunchedEffect
                 // 而不是在组合期直接 launch：组合可能被丢弃/重放，副作用必须挂在 effect 上。
@@ -141,8 +154,9 @@ fun ThemeScreenMiuix(
                     modifier = Modifier.fillMaxSize(),
                     userScrollEnabled = true,
                 ) { page ->
+                    // 顶栏与 TabRow 已经在 Column 里消费过；页面只补 4dp 呼吸和底部 inset。
                     val padding = PaddingValues(
-                        top = innerPadding.calculateTopPadding() + 4.dp,
+                        top = 4.dp,
                         start = innerPadding.calculateStartPadding(layoutDirection),
                         end = innerPadding.calculateEndPadding(layoutDirection),
                         bottom = innerPadding.calculateBottomPadding() +

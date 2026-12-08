@@ -416,7 +416,7 @@ fun StoreBannerCarousel(
                             StoreBadge(
                                 text = stringResource(R.string.themes_featured),
                                 background = Xc.colors.accent,
-                                contentColor = Xc.colors.onSemanticSolid,
+                                contentColor = Xc.colors.onAccent,
                             )
                         }
                     }
@@ -1260,16 +1260,22 @@ fun StoreActionButton(
     height: Dp = 38.dp,
     progress: Int? = null,
 ) {
-    val contentColor = if (primary) {
-        Xc.colors.onSemanticSolid
-    } else {
-        if (enabled) Xc.colors.textSecondary else Xc.colors.textMuted
+    val contentColor = when {
+        !enabled -> Xc.colors.textMuted
+        primary -> Xc.colors.onAccent
+        else -> Xc.colors.textSecondary
     }
     Box(
         modifier = modifier
             .height(height)
             .clip(Xc.shapes.pill)
-            .background(if (primary) Xc.colors.accent else Xc.colors.surfaceMuted)
+            .background(
+                when {
+                    primary && enabled -> Xc.colors.accent
+                    primary -> Xc.colors.accent.copy(alpha = 0.45f)
+                    else -> Xc.colors.surfaceMuted
+                }
+            )
             .clickable(enabled = enabled, onClick = onClick),
     ) {
         if (progress != null) {

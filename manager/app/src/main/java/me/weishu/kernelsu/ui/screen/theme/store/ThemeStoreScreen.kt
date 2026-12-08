@@ -1,7 +1,6 @@
 package me.weishu.kernelsu.ui.screen.theme.store
 
 import android.widget.Toast
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -36,6 +35,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.navigationevent.NavigationEventInfo
+import androidx.navigationevent.compose.NavigationBackHandler
+import androidx.navigationevent.compose.rememberNavigationEventState
 import me.weishu.kernelsu.R
 import me.weishu.kernelsu.ui.design.token.Xc
 import top.yukonga.miuix.kmp.basic.Icon
@@ -68,7 +70,12 @@ fun ThemeStoreScreen(
             actions.consumeNotice()
         }
     }
-    BackHandler(enabled = state.canGoBack) { actions.back() }
+    val navEventState = rememberNavigationEventState(NavigationEventInfo.None)
+    NavigationBackHandler(
+        state = navEventState,
+        isBackEnabled = state.canGoBack,
+        onBackCompleted = { actions.back() },
+    )
 
     val layoutDirection = LocalLayoutDirection.current
     Column(
@@ -95,6 +102,8 @@ fun ThemeStoreScreen(
                 is StoreRoute.Detail -> StoreDetailPage(state = state, actions = actions, themeId = route.themeId)
             }
         }
+        // 详情/搜索是压栈页：详情自己有底部操作栏，搜索自己带输入框与取消；
+        // 再叠一条商店底栏会变成两条 bar，既占空间又容易点错。
         if (isRoot) {
             StoreBottomBar(state = state, actions = actions)
         }

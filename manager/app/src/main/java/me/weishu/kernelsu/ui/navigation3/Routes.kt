@@ -36,6 +36,16 @@ sealed interface Route : NavKey, Parcelable {
     @Serializable
     data object Settings : Route
 
+    /**
+     * XEC SCORE / 检测：二级页面，不再作为主 pager 的一页。
+     *
+     * 主 pager 从 5 页收回 4 页（设备 / 超级用户 / 模块 / 设置）。检测页只在
+     * 工具箱的评分卡进入；这样底栏从“设备”直达“设置”时不会扫过检测页内容。
+     */
+    @Parcelize
+    @Serializable
+    data object Detect : Route
+
     @Parcelize
     @Serializable
     data object About : Route

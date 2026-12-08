@@ -41,6 +41,9 @@ import me.weishu.kernelsu.data.theme.StoreDownloadState
 import me.weishu.kernelsu.data.theme.StoreTheme
 import me.weishu.kernelsu.ui.component.RemotePreview
 import me.weishu.kernelsu.ui.component.dialog.XDialog
+import me.weishu.kernelsu.ui.design.panel.Xc8Chevron
+import me.weishu.kernelsu.ui.design.panel.Xc8Panel
+import me.weishu.kernelsu.ui.design.panel.Xc8Row
 import me.weishu.kernelsu.ui.design.token.Xc
 import me.weishu.kernelsu.ui.design.token.XcRadius
 import me.weishu.kernelsu.ui.navigation3.LocalNavigator
@@ -223,56 +226,14 @@ private fun LibraryEntry(
     subtitle: String?,
     onClick: () -> Unit,
 ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(XcRadius.lg))
-            .background(Xc.colors.surfaceMuted)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(
-            modifier = Modifier
-                .size(34.dp)
-                .clip(RoundedCornerShape(XcRadius.sm))
-                .background(Xc.colors.accentSoft),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = Xc.colors.accent,
-                modifier = Modifier.size(17.dp),
-            )
-        }
-        Column(
-            modifier = Modifier
-                .weight(1f)
-                .padding(start = 10.dp),
-        ) {
-            Text(
-                text = title,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.Medium,
-                color = Xc.colors.text,
-                maxLines = 1,
-            )
-            if (!subtitle.isNullOrBlank()) {
-                Text(
-                    text = subtitle,
-                    fontSize = 11.sp,
-                    color = Xc.colors.textMuted,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
-        Icon(
-            imageVector = Icons.Rounded.ChevronRight,
-            contentDescription = null,
-            tint = Xc.colors.textMuted,
-            modifier = Modifier.size(18.dp),
+    // 行样式统一走 Xc8Panel/Xc8Row（橙色图标砖 + 标题/副标题 + 右侧 `›`）。
+    Xc8Panel(modifier = Modifier.fillMaxWidth()) {
+        Xc8Row(
+            title = title,
+            subtitle = subtitle,
+            leading = icon,
+            onClick = onClick,
+            trailing = { Xc8Chevron() },
         )
     }
 }

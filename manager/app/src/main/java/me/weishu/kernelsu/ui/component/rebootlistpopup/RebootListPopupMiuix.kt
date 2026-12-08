@@ -46,6 +46,7 @@ fun RebootListPopupMiuix(
         }
         OverlayListPopup(
             show = showTopPopup.value,
+            enableWindowDim = false,
             popupPositionProvider = ListPopupDefaults.MenuPositionProvider,
             alignment = alignment,
             onDismissRequest = {

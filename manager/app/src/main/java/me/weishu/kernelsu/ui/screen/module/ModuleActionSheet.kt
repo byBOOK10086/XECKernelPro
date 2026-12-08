@@ -163,10 +163,11 @@ fun ModuleActionSheet(
         val panelMaxHeight = minOf(usableHeight * 0.6f, 560.dp)
 
         // 遮罩铺满到屏幕边缘（含状态栏那一条），点空白处收起。
+        // 用半透明黑纱，不用 95% 的 backdropScrim —— 那会变成实心纸色/墨色雾。
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Xc.colors.backdropScrim)
+                .background(Color.Black.copy(alpha = if (Xc.colors.isDark) 0.52f else 0.32f))
                 .pointerInput(Unit) {
                     detectTapGestures { onDismissRequest() }
                 },

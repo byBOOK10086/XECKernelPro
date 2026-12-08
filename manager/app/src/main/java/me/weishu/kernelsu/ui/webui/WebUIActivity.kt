@@ -12,6 +12,8 @@ import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.dynamicDarkColorScheme
+import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -21,6 +23,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import me.weishu.kernelsu.data.theme.ThemeRepository
 import me.weishu.kernelsu.data.theme.ThemeResolver
@@ -63,10 +66,23 @@ open class WebUIActivity : ComponentActivity() {
 
             // WebUI 跑在独立 Activity 里，令牌层要自己再包一遍——否则这边取到的
             // Xc.colors 会一直是默认深色，跟主界面的深浅色对不上。
+            val dark = isInDarkTheme()
+            val dynamicAccent = remember(appSettings.keyColor, appSettings.colorMode, dark) {
+                when {
+                    appSettings.keyColor != 0 -> Color(appSettings.keyColor)
+                    appSettings.colorMode.isMonet -> if (dark) {
+                        dynamicDarkColorScheme(context).primary
+                    } else {
+                        dynamicLightColorScheme(context).primary
+                    }
+                    else -> null
+                }
+            }
             XcTheme(
-                isDark = isInDarkTheme(),
+                isDark = dark,
                 isAmoled = appSettings.colorMode.isAmoled,
                 theme = theme,
+                accentOverride = dynamicAccent,
             ) {
                 KernelSUTheme(appSettings = appSettings) {
                     MainContent(activity = this, onFinish = { finish() })

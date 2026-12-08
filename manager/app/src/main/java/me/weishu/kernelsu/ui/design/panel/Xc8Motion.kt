@@ -171,6 +171,7 @@ fun Xc8Segmented(
     selectedIndex: Int,
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier,
+    stretch: Boolean = false,
 ) {
     Row(
         modifier = modifier
@@ -185,20 +186,21 @@ fun Xc8Segmented(
                 label = "xc8SegBg$index",
             )
             val foreground by animateColorAsState(
-                targetValue = if (selected) Color.White else Xc.colors.textSecondary,
+                targetValue = if (selected) Xc.colors.onAccent else Xc.colors.textSecondary,
                 animationSpec = tween(Xc8Motion.control),
                 label = "xc8SegFg$index",
             )
             val interaction = remember { MutableInteractionSource() }
             Box(
                 modifier = Modifier
+                    .then(if (stretch) Modifier.weight(1f) else Modifier)
                     .background(background)
                     .clickable(
                         interactionSource = interaction,
                         indication = null,
                         onClick = { onSelect(index) },
                     )
-                    .padding(horizontal = 10.dp, vertical = 4.dp),
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(text = option, fontSize = 12.sp, color = foreground, maxLines = 1)

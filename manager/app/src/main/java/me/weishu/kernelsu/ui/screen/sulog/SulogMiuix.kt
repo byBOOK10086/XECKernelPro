@@ -2,6 +2,7 @@ package me.weishu.kernelsu.ui.screen.sulog
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.basicMarquee
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -65,6 +66,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import me.weishu.kernelsu.R
+import me.weishu.kernelsu.Natives
 import me.weishu.kernelsu.ui.component.ListPopupDefaults
 import me.weishu.kernelsu.ui.component.ScrollToTopOnChange
 import me.weishu.kernelsu.ui.component.SearchStatus
@@ -75,19 +77,17 @@ import me.weishu.kernelsu.ui.component.miuix.SearchBox
 import me.weishu.kernelsu.ui.component.miuix.SearchPager
 import me.weishu.kernelsu.ui.component.miuix.WarningCard
 import me.weishu.kernelsu.ui.component.statustag.StatusTag
-import me.weishu.kernelsu.ui.design.glass.xGlassBody
+import me.weishu.kernelsu.ui.design.island.IslandTopBar
 import me.weishu.kernelsu.ui.design.panel.Xc8Dropdown
+import me.weishu.kernelsu.ui.design.panel.Xc8Panel
 import me.weishu.kernelsu.ui.design.token.LocalXcReducedMotion
 import me.weishu.kernelsu.ui.design.token.Xc
 import me.weishu.kernelsu.ui.design.token.XcMotionDefault
 import me.weishu.kernelsu.ui.theme.LocalEnableBlur
-import me.weishu.kernelsu.ui.util.BlurredBar
 import me.weishu.kernelsu.ui.util.SulogEntry
 import me.weishu.kernelsu.ui.util.SulogEventFilter
 import me.weishu.kernelsu.ui.util.rememberBlurBackdrop
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.Card
-import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.DropdownImpl
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
@@ -100,7 +100,6 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.TopAppBar
 import top.yukonga.miuix.kmp.basic.rememberPullToRefreshState
-import top.yukonga.miuix.kmp.blur.LayerBackdrop
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.basic.ArrowRight
@@ -125,8 +124,6 @@ fun SulogScreenMiuix(
         derivedStateOf { 12.dp * (1f - scrollBehavior.state.collapsedFraction) }
     }
     val backdrop = rememberBlurBackdrop(enableBlur)
-    val blurActive = backdrop != null
-    val barColor = if (blurActive) Color.Transparent else colorScheme.surface.copy(alpha = 1f)
     val pullToRefreshState = rememberPullToRefreshState()
     val listState = rememberLazyListState()
     val fileSelector = buildSulogFileSelector(state.files, state.selectedFilePath)
@@ -162,10 +159,14 @@ fun SulogScreenMiuix(
     Scaffold(
         containerColor = Color.Transparent,
         topBar = {
-            BlurredBar(backdrop) {
-                searchStatus.TopAppBarAnim(backgroundColor = barColor) {
+            IslandTopBar(
+                islandTitle = stringResource(R.string.settings_sulog),
+                islandLive = state.selectedFilePath?.substringAfterLast('/'),
+                statusActive = Natives.isFullFeatured() || me.weishu.kernelsu.BuildConfig.PREVIEW_UNLOCK_ALL,
+            ) {
+                searchStatus.TopAppBarAnim(backgroundColor = Color.Transparent) {
                     TopAppBar(
-                        color = barColor,
+                        color = Color.Transparent,
                         title = stringResource(R.string.settings_sulog),
                         navigationIcon = {
                             IconButton(
@@ -198,6 +199,7 @@ fun SulogScreenMiuix(
                                 val showFilterPopup = remember { mutableStateOf(false) }
                                 OverlayListPopup(
                                     show = showFilterPopup.value,
+                                    enableWindowDim = false,
                                     popupPositionProvider = ListPopupDefaults.MenuPositionProvider,
                                     alignment = PopupPositionProvider.Align.TopEnd,
                                     onDismissRequest = {
@@ -264,7 +266,23 @@ fun SulogScreenMiuix(
         popupHost = {
             searchStatus.SearchPager(
                 onSearchStatusChange = ::onSearchStatusChange,
-                defaultResult = {},
+                // 未输入关键词时先显示完整日志，避免展开搜索后只剩一张白纸。
+                defaultResult = {
+                    val imeBottomPadding = WindowInsets.ime.asPaddingValues().calculateBottomPadding()
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .overScrollVertical(),
+                    ) {
+                        item { Spacer(Modifier.height(6.dp)) }
+                        sulogEntriesSection(
+                            entries = state.entries,
+                            errorMessage = state.errorMessage,
+                            onEntryClick = { selectedEntry = it },
+                        )
+                        item { Spacer(Modifier.height(imeBottomPadding)) }
+                    }
+                },
                 searchBarTopPadding = dynamicTopPadding,
             ) {
                 val imeBottomPadding = WindowInsets.ime.asPaddingValues().calculateBottomPadding()
@@ -329,13 +347,11 @@ fun SulogScreenMiuix(
                         }
 
                         item {
-                            Card(cornerRadius = XcRadius.md, 
+                            Xc8Panel(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(horizontal = 12.dp)
-                                    .padding(bottom = 12.dp)
-                                    .xGlassBody(backdrop = backdrop, shape = Xc.shapes.md),
-                                colors = CardDefaults.defaultColors(color = Color.Transparent),
+                                    .padding(bottom = 12.dp),
                             ) {
                                 Xc8Dropdown(
                                     title = stringResource(R.string.sulog_log_files),
@@ -355,7 +371,6 @@ fun SulogScreenMiuix(
                         sulogEntriesSection(
                             entries = state.visibleEntries,
                             errorMessage = state.errorMessage,
-                            backdrop = backdrop,
                             onEntryClick = { selectedEntry = it },
                         )
 
@@ -421,7 +436,7 @@ private fun SulogStatusSection(
                                 // 这张告警卡的底已经是 dangerTint，按钮再用同色就糊成
                                 // 一整块，所以这里走实心危险色 + 白字，保住行动号召的分量。
                                 color = Xc.colors.danger,
-                                textColor = Xc.colors.onSemanticSolid,
+                                textColor = Xc.colors.onDangerSolid,
                             ),
                         )
                     },
@@ -436,7 +451,6 @@ private fun SulogStatusSection(
 private fun LazyListScope.sulogEntriesSection(
     entries: List<SulogEntry>,
     errorMessage: String?,
-    backdrop: LayerBackdrop? = null,
     onEntryClick: (SulogEntry) -> Unit,
 ) {
     // 与 entries 一一对应的稳定 key。放在 when 之前算一次，两个分支都不重复计算。
@@ -460,7 +474,6 @@ private fun LazyListScope.sulogEntriesSection(
             val place = if (reduced) null else tween<IntOffset>(XcMotionDefault.listIn)
             SulogEntryCard(
                 entry = entry,
-                backdrop = backdrop,
                 onClick = { onEntryClick(entry) },
                 modifier = Modifier.animateItem(
                     fadeInSpec = fade,
@@ -492,22 +505,18 @@ private fun stableEntryKeys(entries: List<SulogEntry>): List<String> {
 private fun SulogEntryCard(
     entry: SulogEntry,
     modifier: Modifier = Modifier,
-    backdrop: LayerBackdrop? = null,
     onClick: () -> Unit,
 ) {
-    Card(cornerRadius = XcRadius.md, 
+    Xc8Panel(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp)
             .padding(bottom = 12.dp)
-            .xGlassBody(backdrop = backdrop, shape = Xc.shapes.md),
-        colors = CardDefaults.defaultColors(color = Color.Transparent),
-        onClick = onClick,
-        showIndication = true,
-        insideMargin = PaddingValues(16.dp),
+            .clickable(onClick = onClick),
     ) {
         val layoutDirection = LocalLayoutDirection.current
         Row(
+            modifier = Modifier.padding(16.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(
@@ -544,9 +553,9 @@ private fun SulogEntryCard(
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     val colors = listOf(
-                        colorScheme.primary to colorScheme.onPrimary,
-                        colorScheme.secondaryContainer to colorScheme.onSecondaryContainer,
-                        colorScheme.tertiaryContainer to colorScheme.onTertiaryContainer,
+                        Xc.colors.accent to Xc.colors.onAccent,
+                        Xc.colors.successTint to Xc.colors.onSuccessTint,
+                        Xc.colors.warningTint to Xc.colors.onWarningTint,
                     )
                     sulogEntrySummaryTags(entry).forEachIndexed { index, tag ->
                         val (bg, fg) = colors.getOrElse(index) { colors.last() }

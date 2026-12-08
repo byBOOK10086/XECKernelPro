@@ -23,7 +23,8 @@ object XcPaletteReduced {
     val paperMuted = Color(0xFFF2F5F1)
     val ink = Color(0xFF29332E)
     val inkSecondary = Color(0xFF4E5A52)
-    val muted = Color(0xFF87928B)
+    // 4.5:1 以上：旧的 #87928B 在 #F7F8F6 上只有 3.03:1，12–13sp 辅助文字读不清。
+    val muted = Color(0xFF667069)
     val line = Color(0xFFE9EDE9)
 
     /** 主色三档：图标底 / 选中态 / 强调文字。 */

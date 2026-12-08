@@ -181,7 +181,7 @@ fun StoreHomePage(
             }
 
             item(key = "footer", contentType = "footer") {
-                StoreFooter(state = state, onRefresh = actions.refresh)
+                StoreFooter(state = state)
             }
         }
     }
@@ -358,7 +358,7 @@ private fun StoreHomeSkeleton() {
 
 /** 页脚：数据源、上次更新时间、缓存提示 —— 商店的"透明度"放这里。 */
 @Composable
-internal fun StoreFooter(state: StoreState, onRefresh: () -> Unit) {
+internal fun StoreFooter(state: StoreState) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -405,20 +405,6 @@ internal fun StoreFooter(state: StoreState, onRefresh: () -> Unit) {
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(top = 2.dp),
-            )
-        }
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = 10.dp),
-            horizontalArrangement = Arrangement.Center,
-        ) {
-            StoreActionButton(
-                label = stringResource(R.string.themes_refresh),
-                primary = false,
-                enabled = !state.loading && !state.refreshing,
-                onClick = onRefresh,
-                height = 34.dp,
             )
         }
     }

@@ -89,9 +89,9 @@ data class SettingsScreenActions(
     val onOpenWallpaper: () -> Unit,
     val onOpenProfileTemplate: () -> Unit,
     val onOpenRemoteAssistant: () -> Unit,
+    /** GhostLock 提权 / 越狱控制台。 */
+    val onOpenPrivilege: () -> Unit,
     val onOpenTools: () -> Unit,
-    val onOpenJailbreak: () -> Unit,
-    val onOpenHmaOss: () -> Unit,
     /** 打开 SUSFS 管理页。 */
     val onOpenSusfs: () -> Unit,
     val onSetSuCompatMode: (Int) -> Unit,

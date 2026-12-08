@@ -408,7 +408,7 @@ private fun DetailHeader(theme: StoreTheme) {
                 else -> StoreBadge(
                     text = priceText(theme.priceCents),
                     background = Xc.colors.accent,
-                    contentColor = Xc.colors.onSemanticSolid,
+                    contentColor = Xc.colors.onAccent,
                 )
             }
         }

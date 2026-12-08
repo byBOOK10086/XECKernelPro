@@ -31,6 +31,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.Dp
@@ -110,11 +111,16 @@ fun XGlassDialog(
         val usableHeight = maxHeight - safeArea.calculateTopPadding() - safeArea.calculateBottomPadding()
         val panelMaxHeight = minOf(usableHeight * 0.9f, 640.dp)
 
-        // 遮罩：点空白处关闭
+        // 遮罩：点空白处关闭。backdropScrim 是 95% 的纸色/墨色，直接铺在
+        // 全屏上会变成一层实心“雾”；对话框只需要标准半透明黑纱。
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Xc.colors.backdropScrim.copy(alpha = scrimAlpha))
+                .background(
+                    Color.Black.copy(
+                        alpha = (if (Xc.colors.isDark) 0.52f else 0.32f) * scrimAlpha,
+                    )
+                )
                 .pointerInput(Unit) {
                     detectTapGestures { onDismissRequest() }
                 },
