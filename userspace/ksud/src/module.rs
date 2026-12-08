@@ -61,7 +61,8 @@ pub fn builtin_set_spoof(value: &str) -> Result<&'static str> {
 
     let path = Path::new(defs::BOOTSTATE_FLAG_PATH);
     if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir).with_context(|| format!("Failed to create {}", dir.display()))?;
+        std::fs::create_dir_all(dir)
+            .with_context(|| format!("Failed to create {}", dir.display()))?;
     }
     // 关闭必须写显式的 "0"：文件缺失现在是"开启"，删文件会把开关重新打开。
     std::fs::write(path, if on { "1\n" } else { "0\n" })
