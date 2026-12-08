@@ -88,14 +88,14 @@ const fn resetprop() -> ResetProp {
 /// 显式关闭 = 文件内容为 0/off/false/no/disable/disabled。未知文本按关闭处理，
 /// 避免损坏的开关文件悄悄打开伪装。
 pub fn enabled() -> bool {
-    fs::read_to_string(defs::BOOTSTATE_FLAG_PATH)
-        .ok()
-        .map_or(true, |value| {
-            matches!(
-                value.trim().to_ascii_lowercase().as_str(),
-                "1" | "on" | "true" | "yes" | "enable" | "enabled"
-            )
-        })
+    // 文件缺失 = 开启（缺省启用）；只有显式关闭值才返回 false。
+    let Ok(value) = fs::read_to_string(defs::BOOTSTATE_FLAG_PATH) else {
+        return true;
+    };
+    matches!(
+        value.trim().to_ascii_lowercase().as_str(),
+        "1" | "on" | "true" | "yes" | "enable" | "enabled"
+    )
 }
 
 /// Rewrite the boot-state properties to the locked view. Never fails the boot:
