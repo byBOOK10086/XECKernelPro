@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -78,6 +79,9 @@ fun ThemeStoreScreen(
     )
 
     val layoutDirection = LocalLayoutDirection.current
+    // 底部安全区这里不统一消费：根部底栏、压栈的详情操作栏和搜索页各自
+    // navigationBarsPadding（见下方 StoreBottomBar 与 store/*.kt），
+    // 根容器再补一次的话，带 bar 的页面会被顶高一个手势区。
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -85,7 +89,6 @@ fun ThemeStoreScreen(
                 top = innerPadding.calculateTopPadding(),
                 start = innerPadding.calculateStartPadding(layoutDirection),
                 end = innerPadding.calculateEndPadding(layoutDirection),
-                bottom = innerPadding.calculateBottomPadding(),
             ),
     ) {
         val isRoot = state.route.isRoot
@@ -138,7 +141,12 @@ private fun StoreTopBar(state: StoreState, actions: StoreActions) {
     }
 }
 
-/** 底栏：推荐 / 分类 / 排行 / 我的（下载、已安装、收藏都归在「我的」）。 */
+/**
+ * 底栏：推荐 / 分类 / 排行 / 我的（下载、已安装、收藏都归在「我的」）。
+ *
+ * 底部手势区由底栏自己吃（navigationBarsPadding 放在 background 之后、padding 之前，
+ * 底色一路铺到屏幕底边），ThemeStoreScreen 的根 Column 不再统一补 bottom。
+ */
 @Composable
 private fun StoreBottomBar(state: StoreState, actions: StoreActions) {
     val route = state.route
@@ -153,6 +161,7 @@ private fun StoreBottomBar(state: StoreState, actions: StoreActions) {
             modifier = Modifier
                 .fillMaxWidth()
                 .background(Xc.colors.surface)
+                .navigationBarsPadding()
                 .padding(top = 6.dp, bottom = 5.dp),
             horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically,

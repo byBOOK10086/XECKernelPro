@@ -390,8 +390,8 @@ fun StoreBannerCarousel(
                         .fillMaxSize()
                         .background(
                             Brush.verticalGradient(
-                                0.42f to Color.Transparent,
-                                1f to Color.Black.copy(alpha = 0.62f),
+                                0.45f to Color.Transparent,
+                                1f to Color.Black.copy(alpha = 0.74f),
                             )
                         ),
                 )
@@ -557,8 +557,8 @@ fun StoreShelfCard(
                         .fillMaxWidth()
                         .background(
                             Brush.verticalGradient(
-                                0f to Color.Transparent,
-                                1f to Color.Black.copy(alpha = 0.62f),
+                                0.62f to Color.Transparent,
+                                1f to Color.Black.copy(alpha = 0.68f),
                             )
                         )
                         .padding(horizontal = 8.dp, vertical = 7.dp),

@@ -19,21 +19,11 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Apps
-import androidx.compose.material.icons.rounded.Badge
-import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Info
-import androidx.compose.material.icons.rounded.Palette
-import androidx.compose.material.icons.rounded.Person
-import androidx.compose.material.icons.rounded.Star
-import androidx.compose.material.icons.rounded.Style
-import androidx.compose.material.icons.rounded.Wallpaper
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -50,9 +40,10 @@ import top.yukonga.miuix.kmp.blur.LayerBackdrop
 /**
  * 推荐页（商店首页）—— 对齐小米/HyperOS 主题商店的推荐页：
  *
- * 精选轮播（图内页点）→ 金刚区（分类圆标）→ 运营分区横排货架 → 热门榜单 Top3 →
- * 双列瀑布卡片 → 页脚（数据源/更新时间）。
+ * 精选轮播（图内页点）→ 运营分区横排货架 → 热门榜单 Top3 → 双列瀑布卡片 →
+ * 页脚（数据源/更新时间）。
  *
+ * 首页不画金刚区：那排快捷入口与底栏四个 Tab 完全重复（PR #26 已删除）。
  * 所有分区都来自索引本身：索引没写 sections 就不硬造，榜单只用真实下载量，
  * 页脚把数据源与上次更新时间摊开（商店的"透明度"）。
  */
@@ -94,10 +85,8 @@ fun StoreHomePage(
                 )
             }
 
-            item(key = "shortcuts", contentType = "shortcuts") {
-                StoreShortcutRow(entries = homeShortcuts(state = state, actions = actions))
-            }
-
+            // 金刚区不再画：这一排快捷入口（全部/分类/排行/我的）和底栏四个 Tab 完全重复，
+            // 只会把轮播往下顶。PR #26 的结论是首页不画快捷入口，这里跟随删除。
             if (state.fromCache || state.errorCode != null) {
                 item(key = "status", contentType = "status") {
                     StoreStatusBar(state = state, onRetry = actions.refresh)
@@ -236,78 +225,6 @@ private fun StoreStatusBar(state: StoreState, onRetry: () -> Unit) {
                 .padding(horizontal = 8.dp, vertical = 2.dp),
         )
     }
-}
-
-/**
- * 金刚区入口：全部 + 索引里真实出现过的分类（最多 3 个）+ 榜单/我的兜底。
- *
- * 分类不是写死的常量：索引里没有「字体」这个分类，商店就不该画一个点了没结果的字体入口。
- */
-@Composable
-private fun homeShortcuts(state: StoreState, actions: StoreActions): List<StoreShortcut> {
-    val tints = shortcutTints()
-    val entries = ArrayList<StoreShortcut>(5)
-    entries += StoreShortcut(
-        id = "all",
-        label = stringResource(R.string.store_filters_all),
-        icon = Icons.Rounded.Apps,
-        tint = tints[0],
-        onClick = {
-            actions.resetFilters()
-            actions.open(StoreRoute.Browse)
-        },
-    )
-    state.catalog.presentCategories().take(3).forEachIndexed { index, category ->
-        entries += StoreShortcut(
-            id = category,
-            label = categoryLabel(category),
-            icon = categoryIcon(category),
-            tint = tints[(index + 1) % tints.size],
-            onClick = {
-                actions.resetFilters()
-                actions.setCategory(category)
-                actions.open(StoreRoute.Browse)
-            },
-        )
-    }
-    if (entries.size < 5) {
-        entries += StoreShortcut(
-            id = "rank",
-            label = stringResource(R.string.store_tab_rank),
-            icon = Icons.Rounded.Star,
-            tint = tints[3 % tints.size],
-            onClick = { actions.open(StoreRoute.Rank) },
-        )
-    }
-    if (entries.size < 5) {
-        entries += StoreShortcut(
-            id = "mine",
-            label = stringResource(R.string.store_tab_mine),
-            icon = Icons.Rounded.Person,
-            tint = tints[4 % tints.size],
-            onClick = { actions.open(StoreRoute.Library) },
-        )
-    }
-    return entries
-}
-
-/** 金刚区图标的底色：全部取自语义令牌，换主题时整排跟着变。 */
-@Composable
-private fun shortcutTints(): List<Color> = listOf(
-    Xc.colors.accent,
-    Xc.colors.warning,
-    Xc.colors.success,
-    Xc.colors.accent,
-    Xc.colors.warning,
-)
-
-/** 分类 id → 金刚区图标。 */
-private fun categoryIcon(category: String): ImageVector = when (category) {
-    StoreTheme.CATEGORY_COLORS -> Icons.Rounded.Palette
-    StoreTheme.CATEGORY_BADGE -> Icons.Rounded.Badge
-    StoreTheme.CATEGORY_FONT -> Icons.Rounded.Description
-    StoreTheme.CATEGORY_WALLPAPER -> Icons.Rounded.Wallpaper
-    else -> Icons.Rounded.Style
 }
 
 /** 首屏骨架：轮播 + 金刚区 + 两列卡片。 */

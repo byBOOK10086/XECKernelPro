@@ -149,38 +149,50 @@ fun ThemeScreenMiuix(
                     val target = state.tab.coerceIn(0, tabs.lastIndex)
                     if (pagerState.currentPage != target) pagerState.animateScrollToPage(target)
                 }
+                // 顶栏与 TabRow 已经在 Column 里消费过；页面只补 4dp 呼吸和左右 inset。
+                // 底部安全区按 Tab 分开补：商店页的根部底栏 / 详情操作栏 / 搜索页各自
+                // navigationBarsPadding（见 ui/screen/theme/store/），根容器再叠一次就会把
+                // 带 bar 的页面顶高一个手势区；「我的」与「编辑器」没有底栏，仍要在这里补。
+                val pageStart = innerPadding.calculateStartPadding(layoutDirection)
+                val pageEnd = innerPadding.calculateEndPadding(layoutDirection)
+                val pageBottom = innerPadding.calculateBottomPadding()
+                val storePadding = PaddingValues(
+                    top = 4.dp,
+                    start = pageStart,
+                    end = pageEnd,
+                    bottom = pageBottom,
+                )
+                val tabPadding = PaddingValues(
+                    top = 4.dp,
+                    start = pageStart,
+                    end = pageEnd,
+                    bottom = pageBottom +
+                        WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding(),
+                )
                 HorizontalPager(
                     state = pagerState,
                     modifier = Modifier.fillMaxSize(),
                     userScrollEnabled = true,
                 ) { page ->
-                    // 顶栏与 TabRow 已经在 Column 里消费过；页面只补 4dp 呼吸和底部 inset。
-                    val padding = PaddingValues(
-                        top = 4.dp,
-                        start = innerPadding.calculateStartPadding(layoutDirection),
-                        end = innerPadding.calculateEndPadding(layoutDirection),
-                        bottom = innerPadding.calculateBottomPadding() +
-                            WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding(),
-                    )
                     when (page) {
                         0 -> ThemeStoreTab(
                             state = state,
                             actions = actions,
-                            innerPadding = padding,
+                            innerPadding = storePadding,
                             backdrop = backdrop,
                         )
 
                         1 -> MyThemesTab(
                             state = state,
                             actions = actions,
-                            innerPadding = padding,
+                            innerPadding = tabPadding,
                             backdrop = backdrop,
                         )
 
                         else -> ThemeEditorTab(
                             state = state,
                             actions = actions,
-                            innerPadding = padding,
+                            innerPadding = tabPadding,
                             backdrop = backdrop,
                         )
                     }

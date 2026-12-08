@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -625,7 +626,12 @@ private fun DetailText(
     }
 }
 
-/** 底部操作栏：收藏 + 大号 CTA（下载/更新/应用/取消/重试，下载中按钮本身就是进度条）。 */
+/**
+ * 底部操作栏：收藏 + 大号 CTA（下载/更新/应用/取消/重试，下载中按钮本身就是进度条）。
+ *
+ * 详情页是沉浸页（没有商店底栏），底部手势区由这条 bar 自己吃 navigationBarsPadding：
+ * 放在 background 之后、padding 之前，底色才能铺到手势区下面。
+ */
 @Composable
 private fun DetailActionBar(
     theme: StoreTheme,
@@ -639,6 +645,7 @@ private fun DetailActionBar(
         modifier = Modifier
             .fillMaxWidth()
             .background(Xc.colors.surface)
+            .navigationBarsPadding()
             .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -58,9 +59,13 @@ fun StoreSearchPage(state: StoreState, actions: StoreActions) {
         // 进页面就把焦点给输入框（键盘会自己起来）；拿不到焦点也不是错误，静默跳过。
         runCatching { focusRequester.requestFocus() }
     }
-    // 底部 inset 由 ThemeStoreScreen 的根 Column 统一消费（innerPadding.bottom），
-    // 这里不再叠 navigationBarsPadding，否则底栏/内容会被顶高一个手势区。
-    Column(modifier = Modifier.fillMaxSize()) {
+    // 搜索是压栈页，不画商店底栏；底部安全区由本页自己吃，ThemeStoreScreen 的根
+    // Column 不再统一补 bottom，否则这里会叠成两个手势区。
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .navigationBarsPadding(),
+    ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
