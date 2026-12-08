@@ -115,3 +115,29 @@ app uid 读伪造页：1  0 1 0 1   （legacy initial，符合 5.10）
    - 让 OMK 的 `device_locked`/`verified_boot_state` 与 bootstate 锁定视图同源；
    - 或换用能保证 `RootOfTrust(704)` 输出 3 级（locked+verified）的引擎实现；
    - 并确认 `att_a01_boot_status`/`attestation_root_of_trust` 读取的是同一份证明。
+
+## 6. 最深一层的根因（2026-12-08 20:58 定位）
+
+`ta-enhanced keybox validate` 对**随包 keybox**（`userspace/ksud/builtin/tricky_store/keybox.xml`，sha `4a9726b5…`）的判定：
+
+```
+ok: false
+EC  key: chain_valid=false  key_match="mismatched"
+         errors: ["chain verification failed: hop 0 -> 1",
+                  "private key present but unparseable (encrypted PKCS#8, unsupported curve, or corrupt)"]
+RSA key: chain_valid=true   key_match="mismatched"
+         errors: ["private key present but unparseable (...)"]
+```
+
+**`key_match=mismatched` 意味着 keybox 里的私钥与叶证书不配对，这个箱子根本无法签出有效证明。**
+回退箱 `fallback58` 也是同样的 `key_match=mismatched`（仅链有效期更长）。
+
+因此 OMK 引擎拿这份 keybox 只能失败回退到真实 TEE → Maple 读到 `deviceLocked=false` → 与已锁定的 cmdline 矛盾 → `证明与启动命令行不符`/`TEE验证状态异常`/`引导锁状态分级`/`TEE启动状态侧信道` 全部报红。
+
+**结论：TEE 链的根因不是 KMI、不是 ksud、也不是 bootstate，而是随包 keybox 的私钥与证书不匹配（数据问题）。**
+
+要满足「装到别的设备也不再出现」需要同时做两件事：
+1. 换一份 **私钥与叶证书匹配** 的 keybox（这是供应链问题，仓库里现有两份都不合格）。
+2. 在 `scripts/check_keybox_freshness.py` / keybox 引入流程里加 `key_match` 校验，杜绝再随包发一份签不出证明的箱子。
+
+代码侧本轮已把 4 项中「命令行半边」修好并真机验证；剩下 4 项 TEE 卡在 keybox 数据上。
