@@ -118,6 +118,25 @@ pub struct ValidationReport {
     pub errors: Vec<String>,
 }
 
+impl ValidationReport {
+    pub fn failure_summary(&self) -> String {
+        self.errors
+            .iter()
+            .cloned()
+            .chain(self.keys.iter().filter(|key| !key.ok).map(|key| {
+                format!(
+                    "Keybox#{}/Key#{} ({}): {}",
+                    key.keybox_index,
+                    key.key_index,
+                    key.algorithm,
+                    key.errors.join("; ")
+                )
+            }))
+            .collect::<Vec<_>>()
+            .join(" | ")
+    }
+}
+
 /// keybox 到期告警窗口（天）。低于它就不再让验机工具走伪造链。
 pub const EXPIRY_WARN_DAYS: i64 = 14;
 
@@ -148,20 +167,29 @@ fn embedded_revocation() -> Revocation {
     }
 }
 
-fn validate_full_with_revocation(
+fn validate_full_with_revocation(data: &[u8], revocation: Revocation) -> Result<ValidationReport> {
+    validate_with_anchors(data, revocation, trust_anchors())
+}
+
+fn validate_with_anchors(
     data: &[u8],
     revocation: Revocation,
+    anchors: &[(KeyboxRootType, Vec<u8>)],
 ) -> Result<ValidationReport> {
     if data.is_empty() {
         bail!("keybox data is empty");
     }
     if data.len() > MAX_KEYBOX_BYTES {
-        bail!("keybox data exceeds {MAX_KEYBOX_BYTES} byte cap ({} bytes)", data.len());
+        bail!(
+            "keybox data exceeds {MAX_KEYBOX_BYTES} byte cap ({} bytes)",
+            data.len()
+        );
     }
     let xml = std::str::from_utf8(data).context("keybox data is not valid UTF-8")?;
 
-    let attestation: xml_model::AndroidAttestation =
-        quick_xml::de::from_str(xml).context("keybox XML parse failed")?;
+    check_xml_document(xml)?;
+    let attestation: xml_model::AndroidAttestation = quick_xml::de::from_str(xml)
+        .map_err(|error| anyhow!("keybox XML parse failed: {error}"))?;
     if attestation.keyboxes.is_empty() {
         bail!("no <Keybox> elements found");
     }
@@ -173,21 +201,39 @@ fn validate_full_with_revocation(
         .cloned()
         .unwrap_or_default();
 
+    let mut errors = Vec::new();
+    check_declared_count(
+        attestation.declared.as_ref(),
+        attestation.keyboxes.len(),
+        "NumberOfKeyboxes",
+        &mut errors,
+    );
     let mut keys = Vec::new();
     for (kb_idx, keybox) in attestation.keyboxes.iter().enumerate() {
+        if keybox.keys.is_empty() {
+            errors.push(format!("Keybox#{} has no Key elements", kb_idx + 1));
+        }
         for (k_idx, key) in keybox.keys.iter().enumerate() {
-            keys.push(check_key(kb_idx + 1, k_idx + 1, keybox, key, &entries_map));
+            keys.push(check_key(
+                kb_idx + 1,
+                k_idx + 1,
+                keybox,
+                key,
+                &entries_map,
+                anchors,
+            ));
         }
     }
     if keys.is_empty() {
         bail!("no <Key> elements found in any <Keybox>");
     }
 
-    let ok = keys.iter().any(|k| k.ok);
-    let leaf_days_left = keys.iter().filter(|k| k.ok).map(|k| k.days_left).min();
+    // Callers install the entire document; one healthy key cannot approve its siblings.
+    let ok = errors.is_empty() && keys.iter().all(|k| k.ok);
+    let leaf_days_left = ok.then(|| keys.iter().map(|k| k.days_left).min()).flatten();
     let expires_soon = leaf_days_left
         .map(|days| days < EXPIRY_WARN_DAYS)
-        .unwrap_or(false);
+        .unwrap_or(true);
     Ok(ValidationReport {
         ok,
         leaf_days_left,
@@ -195,8 +241,50 @@ fn validate_full_with_revocation(
         revocation_source: revocation.source,
         revocation_online_error: revocation.online_error,
         keys,
-        errors: Vec::new(),
+        errors,
     })
+}
+
+fn check_xml_document(xml: &str) -> Result<()> {
+    use quick_xml::events::Event;
+    let mut reader = quick_xml::Reader::from_str(xml);
+    let mut depth = 0usize;
+    let mut seen_root = false;
+    loop {
+        let event = reader
+            .read_event()
+            .map_err(|error| anyhow!("keybox XML parse failed: {error}"))?;
+        match event {
+            Event::Start(ref tag) | Event::Empty(ref tag) => {
+                if depth == 0 {
+                    if seen_root || tag.name().as_ref() != b"AndroidAttestation" {
+                        bail!("keybox XML must have exactly one AndroidAttestation root");
+                    }
+                    seen_root = true;
+                }
+                if matches!(event, Event::Start(_)) {
+                    depth += 1;
+                }
+            }
+            Event::End(_) => {
+                depth = depth
+                    .checked_sub(1)
+                    .ok_or_else(|| anyhow!("keybox XML has an unexpected closing element"))?
+            }
+            Event::Text(text) if depth == 0 && !text.iter().all(u8::is_ascii_whitespace) => {
+                bail!("keybox XML has text outside its root");
+            }
+            Event::CData(_) if depth == 0 => bail!("keybox XML has CDATA outside its root"),
+            Event::DocType(_) => bail!("keybox XML DTDs are not supported"),
+            Event::Eof => {
+                if !seen_root || depth != 0 {
+                    bail!("keybox XML has a missing or unclosed root element");
+                }
+                return Ok(());
+            }
+            _ => {}
+        }
+    }
 }
 
 pub fn validate(data: &[u8]) -> Result<()> {
@@ -204,30 +292,24 @@ pub fn validate(data: &[u8]) -> Result<()> {
     if report.ok {
         return Ok(());
     }
-    let messages: Vec<String> = report
-        .keys
-        .iter()
-        .filter(|k| !k.ok)
-        .map(|k| format!("Keybox#{}/Key#{} ({}): {}", k.keybox_index, k.key_index, k.algorithm, k.errors.join("; ")))
-        .collect();
-    bail!("keybox validation failed: {}", messages.join(" | "))
+    bail!("keybox validation failed: {}", report.failure_summary())
 }
 
 pub fn validate_file(path: &Path) -> Result<()> {
-    let data = std::fs::read(path)
-        .with_context(|| format!("reading keybox file {}", path.display()))?;
+    let data =
+        std::fs::read(path).with_context(|| format!("reading keybox file {}", path.display()))?;
     validate(&data)
 }
 
 pub fn validate_file_full(path: &Path) -> Result<ValidationReport> {
-    let data = std::fs::read(path)
-        .with_context(|| format!("reading keybox file {}", path.display()))?;
+    let data =
+        std::fs::read(path).with_context(|| format!("reading keybox file {}", path.display()))?;
     validate_full(&data)
 }
 
 pub fn validate_file_full_offline(path: &Path) -> Result<ValidationReport> {
-    let data = std::fs::read(path)
-        .with_context(|| format!("reading keybox file {}", path.display()))?;
+    let data =
+        std::fs::read(path).with_context(|| format!("reading keybox file {}", path.display()))?;
     validate_full_offline(&data)
 }
 
@@ -236,6 +318,8 @@ mod xml_model {
 
     #[derive(Debug, Deserialize)]
     pub struct AndroidAttestation {
+        #[serde(rename = "NumberOfKeyboxes", default)]
+        pub declared: Option<TextNode>,
         #[serde(rename = "Keybox", default)]
         pub keyboxes: Vec<Keybox>,
     }
@@ -281,12 +365,32 @@ mod xml_model {
     }
 }
 
+fn check_declared_count(
+    declared: Option<&xml_model::TextNode>,
+    actual: usize,
+    name: &str,
+    errors: &mut Vec<String>,
+) {
+    let Some(node) = declared else {
+        errors.push(format!("{name} is missing"));
+        return;
+    };
+    match node.text.trim().parse::<usize>() {
+        Ok(count) if count == actual => {}
+        Ok(count) => errors.push(format!(
+            "{name} declared={count} differs from actual={actual}"
+        )),
+        Err(_) => errors.push(format!("{name} must be a non-negative integer")),
+    }
+}
+
 fn check_key(
     keybox_index: usize,
     key_index: usize,
     keybox: &xml_model::Keybox,
     key: &xml_model::Key,
     entries: &serde_json::Map<String, serde_json::Value>,
+    anchors: &[(KeyboxRootType, Vec<u8>)],
 ) -> KeyReport {
     let device_id = if keybox.device_id.is_empty() {
         "Unknown".to_string()
@@ -328,47 +432,49 @@ fn check_key(
         }
     };
 
-    let pem_certs: Vec<String> = chain
-        .certificates
-        .iter()
-        .filter(|c| c.format.eq_ignore_ascii_case("pem"))
-        .map(|c| c.text.trim().to_string())
-        .filter(|s| !s.is_empty())
-        .collect();
+    let mut pem_certs = Vec::new();
+    for (index, cert) in chain.certificates.iter().enumerate() {
+        if !cert.format.eq_ignore_ascii_case("pem") || cert.text.trim().is_empty() {
+            report.errors.push(format!(
+                "certificate #{} must contain non-empty PEM data with format=pem",
+                index + 1
+            ));
+        }
+        pem_certs.push(cert.text.trim().to_string());
+    }
     if pem_certs.is_empty() {
-        report.errors.push("no Certificate[@format=\"pem\"] entries in chain".to_string());
+        report
+            .errors
+            .push("no Certificate[@format=\"pem\"] entries in chain".to_string());
         return report;
     }
 
     let der_certs = match decode_pem_chain(&pem_certs) {
         Ok(v) => v,
         Err(e) => {
-            report.errors.push(format!("PEM decode failed: {e}"));
+            report.errors.push(format!("PEM decode failed: {e:#}"));
             return report;
         }
     };
     report.chain_len = der_certs.len();
 
-    if let Some(declared) = chain
-        .declared
-        .as_ref()
-        .and_then(|n| n.text.trim().parse::<usize>().ok())
-    {
-        if declared != der_certs.len() {
-            report.errors.push(format!(
-                "NumberOfCertificates declared={declared} differs from actual={}",
-                der_certs.len()
-            ));
-        }
-    }
+    check_declared_count(
+        chain.declared.as_ref(),
+        der_certs.len(),
+        "NumberOfCertificates",
+        &mut report.errors,
+    );
 
     let parsed: Result<Vec<X509Certificate<'_>>> = der_certs
         .iter()
         .enumerate()
         .map(|(idx, der)| {
-            X509Certificate::from_der(der)
-                .map(|(_, cert)| cert)
-                .map_err(|e| anyhow!("certificate #{} ASN.1 parse failed: {}", idx + 1, e))
+            let (remaining, cert) = X509Certificate::from_der(der)
+                .map_err(|e| anyhow!("certificate #{} ASN.1 parse failed: {}", idx + 1, e))?;
+            if !remaining.is_empty() {
+                bail!("certificate #{} has trailing DER data", idx + 1);
+            }
+            Ok(cert)
         })
         .collect();
     let certs = match parsed {
@@ -380,7 +486,9 @@ fn check_key(
     };
 
     let (Some(leaf), Some(root)) = (certs.first(), certs.last()) else {
-        report.errors.push("certificate chain is empty after parsing".to_string());
+        report
+            .errors
+            .push("certificate chain is empty after parsing".to_string());
         return report;
     };
 
@@ -408,11 +516,13 @@ fn check_key(
     } else {
         match verify_chain(&certs) {
             Ok(()) => report.chain_valid = true,
-            Err(e) => report.errors.push(format!("chain verification failed: {e}")),
+            Err(e) => report
+                .errors
+                .push(format!("chain verification failed: {e:#}")),
         }
     }
 
-    report.root_type = detect_root_type(root);
+    report.root_type = detect_root_type(root, anchors);
     if report.root_type == KeyboxRootType::Unknown {
         report
             .errors
@@ -426,10 +536,35 @@ fn check_key(
 
     report.key_match = match key.private_key.as_ref().map(|n| n.text.trim()) {
         Some(pem) if !pem.is_empty() => match_private_key(pem, leaf, &mut report.errors),
-        _ => KeyMatch::Skipped,
+        _ => {
+            report
+                .errors
+                .push("missing or empty PrivateKey".to_string());
+            KeyMatch::Skipped
+        }
     };
+    if report.key_match == KeyMatch::Mismatched {
+        report
+            .errors
+            .push("private key could not be matched to the leaf certificate".to_string());
+    }
+
+    let leaf_algorithm = leaf.public_key().algorithm.algorithm.to_id_string();
+    let algorithm_matches = match key.algorithm.trim().to_ascii_lowercase().as_str() {
+        "ec" | "ecdsa" => leaf_algorithm == "1.2.840.10045.2.1",
+        "rsa" => leaf_algorithm == "1.2.840.113549.1.1.1",
+        _ => false,
+    };
+    if !algorithm_matches {
+        report
+            .errors
+            .push("Key algorithm is unsupported or does not match the leaf public key".to_string());
+    }
 
     if let Some((sn, reason)) = lookup_revocation(&certs, entries) {
+        report
+            .errors
+            .push(format!("certificate serial {sn} is revoked: {reason}"));
         report.revocation_serial = Some(sn);
         report.revocation_reason = Some(reason);
     }
@@ -437,7 +572,9 @@ fn check_key(
     report.ok = report.chain_valid
         && report.validity_ok
         && report.root_type != KeyboxRootType::Unknown
-        && report.key_match != KeyMatch::Mismatched;
+        && report.key_match == KeyMatch::Matched
+        && report.revocation_reason.is_none()
+        && report.errors.is_empty();
 
     report
 }
@@ -448,15 +585,20 @@ fn check_validity(leaf: &X509Certificate<'_>, errors: &mut Vec<String>) -> bool 
         .map(|d| d.as_secs())
         .unwrap_or(0);
     if now_secs < PRE_NTP_EPOCH_SECS {
-        errors.push("system clock pre-2020, skipping cert validity check".to_string());
-        return true;
+        errors
+            .push("system clock pre-2020; certificate validity cannot be established".to_string());
+        return false;
     }
     let now = ASN1Time::now();
     let v = leaf.validity();
-    v.not_before <= now && now <= v.not_after
+    let valid = v.not_before <= now && now <= v.not_after;
+    if !valid {
+        errors.push("leaf certificate is outside its validity window".to_string());
+    }
+    valid
 }
 
-/// 只回答"现在是否在有效期内"，不写错误（给链上其余证书用，预 NTP 时一律 true）。
+/// Check the remaining certificates without adding per-certificate diagnostics.
 ///
 /// XECKernel Pro 本地新增（2026-11-10）：上游只验**叶子**证书的有效期，
 /// `verify_chain` 又只比签名和 issuer/subject ⇒ 一份"签名链完整、但中间证书或根证书
@@ -467,7 +609,7 @@ fn within_validity(cert: &X509Certificate<'_>) -> bool {
         .map(|d| d.as_secs())
         .unwrap_or(0);
     if now_secs < PRE_NTP_EPOCH_SECS {
-        return true;
+        return false;
     }
     let now = ASN1Time::now();
     let v = cert.validity();
@@ -478,8 +620,7 @@ fn verify_chain(certs: &[X509Certificate<'_>]) -> Result<()> {
     for (idx, window) in certs.windows(2).enumerate() {
         let son = &window[0];
         let father = &window[1];
-        verify_link(son, father)
-            .with_context(|| format!("hop {} -> {}", idx, idx + 1))?;
+        verify_link(son, father).with_context(|| format!("hop {} -> {}", idx, idx + 1))?;
     }
     Ok(())
 }
@@ -500,7 +641,13 @@ fn verify_link(son: &X509Certificate<'_>, father: &X509Certificate<'_>) -> Resul
     let father_pubkey_inner = father.public_key().subject_public_key.data.as_ref();
     let father_pubkey_alg = &father.public_key().algorithm;
 
-    verify_signature(&sig_alg_oid, father_pubkey_alg, father_pubkey_inner, tbs, sig)
+    verify_signature(
+        &sig_alg_oid,
+        father_pubkey_alg,
+        father_pubkey_inner,
+        tbs,
+        sig,
+    )
 }
 
 fn verify_signature(
@@ -525,10 +672,12 @@ fn verify_signature(
         OID_RSA_SHA512 => do_verify(&signature::RSA_PKCS1_2048_8192_SHA512),
         OID_ECDSA_SHA256 => match curve_oid(pubkey_alg).as_deref() {
             Some(OID_CURVE_P256) => do_verify(&signature::ECDSA_P256_SHA256_ASN1),
+            Some(OID_CURVE_P384) => do_verify(&signature::ECDSA_P384_SHA256_ASN1),
             Some(other) => bail!("ECDSA-SHA256 with unsupported curve OID {other}"),
             None => bail!("ECDSA-SHA256 missing curve OID"),
         },
         OID_ECDSA_SHA384 => match curve_oid(pubkey_alg).as_deref() {
+            Some(OID_CURVE_P256) => do_verify(&signature::ECDSA_P256_SHA384_ASN1),
             Some(OID_CURVE_P384) => do_verify(&signature::ECDSA_P384_SHA384_ASN1),
             Some(other) => bail!("ECDSA-SHA384 with unsupported curve OID {other}"),
             None => bail!("ECDSA-SHA384 missing curve OID"),
@@ -544,10 +693,12 @@ fn curve_oid(alg: &AlgorithmIdentifier<'_>) -> Option<String> {
     params.as_oid().ok().map(|oid| oid.to_id_string())
 }
 
-fn detect_root_type(root: &X509Certificate<'_>) -> KeyboxRootType {
-    let root_inner = root.public_key().subject_public_key.data.as_ref();
-    for (kind, anchor_inner) in trust_anchors() {
-        if anchor_inner.as_slice() == root_inner {
+fn detect_root_type(
+    root: &X509Certificate<'_>,
+    anchors: &[(KeyboxRootType, Vec<u8>)],
+) -> KeyboxRootType {
+    for (kind, anchor_spki) in anchors {
+        if anchor_spki.as_slice() == root.public_key().raw {
             return *kind;
         }
     }
@@ -580,9 +731,12 @@ fn trust_anchors() -> &'static [(KeyboxRootType, Vec<u8>)] {
 fn parse_anchor(pem_bytes: &[u8]) -> Result<Vec<u8>> {
     let text = std::str::from_utf8(pem_bytes).context("anchor PEM is not valid UTF-8")?;
     let der = decode_pem_body(text).context("anchor PEM body decode failed")?;
-    let (_, spki) =
+    let (remaining, spki) =
         SubjectPublicKeyInfo::from_der(&der).map_err(|e| anyhow!("anchor SPKI parse: {e}"))?;
-    Ok(spki.subject_public_key.data.to_vec())
+    if !remaining.is_empty() {
+        bail!("anchor SPKI has trailing DER data");
+    }
+    Ok(spki.raw.to_vec())
 }
 
 fn match_private_key(
@@ -603,7 +757,10 @@ fn match_private_key(
         return verdict;
     }
 
-    errors.push("private key present but unparseable (encrypted PKCS#8, unsupported curve, or corrupt)".to_string());
+    errors.push(
+        "private key present but unparseable (encrypted PKCS#8, unsupported curve, or corrupt)"
+            .to_string(),
+    );
     KeyMatch::Mismatched
 }
 
@@ -674,15 +831,50 @@ fn lookup_revocation(
     if entries.is_empty() {
         return None;
     }
-    let leaf = certs.first()?;
-    let sn = format!("{:x}", leaf.tbs_certificate.serial);
-    let entry = entries.get(&sn)?;
-    let reason = entry
-        .get("reason")
-        .and_then(serde_json::Value::as_str)
-        .unwrap_or("UNKNOWN")
-        .to_string();
-    Some((sn, reason))
+    certs.iter().find_map(|cert| {
+        let sn = format!("{:x}", cert.tbs_certificate.serial);
+        // Google status.json indexes serials as decimal strings; older local
+        // feeds may use hexadecimal, so accept both representations.
+        let decimal = hex_to_decimal(&sn)?;
+        let entry = entries.get(&sn).or_else(|| entries.get(&decimal))?;
+        let reason = entry
+            .get("reason")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or("UNKNOWN")
+            .to_string();
+        Some((sn, reason))
+    })
+}
+
+fn hex_to_decimal(hex: &str) -> Option<String> {
+    let mut digits = vec![0u8];
+    for byte in hex.bytes() {
+        let mut carry = match byte {
+            b'0'..=b'9' => (byte - b'0') as u16,
+            b'a'..=b'f' => (byte - b'a' + 10) as u16,
+            b'A'..=b'F' => (byte - b'A' + 10) as u16,
+            _ => return None,
+        };
+        for digit in &mut digits {
+            let value = (*digit as u16) * 16 + carry;
+            *digit = (value % 10) as u8;
+            carry = value / 10;
+        }
+        while carry != 0 {
+            digits.push((carry % 10) as u8);
+            carry /= 10;
+        }
+    }
+    while digits.len() > 1 && digits.last() == Some(&0) {
+        digits.pop();
+    }
+    Some(
+        digits
+            .iter()
+            .rev()
+            .map(|digit| char::from(b'0' + digit))
+            .collect(),
+    )
 }
 
 #[derive(Clone)]
@@ -736,7 +928,10 @@ fn fetch_revocation_online() -> Result<serde_json::Value> {
         .build();
     let resp = agent
         .get(&url)
-        .set("Cache-Control", "max-age=0, no-cache, no-store, must-revalidate")
+        .set(
+            "Cache-Control",
+            "max-age=0, no-cache, no-store, must-revalidate",
+        )
         .set("Pragma", "no-cache")
         .set("Expires", "0")
         .call()
@@ -749,35 +944,49 @@ fn decode_pem_chain(pems: &[String]) -> Result<Vec<Vec<u8>>> {
     pems.iter()
         .enumerate()
         .map(|(idx, pem)| {
-            decode_pem_body(pem)
-                .with_context(|| format!("certificate #{} PEM decode", idx + 1))
+            decode_pem_body(pem).with_context(|| format!("certificate #{} PEM decode", idx + 1))
         })
         .collect()
 }
 
 fn decode_pem_body(pem: &str) -> Result<Vec<u8>> {
-    let mut in_body = false;
-    let mut started = false;
+    let mut label = None;
+    let mut ended = false;
     let mut body = String::new();
     for line in pem.lines() {
         let trimmed = line.trim();
-        if trimmed.starts_with("-----BEGIN") {
-            started = true;
-            in_body = true;
+        if trimmed.is_empty() {
             continue;
         }
-        if trimmed.starts_with("-----END") {
-            break;
+        if ended {
+            bail!("unexpected data after PEM footer");
         }
-        if in_body && !trimmed.is_empty() {
+        if label.is_none() {
+            label = trimmed
+                .strip_prefix("-----BEGIN ")
+                .and_then(|s| s.strip_suffix("-----"))
+                .filter(|s| !s.is_empty());
+            if label.is_none() {
+                bail!("no PEM header found");
+            }
+        } else if trimmed.starts_with("-----END ") {
+            if let Some(label) = label {
+                if trimmed != format!("-----END {label}-----") {
+                    bail!("PEM footer does not match header");
+                }
+            } else {
+                bail!("PEM footer does not match header");
+            }
+            ended = true;
+        } else {
             if body.len() + trimmed.len() > MAX_PEM_BODY_BYTES {
                 bail!("PEM body exceeds {MAX_PEM_BODY_BYTES} byte cap");
             }
             body.push_str(trimmed);
         }
     }
-    if !started {
-        bail!("no PEM header found");
+    if !ended || body.is_empty() {
+        bail!("PEM is missing its footer or body");
     }
     base64::engine::general_purpose::STANDARD
         .decode(body.as_bytes())
@@ -797,31 +1006,34 @@ mod tests {
 
     #[test]
     fn empty_data_rejected() {
-        assert!(validate(&[]).is_err());
+        assert!(validate_full_offline(&[]).is_err());
     }
 
     #[test]
     fn oversized_data_rejected() {
         let huge = vec![0u8; MAX_KEYBOX_BYTES + 1];
-        let err = validate(&huge).unwrap_err().to_string();
-        assert!(err.contains("byte cap"), "expected size cap error, got: {err}");
+        let err = validate_full_offline(&huge).unwrap_err().to_string();
+        assert!(
+            err.contains("byte cap"),
+            "expected size cap error, got: {err}"
+        );
     }
 
     #[test]
     fn non_utf8_rejected() {
-        assert!(validate(&[0xff, 0xfe, 0xfd]).is_err());
+        assert!(validate_full_offline(&[0xff, 0xfe, 0xfd]).is_err());
     }
 
     #[test]
     fn missing_keybox_rejected() {
         let xml = b"<?xml version=\"1.0\"?><AndroidAttestation></AndroidAttestation>";
-        assert!(validate(xml).is_err());
+        assert!(validate_full_offline(xml).is_err());
     }
 
     #[test]
     fn trust_anchors_load() {
         let anchors = trust_anchors();
-        assert_eq!(anchors.len(), 4, "all 4 trust anchors must parse");
+        assert_eq!(anchors.len(), 5, "all 5 trust anchors must parse");
         for (kind, inner) in anchors {
             assert!(!inner.is_empty(), "anchor {kind:?} has empty pubkey inner");
         }
@@ -831,7 +1043,10 @@ mod tests {
     fn embedded_revocation_parses() {
         let v: serde_json::Value =
             serde_json::from_slice(EMBEDDED_REVOCATION).expect("embedded status.json parses");
-        assert!(v.get("entries").is_some(), "embedded status.json has entries field");
+        assert!(
+            v.get("entries").is_some(),
+            "embedded status.json has entries field"
+        );
     }
 
     #[test]
@@ -870,7 +1085,9 @@ mod tests {
 
     #[test]
     fn ecdsa_p256_self_signed_link_verifies() {
-        use rcgen::{Certificate, CertificateParams, DistinguishedName, DnType, PKCS_ECDSA_P256_SHA256};
+        use rcgen::{
+            Certificate, CertificateParams, DistinguishedName, DnType, PKCS_ECDSA_P256_SHA256,
+        };
 
         let mut params = CertificateParams::default();
         params.alg = &PKCS_ECDSA_P256_SHA256;
@@ -901,6 +1118,33 @@ mod tests {
     }
 
     #[test]
+    fn p384_key_supports_sha256_and_sha384_signatures() {
+        use rcgen::{Certificate, CertificateParams, PKCS_ECDSA_P384_SHA384};
+        let pem =
+            include_str!("../../../../../tests/keybox-validation/testdata/p384-sha256-cert.pem");
+        let der = decode_pem_body(pem).expect("P-384/SHA-256 fixture PEM");
+        let (_, parsed) = X509Certificate::from_der(&der).unwrap();
+        let issuer_alg = &parsed.public_key().algorithm;
+        let curve = curve_oid(issuer_alg);
+        assert_eq!(curve.as_deref(), Some(OID_CURVE_P384));
+        verify_signature(
+            OID_ECDSA_SHA256,
+            issuer_alg,
+            parsed.public_key().subject_public_key.data.as_ref(),
+            parsed.tbs_certificate.as_ref(),
+            parsed.signature_value.data.as_ref(),
+        )
+        .expect("P-384/SHA-256 signatures can be verified with ring");
+
+        let mut params = CertificateParams::default();
+        params.alg = &PKCS_ECDSA_P384_SHA384;
+        let cert = Certificate::from_params(params).unwrap();
+        let der = cert.serialize_der().unwrap();
+        let (_, parsed) = X509Certificate::from_der(&der).unwrap();
+        verify_link(&parsed, &parsed).expect("P-384/SHA-384 signature verifies");
+    }
+
+    #[test]
     fn ecdsa_sha1_emits_ring_limit_error() {
         let dummy_alg = AlgorithmIdentifier {
             algorithm: oid_registry::OID_SIG_ED25519,
@@ -914,7 +1158,10 @@ mod tests {
 
     #[test]
     fn lookup_revocation_finds_serial() {
-        use rcgen::{Certificate, CertificateParams, DistinguishedName, DnType, PKCS_ECDSA_P256_SHA256, SerialNumber};
+        use rcgen::{
+            Certificate, CertificateParams, DistinguishedName, DnType, SerialNumber,
+            PKCS_ECDSA_P256_SHA256,
+        };
 
         let mut params = CertificateParams::default();
         params.alg = &PKCS_ECDSA_P256_SHA256;
@@ -941,8 +1188,48 @@ mod tests {
     }
 
     #[test]
+    fn lookup_revocation_accepts_google_decimal_serial_keys() {
+        use rcgen::{
+            Certificate, CertificateParams, DistinguishedName, DnType, SerialNumber,
+            PKCS_ECDSA_P256_SHA256,
+        };
+
+        let mut params = CertificateParams::default();
+        params.alg = &PKCS_ECDSA_P256_SHA256;
+        params.serial_number = Some(SerialNumber::from(0xdead_beefu64));
+        params.distinguished_name = DistinguishedName::new();
+        params
+            .distinguished_name
+            .push(DnType::CommonName, "decimal-test");
+        let cert = Certificate::from_params(params).expect("rcgen build");
+        let der = cert.serialize_der().expect("rcgen serialize");
+        let (_, parsed) = X509Certificate::from_der(&der).expect("x509 parse");
+
+        let mut entries = serde_json::Map::new();
+        entries.insert(
+            "3735928559".to_string(),
+            serde_json::json!({"reason": "KEY_COMPROMISE"}),
+        );
+        assert_eq!(
+            lookup_revocation(std::slice::from_ref(&parsed), &entries),
+            Some(("deadbeef".to_string(), "KEY_COMPROMISE".to_string()))
+        );
+    }
+
+    #[test]
+    fn hex_to_decimal_handles_full_x509_serial_width() {
+        assert_eq!(
+            hex_to_decimal("ffffffffffffffffffffffffffffffff").as_deref(),
+            Some("340282366920938463463374607431768211455")
+        );
+    }
+
+    #[test]
     fn lookup_revocation_returns_none_when_clean() {
-        use rcgen::{Certificate, CertificateParams, DistinguishedName, DnType, PKCS_ECDSA_P256_SHA256, SerialNumber};
+        use rcgen::{
+            Certificate, CertificateParams, DistinguishedName, DnType, SerialNumber,
+            PKCS_ECDSA_P256_SHA256,
+        };
 
         let mut params = CertificateParams::default();
         params.alg = &PKCS_ECDSA_P256_SHA256;
@@ -963,5 +1250,290 @@ mod tests {
             lookup_revocation(std::slice::from_ref(&parsed), &entries),
             None
         );
+    }
+
+    // These locally generated test CAs are injected only into this private helper;
+    // production entry points always use the embedded public trust anchors.
+    struct Fixture {
+        private: String,
+        certs: Vec<String>,
+        anchors: Vec<(KeyboxRootType, Vec<u8>)>,
+    }
+
+    impl Fixture {
+        fn new(expired_intermediate: bool) -> Self {
+            use rcgen::{
+                BasicConstraints, Certificate, CertificateParams, DnType, IsCa, SerialNumber,
+            };
+            let make_cert = |name: &str, serial, ca, expired| {
+                let mut params = CertificateParams::default();
+                params.distinguished_name.push(DnType::CommonName, name);
+                params.serial_number = Some(SerialNumber::from(serial));
+                if ca {
+                    params.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
+                }
+                if expired {
+                    params.not_before = rcgen::date_time_ymd(2000, 1, 1);
+                    params.not_after = rcgen::date_time_ymd(2001, 1, 1);
+                }
+                Certificate::from_params(params).unwrap()
+            };
+            let root = make_cert("test-root", 1u64, true, false);
+            let issuer = make_cert("test-issuer", 2u64, true, expired_intermediate);
+            let leaf = make_cert("test-leaf", 3u64, false, false);
+            let root_pem = root.serialize_pem().unwrap();
+            let root_der = decode_pem_body(&root_pem).unwrap();
+            let (_, parsed_root) = X509Certificate::from_der(&root_der).unwrap();
+            let anchor = parsed_root.public_key().raw.to_vec();
+            Self {
+                private: leaf.serialize_private_key_pem(),
+                certs: vec![
+                    leaf.serialize_pem_with_signer(&issuer).unwrap(),
+                    issuer.serialize_pem_with_signer(&root).unwrap(),
+                    root_pem,
+                ],
+                anchors: vec![(KeyboxRootType::AospEc, anchor)],
+            }
+        }
+
+        fn key_xml(&self) -> String {
+            let certificates = self
+                .certs
+                .iter()
+                .map(|pem| format!("<Certificate format=\"pem\">{pem}</Certificate>"))
+                .collect::<String>();
+            format!(
+                "<Key algorithm=\"ecdsa\"><PrivateKey format=\"pem\">{}</PrivateKey>\
+                <CertificateChain><NumberOfCertificates>3</NumberOfCertificates>{certificates}\
+                </CertificateChain></Key>",
+                self.private
+            )
+        }
+
+        fn report(&self, xml: &str, revoked: &[&str]) -> ValidationReport {
+            let entries: serde_json::Map<String, serde_json::Value> = revoked
+                .iter()
+                .map(|serial| {
+                    (
+                        serial.to_string(),
+                        serde_json::json!({"reason": "KEY_COMPROMISE"}),
+                    )
+                })
+                .collect();
+            validate_with_anchors(
+                xml.as_bytes(),
+                Revocation {
+                    source: RevocationSource::Embedded,
+                    online_error: None,
+                    data: serde_json::json!({"entries": entries}),
+                },
+                &self.anchors,
+            )
+            .unwrap()
+        }
+    }
+
+    fn document(keys: &str) -> String {
+        format!(
+            "<?xml version=\"1.0\"?><AndroidAttestation>\
+            <NumberOfKeyboxes>1</NumberOfKeyboxes><Keybox DeviceID=\"local-test\">\
+            {keys}</Keybox></AndroidAttestation>"
+        )
+    }
+
+    #[test]
+    fn complete_local_chain_and_key_pass() {
+        let fixture = Fixture::new(false);
+        let xml = document(&fixture.key_xml());
+        let report = fixture.report(&xml, &[]);
+        assert!(report.ok, "{}", report.failure_summary());
+        assert!(report.leaf_days_left.is_some());
+        assert_eq!(report.keys[0].key_match, KeyMatch::Matched);
+        // The test CA must remain untrusted by the production entry point.
+        assert!(!validate_full_offline(xml.as_bytes()).unwrap().ok);
+    }
+
+    #[test]
+    fn revoked_leaf_intermediate_and_root_each_reject_document() {
+        let fixture = Fixture::new(false);
+        let xml = document(&fixture.key_xml());
+        for serial in ["3", "2", "1"] {
+            let report = fixture.report(&xml, &[serial]);
+            assert!(!report.ok, "revoked serial {serial} accepted");
+            assert_eq!(report.keys[0].revocation_serial.as_deref(), Some(serial));
+            assert!(report.failure_summary().contains("KEY_COMPROMISE"));
+            assert!(report.leaf_days_left.is_none());
+            assert!(report.expires_soon);
+        }
+    }
+
+    #[test]
+    fn missing_empty_and_mismatched_private_keys_reject() {
+        let fixture = Fixture::new(false);
+        let key = fixture.key_xml();
+        for invalid in [
+            key.replace(&fixture.private, ""),
+            key.replace(
+                &format!(
+                    "<PrivateKey format=\"pem\">{}</PrivateKey>",
+                    fixture.private
+                ),
+                "",
+            ),
+            key.replace(&fixture.private, &Fixture::new(false).private),
+        ] {
+            let report = fixture.report(&document(&invalid), &[]);
+            assert!(!report.ok);
+            assert!(!report.keys[0].errors.is_empty());
+        }
+    }
+
+    #[test]
+    fn good_key_does_not_mask_a_broken_sibling_or_box() {
+        let fixture = Fixture::new(false);
+        let good = fixture.key_xml();
+        let bad = good.replace(&fixture.private, "");
+        assert!(!fixture.report(&document(&format!("{good}{bad}")), &[]).ok);
+        let two_boxes = document(&good)
+            .replace(
+                "</AndroidAttestation>",
+                &format!("<Keybox>{bad}</Keybox></AndroidAttestation>"),
+            )
+            .replace("<NumberOfKeyboxes>1", "<NumberOfKeyboxes>2");
+        assert!(!fixture.report(&two_boxes, &[]).ok);
+        let empty_box = document(&good)
+            .replace("</AndroidAttestation>", "<Keybox/></AndroidAttestation>")
+            .replace("<NumberOfKeyboxes>1", "<NumberOfKeyboxes>2");
+        let report = fixture.report(&empty_box, &[]);
+        assert!(!report.ok);
+        assert!(report.failure_summary().contains("Keybox#2 has no Key"));
+    }
+
+    #[test]
+    fn missing_wrong_and_malformed_declared_counts_reject() {
+        let fixture = Fixture::new(false);
+        let xml = document(&fixture.key_xml());
+        for invalid in [
+            xml.replace("<NumberOfKeyboxes>1</NumberOfKeyboxes>", ""),
+            xml.replace("<NumberOfCertificates>3</NumberOfCertificates>", ""),
+            xml.replace("<NumberOfKeyboxes>1", "<NumberOfKeyboxes>2"),
+            xml.replace("<NumberOfKeyboxes>1", "<NumberOfKeyboxes>garbage"),
+            xml.replace("<NumberOfCertificates>3", "<NumberOfCertificates>2"),
+            xml.replace("<NumberOfCertificates>3", "<NumberOfCertificates>garbage"),
+        ] {
+            let report = fixture.report(&invalid, &[]);
+            assert!(!report.ok);
+            assert!(report.failure_summary().contains("NumberOf"));
+        }
+    }
+
+    #[test]
+    fn invalid_certificate_nodes_are_not_silently_filtered() {
+        let fixture = Fixture::new(false);
+        let xml = document(&fixture.key_xml());
+        for extra in [
+            "<Certificate format=\"der\">invalid</Certificate>",
+            "<Certificate format=\"pem\"></Certificate>",
+        ] {
+            let invalid = xml.replace(
+                "</CertificateChain>",
+                &format!("{extra}</CertificateChain>"),
+            );
+            let report = fixture.report(&invalid, &[]);
+            assert!(!report.ok);
+            assert!(report.failure_summary().contains("certificate #4"));
+        }
+    }
+
+    #[test]
+    fn certificate_with_trailing_der_data_rejects() {
+        let mut fixture = Fixture::new(false);
+        let mut der = decode_pem_body(&fixture.certs[0]).unwrap();
+        der.extend_from_slice(b"trailing");
+        let body = base64::engine::general_purpose::STANDARD.encode(der);
+        fixture.certs[0] =
+            format!("-----BEGIN CERTIFICATE-----\n{body}\n-----END CERTIFICATE-----");
+        let report = fixture.report(&document(&fixture.key_xml()), &[]);
+        assert!(!report.ok);
+        assert!(report.failure_summary().contains("trailing DER data"));
+    }
+
+    #[test]
+    fn expired_intermediate_rejects_even_when_leaf_is_current() {
+        let fixture = Fixture::new(true);
+        let report = fixture.report(&document(&fixture.key_xml()), &[]);
+        assert!(!report.ok);
+        assert!(report.keys[0].chain_valid);
+        assert!(report
+            .failure_summary()
+            .contains("certificate #2 is outside"));
+    }
+
+    #[test]
+    fn algorithm_must_match_leaf() {
+        let fixture = Fixture::new(false);
+        for algorithm in ["rsa", "unknown", ""] {
+            let xml = document(
+                &fixture
+                    .key_xml()
+                    .replace("algorithm=\"ecdsa\"", &format!("algorithm=\"{algorithm}\"")),
+            );
+            assert!(!fixture.report(&xml, &[]).ok);
+        }
+    }
+
+    #[test]
+    fn pem_requires_matching_footer_and_single_block() {
+        for pem in [
+            "-----BEGIN CERTIFICATE-----\nAAEC",
+            "-----BEGIN CERTIFICATE-----\nAAEC\n-----END PUBLIC KEY-----",
+            "-----BEGIN CERTIFICATE-----\nAAEC\n-----END CERTIFICATE-----\njunk",
+        ] {
+            assert!(decode_pem_body(pem).is_err());
+        }
+    }
+
+    #[test]
+    fn malformed_xml_preserves_specific_diagnostics() {
+        for xml in [
+            "<WrongRoot/>",
+            "<AndroidAttestation>",
+            "<AndroidAttestation/><AndroidAttestation/>",
+            "<!DOCTYPE AndroidAttestation><AndroidAttestation/>",
+            "text<AndroidAttestation/>",
+        ] {
+            assert!(validate_full_offline(xml.as_bytes()).is_err());
+        }
+        let error = validate_full_offline(b"<AndroidAttestation><Keybox></AndroidAttestation>")
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("keybox XML parse failed:"));
+        assert!(error.len() > "keybox XML parse failed:".len());
+    }
+
+    #[test]
+    fn xml_whitespace_comments_and_cdata_are_supported() {
+        let fixture = Fixture::new(false);
+        let xml = document(&fixture.key_xml())
+            .replace(
+                &fixture.private,
+                &format!("<![CDATA[{}]]>", fixture.private),
+            )
+            .replace("<Keybox ", "<!-- local fixture -->\n<Keybox ");
+        let report = fixture.report(&xml, &[]);
+        assert!(report.ok, "{}", report.failure_summary());
+    }
+
+    #[test]
+    fn sec1_ec_private_key_remains_supported() {
+        use p256::pkcs8::DecodePrivateKey;
+        let mut fixture = Fixture::new(false);
+        let key = p256::SecretKey::from_pkcs8_pem(&fixture.private).unwrap();
+        fixture.private = key
+            .to_sec1_pem(p256::pkcs8::LineEnding::LF)
+            .unwrap()
+            .to_string();
+        let report = fixture.report(&document(&fixture.key_xml()), &[]);
+        assert!(report.ok, "{}", report.failure_summary());
     }
 }
