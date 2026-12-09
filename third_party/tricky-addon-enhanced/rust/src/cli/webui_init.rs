@@ -1,6 +1,6 @@
+use crate::config::Config;
 use serde::Serialize;
 use std::path::Path;
-use crate::config::Config;
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 const KEYBOX_PATH: &str = "/data/adb/tricky_store/keybox.xml";
@@ -106,7 +106,11 @@ fn read_module_prop(key: &str) -> Option<String> {
 
 fn count_target_entries() -> u32 {
     std::fs::read_to_string(TARGET_PATH)
-        .map(|c| c.lines().filter(|l| !l.trim().is_empty() && !l.starts_with('#')).count() as u32)
+        .map(|c| {
+            c.lines()
+                .filter(|l| !l.trim().is_empty() && !l.starts_with('#'))
+                .count() as u32
+        })
         .unwrap_or(0)
 }
 
@@ -142,14 +146,20 @@ fn check_keybox() -> (bool, String, Vec<String>) {
                 .map(|k| k.root_type.as_snake_case().to_string())
                 .unwrap_or_else(|| "unknown".into());
             let errors: Vec<String> = report
-                .keys
+                .errors
                 .iter()
-                .filter(|k| !k.ok)
-                .flat_map(|k| k.errors.clone())
+                .cloned()
+                .chain(
+                    report
+                        .keys
+                        .iter()
+                        .filter(|k| !k.ok)
+                        .flat_map(|k| k.errors.clone()),
+                )
                 .collect();
             (report.ok, root_type, errors)
         }
-        Err(e) => (false, "unknown".into(), vec![e.to_string()]),
+        Err(e) => (false, "unknown".into(), vec![format!("{e:#}")]),
     }
 }
 
@@ -167,21 +177,44 @@ fn detect_aosp_device() -> bool {
 
 fn build_conflicts(cfg: &Config) -> ConflictReport {
     if !cfg.conflict.enabled {
-        return ConflictReport { modules: Vec::new(), apps: Vec::new() };
+        return ConflictReport {
+            modules: Vec::new(),
+            apps: Vec::new(),
+        };
     }
     let status = match crate::conflict::check_all(false) {
         Ok(s) => s,
-        Err(_) => return ConflictReport { modules: Vec::new(), apps: Vec::new() },
+        Err(_) => {
+            return ConflictReport {
+                modules: Vec::new(),
+                apps: Vec::new(),
+            }
+        }
     };
 
-    let mut modules: Vec<ConflictModule> = status.aggressive_conflicts.iter()
-        .map(|id| ConflictModule { id: id.clone(), name: id.clone(), reason: "aggressive".into() })
+    let mut modules: Vec<ConflictModule> = status
+        .aggressive_conflicts
+        .iter()
+        .map(|id| ConflictModule {
+            id: id.clone(),
+            name: id.clone(),
+            reason: "aggressive".into(),
+        })
         .collect();
-    modules.extend(status.regular_conflicts.iter()
-        .map(|id| ConflictModule { id: id.clone(), name: id.clone(), reason: "regular".into() }));
+    modules.extend(status.regular_conflicts.iter().map(|id| ConflictModule {
+        id: id.clone(),
+        name: id.clone(),
+        reason: "regular".into(),
+    }));
 
-    let apps: Vec<ConflictApp> = status.app_conflicts.iter()
-        .map(|pkg| ConflictApp { package_name: pkg.clone(), name: pkg.clone(), reason: "conflicting app".into() })
+    let apps: Vec<ConflictApp> = status
+        .app_conflicts
+        .iter()
+        .map(|pkg| ConflictApp {
+            package_name: pkg.clone(),
+            name: pkg.clone(),
+            reason: "conflicting app".into(),
+        })
         .collect();
 
     ConflictReport { modules, apps }
@@ -198,12 +231,12 @@ pub fn handle_webui_init(cfg: &Config) -> anyhow::Result<()> {
         .map(|h| h.trim().len() == 64 && h.trim().chars().all(|c| c.is_ascii_hexdigit()))
         .unwrap_or(false);
 
-    let restart_count = crate::health::read_state()
-        .map(|s| s.restarts).unwrap_or(0);
+    let restart_count = crate::health::read_state().map(|s| s.restarts).unwrap_or(0);
 
-    let ts_prop = std::fs::read_to_string("/data/adb/modules/tricky_store/module.prop")
-        .unwrap_or_default();
-    let ts_ver: u32 = ts_prop.lines()
+    let ts_prop =
+        std::fs::read_to_string("/data/adb/modules/tricky_store/module.prop").unwrap_or_default();
+    let ts_ver: u32 = ts_prop
+        .lines()
         .find(|l| l.starts_with("versionCode="))
         .and_then(|l| l.split_once('=')?.1.trim().parse().ok())
         .unwrap_or(0);
@@ -224,7 +257,9 @@ pub fn handle_webui_init(cfg: &Config) -> anyhow::Result<()> {
             id: read_module_prop("id").unwrap_or_else(|| "TA_enhanced".into()),
             name: read_module_prop("name").unwrap_or_else(|| "Tricky Addon Enhanced".into()),
             version: read_module_prop("version").unwrap_or_else(|| format!("v{VERSION}")),
-            version_code: read_module_prop("versionCode").and_then(|v| v.parse().ok()).unwrap_or(0),
+            version_code: read_module_prop("versionCode")
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(0),
             author: read_module_prop("author").unwrap_or_else(|| "KOWX712, Enginex0".into()),
         },
         config: cfg.clone(),
@@ -232,7 +267,11 @@ pub fn handle_webui_init(cfg: &Config) -> anyhow::Result<()> {
             engine_running,
             active_apps: total,
             total_targeted: total,
-            keybox_label: if kb_valid { cfg.keybox.source.clone() } else { "none".into() },
+            keybox_label: if kb_valid {
+                cfg.keybox.source.clone()
+            } else {
+                "none".into()
+            },
             patch_level: system.clone(),
             vbhash_active,
             engine,
@@ -245,7 +284,11 @@ pub fn handle_webui_init(cfg: &Config) -> anyhow::Result<()> {
         conflicts: build_conflicts(cfg),
         keybox: KeyboxInfo {
             valid: kb_valid,
-            source: if kb_valid { cfg.keybox.source.clone() } else { "none".into() },
+            source: if kb_valid {
+                cfg.keybox.source.clone()
+            } else {
+                "none".into()
+            },
             root_type: kb_root_type,
             last_fetch: None,
             validation_errors: kb_errors,

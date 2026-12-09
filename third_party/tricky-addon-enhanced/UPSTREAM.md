@@ -47,6 +47,15 @@ CI（`.github/workflows/ksud.yml` → `.github/scripts/build-builtin-modules.sh`
 
 ## 本地修改（GPL-3.0 §5(a) 标注）
 
+2026-12-09：`validate.rs` 修复整份文件的校验判定：全链检查吊销且吊销即拒绝；
+缺失私钥、错误数量声明、非 PEM/空证书节点、算法不匹配、DER 尾随数据均拒绝；
+不再用一把健康密钥掩盖其余无效密钥。XML/PEM 结构与有效期错误保留具体诊断，
+`mod.rs` 和 `cli/webui_init.rs` 同时展示文档级错误。系统时钟未同步时不宣称证书有效。
+`tests/keybox-validation` 直接编译生产校验器，使用临时生成的本地证书运行离线回归；
+不更换生产密钥或修改 OhMyKeymint 引擎。
+同日复现发现随包 EC 链使用 P-384/SHA-256，该合法组合原先不在 Rust 验签分派表中，
+已补齐 P-384/SHA-256、P-256/SHA-384 验证，并对 P-384 两种 SHA 组合添加回归。
+
 | 文件 | 改动 | 日期 | 理由 |
 |---|---|---|---|
 | `rust/src/automation/watcher.rs` | `refresh_root_manager` 的包名匹配加 `"KSU" => "com.xecpro.kernel"` | 2026-11-09 | 本仓管理器包名不是上游的，force-stop 会打错应用 |
