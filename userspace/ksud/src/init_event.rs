@@ -317,6 +317,11 @@ pub fn run_stage(stage: &str, wait: ScriptWait) {
         return;
     }
 
+    if utils::is_safe_mode() {
+        warn!("safe mode, skip {stage} scripts");
+        return;
+    }
+
     // 安全闸门：只有真正解锁（flash.locked=0 + verifiedbootstate=orange/red +
     // vbmeta=unlocked）才允许引擎表运行；未解锁（含免解/环境隐藏TEE/临时）时
     // 所有引擎关闭，SUSFS 不在引擎表里、不受影响。
@@ -324,10 +329,9 @@ pub fn run_stage(stage: &str, wait: ScriptWait) {
         info!("bootloader gate: locked -> engine table disabled (SUSFS unaffected)");
     }
 
-    // 「引擎强制拉起」：内置 TEE 引擎是纯用户态 ptrace 注入，不是内核模块，不属于
-    // "安全模式里不许加载模块"那条禁令；Magisk 残留也不该挡住它（内置引擎本来就会
-    // 让外部副本让位）。所以 service 阶段只要引擎开关是开的、载荷确定可执行，就在
-    // 闸门命中时也直接拉起 —— 不再要求 force-boot 标记先被点过。
+    // 「引擎强制拉起」：Magisk 残留会阻止普通模块阶段，但不会阻止用户明确启用的
+    // 内置 TEE 引擎。安全模式则必须保持最小启动路径，不能因为这里的兜底分支重新
+    // 启动任何用户态引擎。
     //
     // 未命中闸门时走下面的正常路径（`builtin::exec_stage_script("service")`）；
     // 这里不能重复拉一次：`start_tee_engine` 会先停掉上一轮再起，紧接着的
@@ -335,13 +339,11 @@ pub fn run_stage(stage: &str, wait: ScriptWait) {
     if stage == "service"
         && crate::builtin::tee_engine_enabled()
         && crate::boot_gate::engines_allowed()
-        && (utils::has_magisk_installed() || utils::is_safe_mode())
+        && utils::has_magisk_installed()
     {
         match crate::builtin::engine_executable() {
             Ok(()) => {
-                warn!(
-                    "service stage gated (magisk/safe-mode): force-starting the bundled TEE engine"
-                );
+                warn!("Magisk detected: force-starting the bundled TEE engine");
                 match crate::builtin::start_tee_engine(false) {
                     Ok(report) => info!(
                         "forced engine start: pid={} injected={}",
@@ -354,11 +356,6 @@ pub fn run_stage(stage: &str, wait: ScriptWait) {
                 warn!("bundled TEE engine not executable, skip forced start: {error:#}");
             }
         }
-        return;
-    }
-
-    if crate::utils::is_safe_mode() {
-        warn!("safe mode, skip {stage} scripts");
         return;
     }
 

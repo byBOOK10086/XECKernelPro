@@ -14,8 +14,8 @@
     <string name="home_unsupported_reason">XECKernel Ultra only supports GKI kernels now, but you can patch the image for GKI devices.</string>
     <string name="home_device_model">Device model</string>
     <string name="home_tee_engine">TEE implementation</string>
-    <string name="home_tee_engine_value">Built-in · TEESimulator</string>
-    <string name="home_tee_engine_inactive">Built-in · TEESimulator (not injected)</string>
+    <string name="home_tee_engine_value">Built-in · Oh My Keymint</string>
+    <string name="home_tee_engine_inactive">Built-in · Oh My Keymint (not injected)</string>
     <string name="home_tee_engine_unknown">Not detected</string>
     <string name="home_kernel">Kernel version</string>
     <string name="home_manager_version">Manager version</string>
@@ -67,7 +67,7 @@
     <string name="hide_pack_dialog_use">Use</string>
     <string name="hide_pack_running">Deploying hidden environment, please keep the screen on…</string>
     <string name="hide_pack_step_extract">Unpacking resource bundle…</string>
-    <string name="hide_pack_step_modules">Flashing bundled modules (HMA / TEESimulator / Violet / LSPosed / SUSFS / brick-rescue)…</string>
+    <string name="hide_pack_step_modules">Flashing bundled modules (HMA / Oh My Keymint / Violet / LSPosed / SUSFS / brick-rescue)…</string>
     <string name="hide_pack_step_apks">Installing bundled apps…</string>
     <string name="hide_pack_step_tricky">Copying keybox.xml / security_patch.txt / target.txt to /data/adb/tricky_store/…</string>
     <string name="hide_pack_done">All done. The device will reboot in %1$d seconds…</string>

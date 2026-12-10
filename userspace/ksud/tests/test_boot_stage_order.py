@@ -83,6 +83,24 @@ class BootStageOrderTests(unittest.TestCase):
             boot_completed.index(manager),
         )
 
+    def test_safe_mode_returns_before_forced_engine_start(self):
+        source = SOURCE.read_text(encoding="utf-8")
+        stage = source.split("pub fn run_stage(", 1)[1].split("pub fn on_services()", 1)[0]
+        guard = re.search(
+            r'if (?:crate::)?utils::is_safe_mode\(\)\s*\{\s*'
+            r'warn!\("safe mode, skip \{stage\} scripts"\);\s*return;\s*\}',
+            stage,
+        )
+        self.assertIsNotNone(guard, "safe mode must return for every lifecycle stage")
+        for entry in (
+            "utils::has_magisk_installed()",
+            "crate::builtin::start_tee_engine(false)",
+            "crate::module::exec_common_scripts(",
+            "crate::builtin::exec_stage_script(stage, wait)",
+        ):
+            with self.subTest(entry=entry):
+                self.assertLess(guard.end(), stage.index(entry))
+
 
 if __name__ == "__main__":
     unittest.main()

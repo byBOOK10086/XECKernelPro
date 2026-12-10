@@ -21,7 +21,7 @@
   <a href="http://42.193.123.248/"><img alt="Website" src="https://img.shields.io/badge/website-42.193.123.248-60a5fa?style=flat-square"></a>
 </p>
 
-XECKernel Ultra is an independently maintained fork of [KernelSU](https://github.com/tiann/KernelSU): kernel-level `su`, a module system, per-app profiles, a built-in TEE engine, SUSFS, and a Jetpack Compose / Miuix manager that reports device health instead of hiding it. Kernel and userspace are built from source in CI; nothing is committed as a prebuilt binary.
+XECKernel Ultra is an independently maintained fork of [KernelSU](https://github.com/tiann/KernelSU): kernel-level `su`, a module system, per-app profiles, a built-in TEE engine, SUSFS, and a Jetpack Compose / Miuix manager that reports device health instead of hiding it. Kernel and userspace are built from source in CI. The bundled Oh My Keymint payload uses the upstream binaries and includes their corresponding source and licences.
 
 ## Why XEC
 
@@ -30,7 +30,7 @@ XECKernel Ultra is an independently maintained fork of [KernelSU](https://github
 | **XEC Score** | A deterministic, local-only health score. Nine checks — root, SELinux, SUSFS, TEE injection, daemon, LKM, UAPI, stability, running mode — add up to 100 points and a S/A/B/C/D rank. The card lists every check, so the number is explainable instead of magic. It also drives the home-screen widget. |
 | **A manager that reports state** | One dock with four destinations (Device, Superuser, Modules, Settings) and a Tools page for the score, the keybox pool, the engine WebUI, the stealth entry and a fingerprint self-check. No hidden corners: what the manager cannot verify, it does not claim. |
 | **Module backup & restore** | Pack `/data/adb/modules` (and the superuser allowlist) into a tar, restore into `modules_update`. A restore you dislike is cancelled by simply not rebooting. |
-| **TEE engine + keybox pool** | TEESimulator-RS is built in, with engine switches, diagnostics and a repair path in the manager. The keybox pool collects the built-in, on-device and downloaded boxes, checks certificate validity, and applies the one you pick. |
+| **TEE engine + keybox pool** | Oh My Keymint 1.3.0-7742865 is built in, with engine switches, diagnostics and a repair path in the manager. The keybox pool collects the built-in, on-device and downloaded boxes, validates certificate chains, and applies the selected box. |
 | **SUSFS** | Compiled into our GKI kernel images; LKM-mode devices get it from a loadable SUSFS module that the `xudc` daemon stages at boot. |
 | **KMI / LKM matrix** | One `kernelsu.ko` per KMI, built from source, plus GKI images with root and SUSFS compiled in — matrix below. |
 | **Themes** | Theme store, editor, colour palette and custom backgrounds (`.xectheme` packs), published from inside the manager. |
