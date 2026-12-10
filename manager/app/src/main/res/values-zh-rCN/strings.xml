@@ -14,8 +14,8 @@
     <string name="home_unsupported_reason">XECKernel Ultra 现在只支持 GKI 内核，但是你可以为 GKI 设备补丁镜像</string>
     <string name="home_device_model">设备型号</string>
     <string name="home_tee_engine">TEE 实现</string>
-    <string name="home_tee_engine_value">内置 · TEESimulator</string>
-    <string name="home_tee_engine_inactive">内置 · TEESimulator（未注入）</string>
+    <string name="home_tee_engine_value">内置 · Oh My Keymint</string>
+    <string name="home_tee_engine_inactive">内置 · Oh My Keymint（未注入）</string>
     <string name="home_tee_engine_unknown">未检测到</string>
     <string name="home_kernel">内核版本</string>
     <string name="home_manager_version">管理器版本</string>
@@ -56,7 +56,7 @@
     <string name="hide_pack_dialog_use">使用</string>
     <string name="hide_pack_running">正在部署隐藏环境，请保持屏幕常亮…</string>
     <string name="hide_pack_step_extract">解包资源文件…</string>
-    <string name="hide_pack_step_modules">刷入内置模块（HMA / TEESimulator / 紫罗兰 / LSPosed / SUSFS / 自动救砖）…</string>
+    <string name="hide_pack_step_modules">刷入内置模块（HMA / Oh My Keymint / 紫罗兰 / LSPosed / SUSFS / 自动救砖）…</string>
     <string name="hide_pack_step_apks">安装内置应用…</string>
     <string name="hide_pack_step_tricky">写入 keybox.xml / security_patch.txt / target.txt 到 /data/adb/tricky_store/…</string>
     <string name="hide_pack_done">全部完成，设备将在 %1$d 秒后自动重启…</string>

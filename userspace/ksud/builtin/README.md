@@ -2,10 +2,11 @@
 
 把需要内置的隐藏模块放在本目录下，每个模块一个子目录，目录名即模块 id。
 
-当前内置：`tricky_store`（TEESimulator-RS）与 `TA_enhanced`（Tricky Addon Enhanced），
-两者均为 GPL-3.0，**二进制产物由 CI 从 `third_party/` 下 vendored 的上游源码构建**
-（见各目录 `NOTICE.md` 与 `third_party/*/UPSTREAM.md`），本目录只提交脚本、配置与
-NOTICE，不提交任何未经源码构建的 GPL 二进制。原内置的 `susfs4ksu`（上游改为
+当前内置：`tricky_store`（运行期引擎为 Oh My Keymint 1.3.0-7742865）与 `TA_enhanced`（Tricky Addon Enhanced）。
+载体脚本按 GPL-3.0 分发。Oh My Keymint 载荷由 CI 从 `third_party/OhMyKeymint/module/`
+复制上游发行产物，附带对应源码及上游许可证；TA_enhanced 由 CI 从 vendored 源码构建。
+各组件的来源、许可和构建方式见对应的 `NOTICE.md` 与 `third_party/*/UPSTREAM.md`。
+原内置的 `susfs4ksu`（上游改为
 AGPL-3.0）与 `SelinuxFix`（上游无许可证）已按合规要求移除。
 
 ## 目录结构（与普通模块一致）
