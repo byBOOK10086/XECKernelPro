@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<AndroidAttestation>
+    <NumberOfKeyboxes>1</NumberOfKeyboxes>
+    <Keybox DeviceID="xec-local-selfsigned">
+        <Key algorithm="ecdsa">
+            <PrivateKey format="pem">
+-----BEGIN EC PRIVATE KEY-----
+MHcCAQEEIKIhRye9QoV+x+oTuY4DyzufLRvCvUyfp4g3bOLfbX3DoAoGCCqGSM49
+AwEHoUQDQgAEMZD0gFv2Oegmq8ver5oN+B3vCxGYzK9t5evg76X07/bkjq3tgZfq
+NLiiwLhGAdGLX933sRAGjkS3dHGWOT7/3A==
+-----END EC PRIVATE KEY-----
+            </PrivateKey>
+            <CertificateChain>
+                <NumberOfCertificates>2</NumberOfCertificates>
+                <Certificate format="pem">
+-----BEGIN CERTIFICATE-----
+MIIBPTCB46ADAgECAgh+0PLXt5qtTTAKBggqhkjOPQQDAjAcMRowGAYDVQQDDBFY
+RUMgTG9jYWwgUm9vdCBDQTAeFw0yNjEyMTAxMTM4MDJaFw0zMTEyMTAxMTM4MDJa
+MBsxGTAXBgNVBAMMEFhFQyBMb2NhbCBEZXZpY2UwWTATBgcqhkjOPQIBBggqhkjO
+PQMBBwNCAAQxkPSAW/Y56Cary96vmg34He8LEZjMr23l6+DvpfTv9uSOre2Bl+o0
+uKLAuEYB0Ytf3fexEAaORLd0cZY5Pv/coxAwDjAMBgNVHRMBAf8EAjAAMAoGCCqG
+SM49BAMCA0kAMEYCIQD4lqIQCi8Wbp5Cc87nTK5GSZ2a0EBQM3r7uv2rlRg1vAIh
+AMcRz6SlNGZpu638/3orlN3gfe0cbVIBjiX9FOLJmKTQ
+-----END CERTIFICATE-----
+                </Certificate>
+                <Certificate format="pem">
+-----BEGIN CERTIFICATE-----
+MIIBQDCB56ADAgECAggp/NofOluXPTAKBggqhkjOPQQDAjAcMRowGAYDVQQDDBFY
+RUMgTG9jYWwgUm9vdCBDQTAeFw0yNjEyMTAxMTM4MDJaFw0zNjEyMDgxMTM4MDJa
+MBwxGjAYBgNVBAMMEVhFQyBMb2NhbCBSb290IENBMFkwEwYHKoZIzj0CAQYIKoZI
+zj0DAQcDQgAEw0Uh87B+NOGW5orUcF2Wr4RPtBLNis0dbddORT3NaA3ulVg6T0Gm
+r6oKKTdCjlGmWb1d44JBShxBlWy7cQ53JaMTMBEwDwYDVR0TAQH/BAUwAwEB/zAK
+BggqhkjOPQQDAgNIADBFAiEAurKVzP5PCkRGTBEDZdbh8UXI2jccnyBEADfdDrap
+YNACIDG3NHI20swiFELKSHd+ycYUYv/2AWwcMzgF1Q0U4w+2
+-----END CERTIFICATE-----
+                </Certificate>
+            </CertificateChain>
+        </Key>
+    </Keybox>
+</AndroidAttestation>

@@ -277,13 +277,17 @@ chmod 644 "$_KB_LIVE" 2>/dev/null
 # 原子写（tmp + mv）：OMY 的 ConfigObserver 认 MOVED_TO / CLOSE_WRITE。
 _mirror_keybox_unlocked() {
     local tmp="$OMK/.keybox.xml.tmp.$$" live="$RUNTIME/keybox.xml"
+    # 镜像给 OMK 的必须是 EC-only 转换件（见 post-fs-data.sh 同名说明）。
+    local omksrc="$RUNTIME/keybox-omk.xml"
+    [ -f "$omksrc" ] || omksrc="$MODPATH/keybox-omk.xml"
+    [ -f "$omksrc" ] || omksrc="$live"
     [ -f "$live" ] || return 0
-    if [ -f "$_KB_OMK" ] && cmp -s "$live" "$_KB_OMK" 2>/dev/null && \
+    if [ -f "$_KB_OMK" ] && cmp -s "$omksrc" "$_KB_OMK" 2>/dev/null && \
        [ "$(stat -c %u "$_KB_OMK" 2>/dev/null)" = "1017" ] && \
        [ "$(stat -c %a "$_KB_OMK" 2>/dev/null)" = "600" ]; then
         return 0
     fi
-    cp -f "$live" "$tmp" 2>/dev/null || return 1
+    cp -f "$omksrc" "$tmp" 2>/dev/null || return 1
     chown 1017:1017 "$tmp" 2>/dev/null && chmod 0600 "$tmp" 2>/dev/null || { rm -f "$tmp"; return 1; }
     mv -f "$tmp" "$_KB_OMK" 2>/dev/null || { rm -f "$tmp"; return 1; }
     log_line "INFO keybox: mirrored to $OMK (DeviceID=$(_kb_device_id "$_KB_OMK") sha=$(_kb_sha "$_KB_OMK"))"
@@ -302,6 +306,13 @@ mkdir -p "$DATA" 2>/dev/null
 chmod 755 "$DATA" 2>/dev/null
 
 . "$MODPATH/engineconf.sh"
+. "$MODPATH/engine-gate.sh"
+# 用户定的三类状态（免解锁 / 伪回锁 / 已有别的 TEE 伪装）一律不启动、也不写 keybox。
+ENGINE_ALLOWED=1
+if ! engine_gate_check >/dev/null 2>&1; then
+    ENGINE_ALLOWED=0
+    log_line "INFO gate: $(engine_gate_check 2>&1) - engine not started, keybox not written"
+fi
 # 多箱选择：把池里"现在就能用"的那份落到 live（单箱），再镜像给引擎。
 # 失败不致命：live 仍是随包池，OMY 会取池里最后一份箱子，而发布门禁保证
 # "最后一份箱子可用"，所以这个失败路径也不会拿到过期链。
@@ -310,7 +321,7 @@ chmod 755 "$DATA" 2>/dev/null
 select_keybox_from_pool || install_last_box_from_pool || \
     log_line "WARN keybox: pool selection failed; keeping the bundled pool as the live copy"
 log_keybox_selection
-mirror_keybox
+[ "$ENGINE_ALLOWED" = "1" ] && mirror_keybox
 
 if [ ! -f "$RUNTIME/target.txt" ]; then
     stage_file "$MODPATH/target.txt" "$RUNTIME/target.txt" 644 || exit 1
@@ -412,8 +423,10 @@ _engine_injected() {
     sh "$MODPATH/injection-status.sh"
 }
 
-_start_engine keymint
-_start_engine injector
+if [ "$ENGINE_ALLOWED" = "1" ]; then
+    _start_engine keymint
+    _start_engine injector
+fi
 log_line "INFO engine $ENGINE_ID launched (keymint pid=$(_engine_pid), injector armed)"
 
 capture_engine_state() {

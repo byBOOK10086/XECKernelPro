@@ -64,6 +64,15 @@ done
 seed_keybox() {
     local src="$RUNTIME/keybox.xml" dst="$OMK/keybox.xml" tmp="$OMK/.keybox.xml.tmp.$$"
     [ -f "$src" ] || src="$MODPATH/keybox.xml"
+    # OMK 读的那一份必须用 EC-only 转换件：OMK 1.3.0 的 RSA 解析器会拒绝含 RSA 的箱子，
+    # 写进去会被它判为无效并反复重写回内置模板（fallback=true）。
+    [ -f "$RUNTIME/keybox-omk.xml" ] && src="$RUNTIME/keybox-omk.xml"
+    [ -f "$src" ] || { [ -f "$MODPATH/keybox-omk.xml" ] && src="$MODPATH/keybox-omk.xml"; }
+    # 闸门不过就不写（免解锁 / 伪回锁 / 已有别的 TEE 伪装）。
+    if [ -f "$MODPATH/engine-gate.sh" ]; then
+        . "$MODPATH/engine-gate.sh"
+        engine_gate_check >/dev/null 2>&1 || { log_line "INFO gate: keybox not mirrored"; return 0; }
+    fi
     [ -f "$src" ] || return 0
     if [ -f "$dst" ]; then
         cmp -s "$src" "$dst" 2>/dev/null && return 0

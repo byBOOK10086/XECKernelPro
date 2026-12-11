@@ -806,6 +806,7 @@
   "settings_kernel_umount_summary",
   "settings_key_color",
   "settings_key_color_default",
+  "settings_keybox_issue",
   "settings_mode_disable_always",
   "settings_mode_disable_until_reboot",
   "settings_mode_enable_by_default",

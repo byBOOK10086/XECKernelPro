@@ -32,6 +32,7 @@ import androidx.compose.material.icons.rounded.Handyman
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.LayersClear
 import androidx.compose.material.icons.rounded.Opacity
+import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Security
@@ -149,11 +150,7 @@ fun SettingPagerSuki(
         appearDone = true
     }
 
-    Box(
-        modifier = modifier
-            .fillMaxSize()
-            .background(Suki.colors.bg),
-    ) {
+    Box(modifier = modifier.fillMaxSize()) {
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
@@ -214,6 +211,12 @@ fun SettingPagerSuki(
                         leading = Icons.Rounded.Tune,
                         divider = false,
                         onClick = actions.onOpenMiuiX,
+                    )
+                    SukiRow(
+                        title = stringResource(R.string.settings_keybox_issue),
+                        subtitle = "本地自签 / 导入；写入前先过三道闸",
+                        leading = Icons.Rounded.Key,
+                        onClick = actions.onOpenKeyboxIssue,
                     )
                     SukiRow(
                         title = stringResource(id = R.string.settings_theme),

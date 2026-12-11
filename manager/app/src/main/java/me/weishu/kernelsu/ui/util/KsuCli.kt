@@ -976,6 +976,15 @@ fun installBoot(
     if (showReboot) { // because we decide do not update ksud when startActivity
         install() // install ksud here
     }
+    if (result.isSuccess) {
+        // 刷入 KMI 成功后：先过「三道墙」，再过则本地离线签发并安装 keybox。
+        // 这段是附加动作，任何失败都不影响刷机结论。
+        runCatching {
+            kotlinx.coroutines.runBlocking {
+                KeyboxAutoInstall.run(me.weishu.kernelsu.ksuApp)
+            }
+        }
+    }
     return FlashResult(result, showReboot)
 }
 

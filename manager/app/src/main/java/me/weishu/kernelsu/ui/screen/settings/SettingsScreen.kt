@@ -52,6 +52,7 @@ fun SettingPager(
         onSetPanelOpacity = viewModel::setPanelOpacity,
         onSetCheckModuleUpdate = viewModel::setCheckModuleUpdate,
         onOpenMiuiX = { navigator.push(Route.MiuiX) },
+        onOpenKeyboxIssue = { navigator.push(Route.KeyboxIssue) },
         onOpenTheme = { navigator.push(Route.ColorPalette) },
         // 主题商城/编辑器是独立一屏：调色屏改的是"当前外观"，主题屏管的是"整套皮肤"。
         onOpenThemes = { navigator.push(Route.Themes) },

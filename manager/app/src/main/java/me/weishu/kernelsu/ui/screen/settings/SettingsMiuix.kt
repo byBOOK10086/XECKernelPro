@@ -28,6 +28,7 @@ import androidx.compose.material.icons.rounded.Handyman
 import androidx.compose.material.icons.rounded.GetApp
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.LayersClear
+import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Security
@@ -208,6 +209,13 @@ fun SettingPagerMiuix(
                         )
                         // 2026-11-09 用户定案：安装/刷入入口不做在设置里 —— 首页那块
                         // 状态标题（内核未运行 / 已准备就绪 / 内核正常运行）本身就是入口。
+                        Xc8Row(
+                            title = stringResource(R.string.settings_keybox_issue),
+                            subtitle = "本地自签或导入；写入前先过三道闸",
+                            leading = Icons.Rounded.Key,
+                            onClick = actions.onOpenKeyboxIssue,
+                            trailing = { Xc8Chevron() },
+                        )
                         Xc8Row(
                             title = stringResource(id = R.string.settings_theme),
                             leading = Icons.Rounded.Palette,
