@@ -52,6 +52,9 @@ ALLOW_FILES = (
     # 官网生成器里有一段"历史 release 正文过滤"：老版本的更新说明里写过 KPM/
     # 防格机，站点需要在渲染时把这些行剔掉。这是展示层的过滤规则，不是装载面。
     'server/gen_site.py',
+    # 历史审计记录（合并 fresh-main 带入）：正文点名了当年 KPM 装载面的路径，
+    # 属于记录而非代码，按本脚本自己的约定加入允许清单。
+    'THIRD_ROUND_AUDIT.md',
 )
 
 SKIP_DIRS = {'.git', 'node_modules', 'target', 'build', '.gradle', '.idea'}
