@@ -20,14 +20,17 @@
 use std::ffi::CString;
 use std::fmt::Write as _;
 use std::fs;
-use std::io::Write;
-use std::os::fd::{AsRawFd, RawFd};
+use std::io::{ErrorKind, IoSliceMut, Write};
+use std::mem::MaybeUninit;
+use std::os::fd::{AsRawFd, OwnedFd, RawFd};
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::Path;
+use std::time::Duration;
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result, bail, ensure};
 use log::{info, warn};
+use rustix::net::{RecvAncillaryBuffer, RecvAncillaryMessage, RecvFlags, ReturnFlags, recvmsg};
 
 use crate::defs;
 
@@ -38,6 +41,7 @@ const DENIED: i32 = -1;
 const MAX_ARGS: usize = 64;
 const MAX_ARG_LEN: usize = 4096;
 const MAX_CWD_LEN: usize = 1024;
+const SOCKET_TIMEOUT: Duration = Duration::from_secs(5);
 /// Android 的 per-user uid 步长：`uid % PER_USER_RANGE` 就是 app id。
 const PER_USER_RANGE: u32 = 100_000;
 
@@ -307,6 +311,8 @@ fn peer_uid(stream: &UnixStream) -> Result<u32> {
 }
 
 fn handle_client(mut stream: UnixStream) -> Result<()> {
+    stream.set_read_timeout(Some(SOCKET_TIMEOUT))?;
+    stream.set_write_timeout(Some(SOCKET_TIMEOUT))?;
     let uid = peer_uid(&stream)?;
     let (payload, fds) = recv_request(&stream)?;
     let request = parse_request(&payload)?;
@@ -321,7 +327,7 @@ fn handle_client(mut stream: UnixStream) -> Result<()> {
         "xecpro daemon: uid {uid} 请求 root：{:?}（cwd={:?}）",
         request.args, request.cwd
     );
-    let status = spawn_root(&request, &fds)?;
+    let status = spawn_root(&request, fds)?;
     reply(&mut stream, status)
 }
 
@@ -339,49 +345,32 @@ struct Request {
 }
 
 /// 收一次带 SCM_RIGHTS 的请求：返回负载与三个 fd（stdin/stdout/stderr）。
-fn recv_request(stream: &UnixStream) -> Result<(Vec<u8>, [RawFd; 3])> {
+fn recv_request(stream: &UnixStream) -> Result<(Vec<u8>, [OwnedFd; 3])> {
     let mut buf = vec![0u8; 64 * 1024];
-    let mut cmsg_buf = [0u8; 128];
-    let mut iov = libc::iovec {
-        iov_base: buf.as_mut_ptr().cast::<libc::c_void>(),
-        iov_len: buf.len(),
-    };
-    let mut msg: libc::msghdr = unsafe { std::mem::zeroed() };
-    msg.msg_iov = &raw mut iov;
-    msg.msg_iovlen = 1;
-    msg.msg_control = cmsg_buf.as_mut_ptr().cast::<libc::c_void>();
-    msg.msg_controllen = cmsg_buf.len();
+    let mut control_storage = [MaybeUninit::uninit(); rustix::cmsg_space!(ScmRights(3))];
+    let mut control = RecvAncillaryBuffer::new(&mut control_storage);
+    let received = recvmsg(
+        stream,
+        &mut [IoSliceMut::new(&mut buf)],
+        &mut control,
+        RecvFlags::CMSG_CLOEXEC,
+    )
+    .context("接收 su 请求")?;
+    ensure!(
+        !received.flags.contains(ReturnFlags::CTRUNC),
+        "stdio fd 附件被截断"
+    );
+    buf.truncate(received.bytes);
 
-    let received = unsafe { libc::recvmsg(stream.as_raw_fd(), &raw mut msg, 0) };
-    if received < 0 {
-        bail!("recvmsg 失败：{}", std::io::Error::last_os_error());
-    }
-    buf.truncate(received as usize);
-
-    let mut fds = [-1 as RawFd; 3];
-    let mut count = 0usize;
-    unsafe {
-        let mut cmsg = libc::CMSG_FIRSTHDR(&raw const msg);
-        while !cmsg.is_null() {
-            if (*cmsg).cmsg_level == libc::SOL_SOCKET && (*cmsg).cmsg_type == libc::SCM_RIGHTS {
-                let data = libc::CMSG_DATA(cmsg).cast::<RawFd>();
-                let bytes = (*cmsg).cmsg_len - libc::CMSG_LEN(0) as usize;
-                let n = (bytes / std::mem::size_of::<RawFd>()).min(3 - count);
-                for i in 0..n {
-                    fds[count + i] = *data.add(i);
-                }
-                count += n;
-            }
-            cmsg = libc::CMSG_NXTHDR(&raw const msg, cmsg);
+    let mut fds = Vec::with_capacity(3);
+    for message in control.drain() {
+        if let RecvAncillaryMessage::ScmRights(rights) = message {
+            fds.extend(rights);
         }
     }
-    if count != 3 {
-        // 缺 fd 就没法把 stdio 接过去：关掉已收到的，明确报错
-        for fd in fds.iter().filter(|fd| **fd >= 0) {
-            unsafe { libc::close(*fd) };
-        }
-        bail!("请求里没有带齐 3 个 stdio fd（收到 {count} 个）");
-    }
+    let fds = fds.try_into().map_err(|fds: Vec<OwnedFd>| {
+        anyhow::anyhow!("预期 3 个 stdio fd，收到 {} 个", fds.len())
+    })?;
     Ok((buf, fds))
 }
 
@@ -470,8 +459,25 @@ fn resolve_command(args: &[String]) -> (String, Vec<String>) {
     }
 }
 
-fn spawn_root(request: &Request, fds: &[RawFd; 3]) -> Result<i32> {
+fn spawn_root(request: &Request, fds: [OwnedFd; 3]) -> Result<i32> {
     let (program, args) = resolve_command(&request.args);
+    let program = CString::new(program).context("无效的 su 程序路径")?;
+    let cwd = CString::new(request.cwd.as_str()).context("无效的 su 工作目录")?;
+    let exec_args = args
+        .into_iter()
+        .map(CString::new)
+        .collect::<std::result::Result<Vec<_>, _>>()
+        .context("无效的 su 参数")?;
+    let argument_ptrs: Vec<_> = std::iter::once(program.as_ptr())
+        .chain(exec_args.iter().map(|arg| arg.as_ptr()))
+        .chain(std::iter::once(std::ptr::null()))
+        .collect();
+    let env = build_env();
+    let envp: Vec<_> = env
+        .iter()
+        .map(|entry| entry.as_ptr())
+        .chain(std::iter::once(std::ptr::null()))
+        .collect();
 
     let pid = unsafe { libc::fork() };
     if pid < 0 {
@@ -481,36 +487,38 @@ fn spawn_root(request: &Request, fds: &[RawFd; 3]) -> Result<i32> {
         // 子进程：接上调用方的 stdio、换工作目录，然后 exec。
         unsafe {
             for (index, fd) in fds.iter().enumerate() {
-                libc::dup2(*fd, index as RawFd);
-                libc::close(*fd);
+                let target = index as RawFd;
+                let source = fd.as_raw_fd();
+                // dup2(fd, fd) preserves CLOEXEC when the receiver had a closed stdio slot.
+                let rc = if source == target {
+                    libc::fcntl(source, libc::F_SETFD, 0)
+                } else {
+                    libc::dup2(source, target)
+                };
+                if rc < 0 {
+                    libc::_exit(126);
+                }
             }
-            if !request.cwd.is_empty()
-                && let Ok(cwd) = CString::new(request.cwd.as_str())
-            {
+            if !cwd.as_bytes().is_empty() {
                 libc::chdir(cwd.as_ptr());
             }
-            let env = build_env();
-            let program_c = CString::new(program.clone()).unwrap_or_default();
-            let mut exec_argv: Vec<CString> = Vec::with_capacity(args.len() + 2);
-            exec_argv.push(CString::new(program.as_str()).unwrap_or_default());
-            for arg in &args {
-                exec_argv.push(CString::new(arg.as_str()).unwrap_or_default());
-            }
-            let mut argv_ptrs: Vec<*const libc::c_char> =
-                exec_argv.iter().map(|a| a.as_ptr()).collect();
-            argv_ptrs.push(std::ptr::null());
-            let env_ptrs: Vec<*const libc::c_char> = env.iter().map(|e| e.as_ptr()).collect();
-            libc::execve(program_c.as_ptr(), argv_ptrs.as_ptr(), env_ptrs.as_ptr());
+            libc::execve(program.as_ptr(), argument_ptrs.as_ptr(), envp.as_ptr());
             // exec 失败：用 _exit 而不是 exit，避免跑 daemon 的 atexit
             libc::_exit(127);
         }
     }
 
+    drop(fds);
     // 父进程：等它结束，把退出码/信号翻译成 shell 语义的返回值
     let mut status: libc::c_int = 0;
-    let waited = unsafe { libc::waitpid(pid, &raw mut status, 0) };
-    if waited < 0 {
-        bail!("waitpid 失败：{}", std::io::Error::last_os_error());
+    loop {
+        if unsafe { libc::waitpid(pid, &raw mut status, 0) } >= 0 {
+            break;
+        }
+        let error = std::io::Error::last_os_error();
+        if error.kind() != ErrorKind::Interrupted {
+            return Err(error).context("waitpid 失败");
+        }
     }
     if libc::WIFEXITED(status) {
         Ok(libc::WEXITSTATUS(status))
@@ -553,4 +561,57 @@ pub fn self_test() -> Result<()> {
     let uid = unsafe { libc::getuid() };
     println!("当前 uid {uid} 是否被授权：{}", is_allowed(uid));
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rustix::io::{FdFlags, fcntl_getfd};
+    use rustix::net::{SendAncillaryBuffer, SendAncillaryMessage, SendFlags, sendmsg};
+    use std::io::{IoSlice, Read, Seek};
+    use std::os::fd::AsFd;
+
+    #[test]
+    fn stdio_request_and_command_environment() -> Result<()> {
+        let (client, server) = UnixStream::pair()?;
+        let null = fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open("/dev/null")?;
+        let mut stdout = tempfile::tempfile()?;
+        let sent_fds = [null.as_fd(), stdout.as_fd(), null.as_fd()];
+        let mut storage = [MaybeUninit::uninit(); rustix::cmsg_space!(ScmRights(3))];
+        let mut control = SendAncillaryBuffer::new(&mut storage);
+        assert!(control.push(SendAncillaryMessage::ScmRights(&sent_fds)));
+        let payload = b"stdio fixture";
+        assert_eq!(
+            sendmsg(
+                &client,
+                &[IoSlice::new(payload)],
+                &mut control,
+                SendFlags::empty()
+            )?,
+            payload.len()
+        );
+
+        let (received, fds) = recv_request(&server)?;
+        assert_eq!(received, payload);
+        for fd in &fds {
+            assert!(fcntl_getfd(fd)?.contains(FdFlags::CLOEXEC));
+        }
+        let request = Request {
+            args: vec![
+                "-c".to_owned(),
+                "printf '%s %s' \"$USER\" \"$TERM\"; exit 37".to_owned(),
+            ],
+            cwd: String::new(),
+        };
+        assert_eq!(spawn_root(&request, fds)?, 37);
+
+        stdout.rewind()?;
+        let mut output = String::new();
+        stdout.read_to_string(&mut output)?;
+        assert_eq!(output, "root xterm-256color");
+        Ok(())
+    }
 }

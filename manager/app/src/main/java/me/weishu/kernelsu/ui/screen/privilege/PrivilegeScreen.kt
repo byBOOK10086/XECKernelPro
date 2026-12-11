@@ -63,7 +63,10 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.dropUnlessResumed
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import me.weishu.kernelsu.R
 import com.topjohnwu.superuser.Shell
 import me.weishu.kernelsu.mountstate.AutoPermanent
@@ -78,6 +81,7 @@ import me.weishu.kernelsu.ui.theme.LocalEnableBlur
 import me.weishu.kernelsu.ui.util.BlurredBar
 import me.weishu.kernelsu.ui.util.rememberBlurBackdrop
 import me.weishu.kernelsu.ui.util.rootAvailable
+import me.weishu.kernelsu.ui.util.KsuCli
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
@@ -112,7 +116,7 @@ fun PrivilegeScreen(updateMode: Boolean = false) {
     val scrollBehavior = MiuixScrollBehavior()
     val backdrop = rememberBlurBackdrop(enableBlur)
     val blurActive = backdrop != null
-    val barColor = if (blurActive) Color.Transparent else colorScheme.surface.copy(alpha = 1f)
+    val barColor = Color.Transparent
 
     val runner = remember { GhostLockRunner(context) }
     val scope = rememberCoroutineScope()
@@ -129,10 +133,13 @@ fun PrivilegeScreen(updateMode: Boolean = false) {
         value = BootlockStatus.detect()
     }
 
-    val snapshot by produceState<GhostLockRunner.Snapshot?>(initialValue = null) {
+    val snapshot by produceState<GhostLockRunner.Snapshot?>(initialValue = null, key1 = importToken) {
         value = runner.snapshot()
     }
-    val hasRoot by produceState<Boolean?>(initialValue = null) { value = rootAvailable() }
+    val rootReady by KsuCli.rootReady.collectAsStateWithLifecycle()
+    val probeSettled by KsuCli.probeSettled.collectAsStateWithLifecycle()
+    val hasRoot: Boolean? = if (probeSettled) rootReady else null
+    LaunchedEffect(Unit) { withContext(Dispatchers.IO) { rootAvailable() } }
 
     fun log(line: String) {
         logLines.add(line)
@@ -140,11 +147,11 @@ fun PrivilegeScreen(updateMode: Boolean = false) {
     }
 
     val onRun: () -> Unit = {
-        if (phase != GhostLockRunner.Phase.RUNNING) {
+        if (phase != GhostLockRunner.Phase.RUNNING && !permanentRunning && hasRoot != null) {
             phase = GhostLockRunner.Phase.RUNNING
             failReason = null
             scope.launch {
-                val outcome = if (updateMode && hasRoot == true) {
+                val outcome = if (withContext(Dispatchers.IO) { rootAvailable() }) {
                     runner.runUpdateViaRoot(::log)
                 } else {
                     runner.run(::log)
@@ -213,7 +220,7 @@ fun PrivilegeScreen(updateMode: Boolean = false) {
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             item {
-                DeviceCard(snapshot = snapshot, updateMode = updateMode, hasRoot = hasRoot)
+                DeviceCard(snapshot = snapshot, hasRoot = hasRoot)
             }
             item {
                 BootloaderCard(state = bootlock)
@@ -235,8 +242,9 @@ fun PrivilegeScreen(updateMode: Boolean = false) {
             }
             item {
                 RunCard(
-                    updateMode = updateMode,
-                    supported = snapshot?.supported == true,
+                    updateMode = updateMode || hasRoot == true,
+                    supported = hasRoot == true || snapshot?.supported == true,
+                    ready = hasRoot != null && !permanentRunning,
                     phase = phase,
                     failReason = failReason,
                     onRun = onRun,
@@ -246,7 +254,7 @@ fun PrivilegeScreen(updateMode: Boolean = false) {
                 PermanentCard(
                     hasRoot = hasRoot,
                     bootlock = bootlock,
-                    running = permanentRunning,
+                    running = permanentRunning || phase == GhostLockRunner.Phase.RUNNING,
                     outcome = permanentOutcome,
                     onRun = {
                         if (!permanentRunning) {
@@ -338,7 +346,6 @@ fun PrivilegeScreen(updateMode: Boolean = false) {
 @Composable
 private fun DeviceCard(
     snapshot: GhostLockRunner.Snapshot?,
-    updateMode: Boolean,
     hasRoot: Boolean?,
 ) {
     val supported = snapshot?.supported == true
@@ -362,30 +369,28 @@ private fun DeviceCard(
                         ),
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Medium,
-                        color = if (supported) Color(0xFF4CAF50) else Color(0xFFFFB300),
+                        color = if (supported) Xc.colors.success else Xc.colors.warning,
                     )
                 }
             }
             InfoRow(stringResource(R.string.privilege_model), snapshot?.deviceName ?: "…")
             InfoRow(stringResource(R.string.privilege_kernel), snapshot?.kernelRelease ?: "…")
             InfoRow(stringResource(R.string.privilege_soc), snapshot?.socName ?: "…")
-            if (updateMode) {
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    text = stringResource(
-                        if (hasRoot == true) {
-                            R.string.privilege_root_shortcut
-                        } else if (hasRoot == false) {
-                            R.string.privilege_root_missing_note
-                        } else {
-                            R.string.privilege_probing_root
-                        }
-                    ),
-                    fontSize = 13.sp,
-                    lineHeight = 18.sp,
-                    color = colorScheme.onSurfaceVariantSummary,
-                )
-            }
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = stringResource(
+                    if (hasRoot == true) {
+                        R.string.privilege_root_shortcut
+                    } else if (hasRoot == false) {
+                        R.string.privilege_root_missing_note
+                    } else {
+                        R.string.privilege_probing_root
+                    }
+                ),
+                fontSize = 13.sp,
+                lineHeight = 18.sp,
+                color = colorScheme.onSurfaceVariantSummary,
+            )
         }
     }
 }
@@ -482,6 +487,7 @@ private fun CpuPairCard(
 private fun RunCard(
     updateMode: Boolean,
     supported: Boolean,
+    ready: Boolean,
     phase: GhostLockRunner.Phase,
     failReason: String?,
     onRun: () -> Unit,
@@ -504,7 +510,7 @@ private fun RunCard(
                     text = it,
                     fontSize = 13.sp,
                     lineHeight = 19.sp,
-                    color = if (phase == GhostLockRunner.Phase.SUCCESS) Color(0xFF4CAF50) else Color(0xFFEF5350),
+                    color = if (phase == GhostLockRunner.Phase.SUCCESS) Xc.colors.success else Xc.colors.danger,
                     modifier = Modifier.padding(bottom = 10.dp),
                 )
             }
@@ -515,7 +521,7 @@ private fun RunCard(
                     updateMode -> stringResource(R.string.privilege_run_update)
                     else -> stringResource(R.string.privilege_run)
                 },
-                enabled = !running,
+                enabled = !running && ready,
                 colors = ButtonDefaults.textButtonColorsPrimary(),
                 onClick = onRun,
             )
@@ -639,7 +645,7 @@ private fun ManualCard(
                         Text(
                             text = stringResource(R.string.privilege_delete),
                             fontSize = 13.sp,
-                            color = Color(0xFFEF5350),
+                            color = Xc.colors.danger,
                             modifier = Modifier.clickable(
                                 interactionSource = remember { MutableInteractionSource() },
                                 indication = null,
@@ -700,7 +706,7 @@ private fun BootloaderCard(state: BootlockStatus.State) {
                 Icon(
                     imageVector = if (state.locked == false) Icons.Rounded.LockOpen else Icons.Rounded.Lock,
                     contentDescription = null,
-                    tint = if (state.locked == false) Color(0xFF4CAF50) else Color(0xFFFFB300),
+                    tint = if (state.locked == false) Xc.colors.success else Xc.colors.warning,
                     modifier = Modifier.size(18.dp),
                 )
                 Spacer(Modifier.width(8.dp))
@@ -721,7 +727,7 @@ private fun BootloaderCard(state: BootlockStatus.State) {
                     ),
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Medium,
-                    color = if (state.locked == false) Color(0xFF4CAF50) else Color(0xFFFFB300),
+                    color = if (state.locked == false) Xc.colors.success else Xc.colors.warning,
                 )
             }
             Text(
@@ -824,7 +830,7 @@ private fun PermanentCard(
                     Text(
                         text = stringResource(R.string.permanent_success),
                         fontSize = 13.sp,
-                        color = Color(0xFF4CAF50),
+                        color = Xc.colors.success,
                         modifier = Modifier.padding(top = 10.dp),
                     )
                     TextButton(
@@ -839,7 +845,7 @@ private fun PermanentCard(
                         text = stringResource(R.string.permanent_failed) + " " + outcome.message,
                         fontSize = 13.sp,
                         lineHeight = 19.sp,
-                        color = Color(0xFFEF5350),
+                        color = Xc.colors.danger,
                         modifier = Modifier.padding(top = 10.dp),
                     )
                     // stringResource 是 @Composable：先在组合上下文里取出，

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="cloud_announcement_default_title">公告</string>
+    <string name="cloud_announcement_ok">我知道了</string>
+    <string name="cloud_announcement_detail">查看详情</string>
+</resources>

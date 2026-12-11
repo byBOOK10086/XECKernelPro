@@ -27,10 +27,18 @@ mod boot_patch;
 #[cfg(target_os = "android")]
 mod boot_txn;
 
+// Android-only: removes boot-time AVC/root traces from dmesg and logcat once
+// boot-completed fires and again after the boot-log capture window closes.
+#[cfg(target_os = "android")]
+mod bootlog_scrub;
 // Android-only: the host-side boot-image patcher has no property area and no
 // sepolicy engine, so the module is gated exactly like its call sites.
 #[cfg(target_os = "android")]
 mod bootstate;
+// Android-only: decides whether the bootloader is genuinely unlocked before the
+// boot-state pass rewrites the property view, and gates the engine table on it.
+#[cfg(target_os = "android")]
+mod boot_gate;
 // Bundled module trees (builtin/) are installed into /data/adb/modules on the
 // kernel-state boot path; the whole module is Android-only because it uses the
 // Android module layout and unix permission bits.
@@ -46,6 +54,8 @@ mod defs;
 #[cfg(target_os = "android")]
 mod feature;
 #[cfg(target_os = "android")]
+mod feature_config;
+#[cfg(target_os = "android")]
 mod stealth;
 // Upstream's ksu_config support: `feature.rs` imports `crate::feature_id`, and
 // `cli.rs` reaches `crate::soft_reboot`, so both must be declared here even
@@ -60,6 +70,8 @@ mod feature_id;
 mod hot_install;
 #[cfg(target_os = "android")]
 mod init_event;
+#[cfg(all(target_os = "android", kmi_module_bundle))]
+mod kmi_modules;
 // SuSFS is Android-only: it reaches into `crate::utils`,
 // `crate::defs::WORKING_DIR` and the libc-backed susfs helpers, none of which
 // exist for the host-side (macOS / musl) boot-image patcher builds. Keep both
@@ -78,9 +90,13 @@ mod metamodule;
 #[cfg(target_os = "android")]
 mod module;
 #[cfg(target_os = "android")]
+mod module_archive;
+#[cfg(target_os = "android")]
 mod module_config;
 #[cfg(target_os = "android")]
 mod preinit;
+#[cfg(target_os = "android")]
+mod private_bootlog;
 #[cfg(target_os = "android")]
 mod profile;
 #[cfg(all(target_arch = "aarch64", target_os = "android"))]
@@ -117,9 +133,25 @@ mod utils;
 #[allow(nonstandard_style, unused, unsafe_op_in_unsafe_fn)]
 mod ksu_uapi;
 
+/// 非 root 身份启动时（典型场景：libsu 以 app uid 拉起
+/// `libxeccli.so debug su` 去建立 root shell），内核 audit 的 `comm=` 会直接
+/// 写出 APK 内的二进制名，检测器读 dmesg/logcat 就能确认 XEC 管理器存在。
+/// 在进入任何业务逻辑前把 comm 改成中性的 `sh`：su 客户端本来就以 shell
+/// 名义出现，ksud 内部没有任何依赖自身 comm 的逻辑，root 后功能不受影响。
+#[cfg(target_os = "android")]
+fn mask_unprivileged_comm() {
+    if rustix::process::getuid().as_raw() != 0 {
+        let name = b"sh\0";
+        unsafe {
+            libc::prctl(libc::PR_SET_NAME, name.as_ptr(), 0, 0, 0);
+        }
+    }
+}
+
 fn main() -> anyhow::Result<()> {
     #[cfg(target_os = "android")]
     {
+        mask_unprivileged_comm();
         cli::run()
     }
     #[cfg(not(target_os = "android"))]

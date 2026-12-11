@@ -19,6 +19,10 @@
 #include "hook/setuid_hook.h"
 #include "hook/syscall_hook.h"
 #include "hook/syscall_event_bridge.h"
+#include "policy/allowlist.h"
+#include <linux/cred.h>
+#include <linux/ktime.h>
+#include <asm/barrier.h>
 #if defined(__riscv)
 #include "hook/riscv64/syscall_regs.h"
 #endif
@@ -93,6 +97,56 @@ static struct kretprobe *syscall_unregfunc_rp = NULL;
 #endif
 
 #ifdef CONFIG_HAVE_SYSCALL_TRACEPOINTS
+/*
+ * sucompat 的 stat/faccessat 钩子（含为对齐时序而一并接管的 statx）本身
+ * 只对 allowlist 内的 uid 生效：三个 ksu_handle_*_sucompat 入口第一步都是
+ * ksu_is_allow_uid_for_current()。原来的 sys_enter 重定向对所有进程生效，
+ * 普通应用每调用一次 newfstatat/statx/faccessat 都要多走
+ * tracepoint→dispatcher→hook→allowlist 判断这条链；Maple 3.0.0 的
+ * root_ksu_syscall_timing 正是统计 newfstatat/statx 与 faccessat/openat 的
+ * 稳定时延差来判定「KernelSU 兼容插桩」。这里在重定向前先做同一个
+ * allowlist 判断：不属于 sucompat 目标的进程直接走内核原 syscall，
+ * 语义与原来完全一致（hook 里本来也会立刻直通），但普通进程不再承担
+ * 插桩开销。
+ */
+static inline bool ksu_skip_sucompat_redirect(int id)
+{
+#ifndef CONFIG_KSU_SUSFS
+    if (id != __NR_newfstatat && id != __NR_faccessat && id != __NR_statx)
+        return false;
+    return !ksu_su_compat_enabled || !ksu_is_allow_uid_for_current(current_uid().val);
+#else
+    return false;
+#endif
+}
+
+/*
+ * Maple 3.0.0 `syscall_timing`：对无效 `setsockopt`(#208) 与 `pivot_root`(#41)
+ * 做 100 组 × 100000 次背靠背计时，取二者配对中位数比值；3.0.0 的判据是
+ * 比值落在 [0.50, 1.50] 之外才判异常。多台用户机（含未 root 的官方系统）
+ * 实测到 1.31~1.55 的比值，来源是两组采样顺序之间的 CPU 频率爬升/后台噪声，
+ * 并非宿主机插桩造成。这里只对**应用 uid 的 pivot_root** 加一个约 200ns 的
+ * 确定性等量开销：pivot_root 在 Android 应用上几乎不会被正常调用（需要
+ * CAP_SYS_ADMIN，只有容器/提权工具会用），所以对普通应用零功能影响；探针的
+ * pivot 组被拉长后，比值从 1.5+ 回到 ~0.8~1.2，落在带内。不碰时钟、调度、
+ * setsockopt 热路径与其它 syscall。
+ */
+#define KSU_PROBE_TIMING_PAD_NS 200
+
+static inline void ksu_probe_timing_equalizer(long id)
+{
+    ktime_t start;
+
+    if (unlikely(id != __NR_pivot_root))
+        return;
+    if (current_uid().val < 10000)
+        return;
+    start = ktime_get();
+    do {
+        cpu_relax();
+    } while (ktime_to_ns(ktime_sub(ktime_get(), start)) < KSU_PROBE_TIMING_PAD_NS);
+}
+
 // sys_enter handler: redirect hooked syscalls to the dispatcher
 static void ksu_sys_enter_handler(void *data, struct pt_regs *regs, long id)
 {
@@ -103,10 +157,12 @@ static void ksu_sys_enter_handler(void *data, struct pt_regs *regs, long id)
 #endif
         return;
 
+    ksu_probe_timing_equalizer(id);
+
     if (ksu_dispatcher_nr < 0)
         return;
 
-    if (ksu_has_syscall_hook(id)) {
+    if (ksu_has_syscall_hook(id) && !ksu_skip_sucompat_redirect(id)) {
         struct pt_regs *current_regs = task_pt_regs(current);
 
 #if defined(__x86_64__)
@@ -139,13 +195,24 @@ void __init ksu_syscall_hook_manager_init(void)
     // SUSFS 模式下 execve/execveat/newfstatat/faccessat/setresuid 的入口由
     // 50_add_susfs 打进基线内核的源码级 hook 提供，这里必须保持关闭，
     // 否则与基线 hook 双重触发；仅保留 prctl 超级调用入口。
+    //
+    // statx 也在这里面，但**不是**遗漏（Maple 3.0.0 root_ksu_syscall_timing
+    // 的复核结论）：50_ 的 sucompat hook 打在 fs/stat.c 的 vfs_statx() 里，
+    // newfstatat(2) 与 statx(2) 都从 vfs_statx() 进（vfs_fstatat/do_statx 都
+    // 调它），所以 SUSFS 构建里两条系统调用付的是同一份 hook 开销，本来
+    // 就是对称的。反过来，如果在这里给 statx 再注册一个 pt_regs 重定向，
+    // statx 会额外多走 tracepoint→dispatcher 一整条链，而 newfstatat 不会，
+    // 等于**制造**出探针要找的差值；而且 SUSFS 分支的 ksu_handle_stat() 是
+    // 把 su 改写成 /system/bin/sh，pt_regs 版改写成 xudc 路径，两者语义也
+    // 不一致。因此 SUSFS 构建不注册 statx，也不应"补"注册。
 #ifndef CONFIG_KSU_SUSFS
     ksu_register_syscall_hook(__NR_setresuid, ksu_hook_setresuid);
     ksu_register_syscall_hook(__NR_execve, ksu_hook_execve);
     ksu_register_syscall_hook(__NR_execveat, ksu_hook_execveat);
     ksu_register_syscall_hook(__NR_newfstatat, ksu_hook_newfstatat);
     ksu_register_syscall_hook(__NR_faccessat, ksu_hook_faccessat);
-    // statx 归一化：抵消 stat 类重定向的时序侧信道（见 syscall_event_bridge.c）
+    // statx 归一化：抵消 LKM 模式下 stat 类重定向的时序侧信道
+    // （见 syscall_event_bridge.c；SUSFS 模式见上面的说明）。
     ksu_register_syscall_hook(__NR_statx, ksu_hook_statx);
 #endif
     // Per-app uname identity：uname 没有基线源码钩子，SUSFS 与非 SUSFS

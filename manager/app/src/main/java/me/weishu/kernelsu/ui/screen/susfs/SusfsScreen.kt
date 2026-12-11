@@ -17,14 +17,19 @@ package me.weishu.kernelsu.ui.screen.susfs
  */
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.add
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBars
@@ -54,16 +59,18 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.topjohnwu.superuser.ShellUtils
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import me.weishu.kernelsu.R
+import me.weishu.kernelsu.data.repository.SuperUserRepositoryImpl
 import me.weishu.kernelsu.ui.component.dialog.XDialog
 import me.weishu.kernelsu.ui.component.dialog.XDialogTitle
 import me.weishu.kernelsu.ui.component.dialog.rememberConfirmDialog
@@ -76,9 +83,8 @@ import me.weishu.kernelsu.ui.design.panel.Xc8Switch
 import me.weishu.kernelsu.ui.design.panel.Xc8Value
 import me.weishu.kernelsu.ui.design.token.Xc
 import me.weishu.kernelsu.ui.navigation3.LocalNavigator
+import me.weishu.kernelsu.ui.util.captureKsud
 import me.weishu.kernelsu.ui.util.execKsud
-import me.weishu.kernelsu.ui.util.getKsuDaemonPath
-import me.weishu.kernelsu.ui.util.getRootShell
 import me.weishu.kernelsu.ui.util.shQuote
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
@@ -114,6 +120,25 @@ private const val KEY_AVC_LOG_SPOOFING = "enable_avc_log_spoofing"
 private const val PATH_SEP = ";"
 private const val KSTAT_SEP = ";;"
 
+/**
+ * 常用 SUSFS 隐藏路径：只作为编辑器的快捷按钮，不默认写入、不自动隐藏。
+ * 这些目录是否该对检测器隐藏取决于用户装的模块和 root 工具；全量隐藏
+ * /data/adb 会破坏很多 root 应用，所以由用户逐项选择。
+ */
+private val SUS_PATH_PRESETS = listOf(
+    "/data/adb/ksu",
+    "/data/adb/ksu/bin",
+    "/data/adb/ksu/log",
+    "/data/adb/modules",
+    "/data/adb/tricky_store",
+    "/data/adb/.xudc_secure",
+    "/data/adb/.xudc_hidden",
+    "/data/local/tmp",
+)
+
+/** 一条 susfs CLI 写操作的上限。root shell 卡死时用来解锁 busy。 */
+private const val SUSFS_CMD_TIMEOUT_MS = 20_000L
+
 private data class SusfsSnapshot(
     val version: String = "",
     val variant: String = "",
@@ -132,13 +157,9 @@ private data class SusfsSnapshot(
 }
 
 private suspend fun loadSnapshot(): SusfsSnapshot = withContext(Dispatchers.IO) {
-    val shell = runCatching { getRootShell() }.getOrNull()
-        ?: return@withContext SusfsSnapshot()
-    if (!shell.isRoot) return@withContext SusfsSnapshot()
-    fun cmd(args: String): String =
-        runCatching { ShellUtils.fastCmd(shell, "${getKsuDaemonPath()} $args") }
-            .getOrDefault("")
-            .trim()
+    // 每条读取都走带超时的 captureKsud：root shell 卡死时最多等 8s 就返回空，
+    // 页面落到“读不到”状态但仍可交互（用户反馈的“SUSFS 界面点不动”）。
+    fun cmd(args: String): String = captureKsud(args, timeoutMs = 8_000L)
     val config = cmd("susfs config list").lineSequence()
         .mapNotNull { line ->
             val index = line.indexOf('=')
@@ -179,8 +200,12 @@ fun SusfsScreen() {
     val defaultText = stringResource(R.string.susfs_default_value)
 
     suspend fun refresh() {
-        snapshot = loadSnapshot()
-        loading = false
+        loading = true
+        try {
+            snapshot = loadSnapshot()
+        } finally {
+            loading = false
+        }
     }
 
     LaunchedEffect(Unit) { refresh() }
@@ -191,10 +216,17 @@ fun SusfsScreen() {
         busy = true
         message = null
         scope.launch {
-            val ok = withContext(Dispatchers.IO) { execKsud("susfs config set $key ${shQuote(value)}", true) }
-            snapshot = loadSnapshot()
-            message = if (ok) savedText else failedText
-            busy = false
+            try {
+                // 超时必须兜底：root shell 卡住时 busy 会永远置位，整个页面所有开关
+                // 变成 enabled=false（真机反馈“SUSFS 界面点不动”就是这么来的）。
+                val ok = withTimeoutOrNull(SUSFS_CMD_TIMEOUT_MS) {
+                    withContext(Dispatchers.IO) { execKsud("susfs config set $key ${shQuote(value)}", true) }
+                } == true
+                snapshot = loadSnapshot()
+                message = if (ok) savedText else failedText
+            } finally {
+                busy = false
+            }
         }
     }
 
@@ -208,10 +240,15 @@ fun SusfsScreen() {
                 busy = true
                 message = null
                 scope.launch {
-                    val ok = withContext(Dispatchers.IO) { execKsud("susfs config reset", true) }
-                    snapshot = loadSnapshot()
-                    message = if (ok) savedText else failedText
-                    busy = false
+                    try {
+                        val ok = withTimeoutOrNull(SUSFS_CMD_TIMEOUT_MS) {
+                            withContext(Dispatchers.IO) { execKsud("susfs config reset", true) }
+                        } == true
+                        snapshot = loadSnapshot()
+                        message = if (ok) savedText else failedText
+                    } finally {
+                        busy = false
+                    }
                 }
             }
         }
@@ -261,7 +298,12 @@ fun SusfsScreen() {
                 .overScrollVertical()
                 .nestedScroll(scrollBehavior.nestedScrollConnection)
                 .padding(horizontal = 22.dp),
-            contentPadding = innerPadding,
+            contentPadding = PaddingValues(
+                top = innerPadding.calculateTopPadding(),
+                start = innerPadding.calculateStartPadding(LocalLayoutDirection.current),
+                end = innerPadding.calculateEndPadding(LocalLayoutDirection.current),
+                bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 12.dp,
+            ),
             overscrollEffect = null,
         ) {
             item {
@@ -517,6 +559,7 @@ fun SusfsScreen() {
             title = title,
             separator = separator,
             initial = splitList(snapshot?.text(listKey).orEmpty(), separator),
+            presets = if (listKey == KEY_SUS_PATHS) SUS_PATH_PRESETS else emptyList(),
             onDismiss = { editingList = null },
             onSave = { entries ->
                 editingList = null
@@ -622,15 +665,40 @@ private fun PathListDialog(
     title: String,
     separator: String,
     initial: List<String>,
+    presets: List<String> = emptyList(),
     onDismiss: () -> Unit,
     onSave: (List<String>) -> Unit,
 ) {
     var entries by remember { mutableStateOf(initial) }
     var draft by remember { mutableStateOf("") }
+    var showAppPicker by remember { mutableStateOf(false) }
     XDialog(show = true, onDismissRequest = onDismiss) {
         Column(Modifier.padding(20.dp)) {
             XDialogTitle(text = title)
             Spacer(Modifier.height(8.dp))
+            if (presets.isNotEmpty()) {
+                TextButton(
+                    text = stringResource(R.string.susfs_add_app_paths),
+                    onClick = { showAppPicker = true },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(120.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    presets.filterNot { it in entries }.forEach { preset ->
+                        TextButton(
+                            text = "+ $preset",
+                            onClick = { entries = entries + preset },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+            }
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -693,6 +761,100 @@ private fun PathListDialog(
                 TextButton(
                     text = stringResource(R.string.susfs_apply),
                     onClick = { onSave(entries) },
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+    }
+    if (showAppPicker) {
+        AppPathDialog(
+            onDismiss = { showAppPicker = false },
+            onConfirm = { paths ->
+                entries = (entries + paths).distinct()
+                showAppPicker = false
+            },
+        )
+    }
+}
+
+/** 从已安装应用生成外部数据路径，参考 Nova 的 SUSFS App path picker。 */
+@Composable
+private fun AppPathDialog(
+    onDismiss: () -> Unit,
+    onConfirm: (List<String>) -> Unit,
+) {
+    val context = LocalContext.current
+    var apps by remember { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
+    var loading by remember { mutableStateOf(true) }
+    var query by remember { mutableStateOf("") }
+    var selected by remember { mutableStateOf<Set<String>>(emptySet()) }
+    LaunchedEffect(Unit) {
+        val result = withContext(Dispatchers.IO) {
+            runCatching {
+                SuperUserRepositoryImpl().getAppList().getOrNull()?.first.orEmpty()
+                    .map { it.label to it.packageInfo.packageName }
+                    .filter { it.second != context.packageName && it.second.isNotBlank() }
+                    .distinctBy { it.second }
+                    .sortedBy { it.first.lowercase() }
+            }.getOrDefault(emptyList())
+        }
+        apps = result
+        loading = false
+    }
+    XDialog(show = true, onDismissRequest = onDismiss) {
+        Column(Modifier.padding(20.dp)) {
+            XDialogTitle(text = stringResource(R.string.susfs_add_app_paths))
+            Spacer(Modifier.height(8.dp))
+            TextField(
+                value = query,
+                onValueChange = { query = it },
+                modifier = Modifier.fillMaxWidth(),
+                label = stringResource(R.string.susfs_app_paths_search),
+                maxLines = 1,
+            )
+            Spacer(Modifier.height(8.dp))
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(300.dp)
+                    .verticalScroll(rememberScrollState()),
+            ) {
+                if (loading) {
+                    Text(stringResource(R.string.susfs_app_paths_loading), fontSize = 13.sp, color = Xc.colors.textMuted)
+                } else {
+                    val filtered = apps.filter {
+                        it.first.contains(query.trim(), true) || it.second.contains(query.trim(), true)
+                    }
+                    if (filtered.isEmpty()) {
+                        Text(stringResource(R.string.susfs_app_paths_empty), fontSize = 13.sp, color = Xc.colors.textMuted)
+                    }
+                    filtered.forEach { (label, pkg) ->
+                        val checked = pkg in selected
+                        TextButton(
+                            text = (if (checked) "✓ " else "+ ") + "$label  $pkg",
+                            onClick = {
+                                selected = if (checked) selected - pkg else selected + pkg
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TextButton(text = stringResource(R.string.susfs_cancel), onClick = onDismiss, modifier = Modifier.weight(1f))
+                TextButton(
+                    text = stringResource(R.string.susfs_add) + " (${selected.size})",
+                    enabled = selected.isNotEmpty(),
+                    onClick = {
+                        val paths = selected.sorted().flatMap { pkg ->
+                            listOf(
+                                "/sdcard/Android/data/$pkg",
+                                "/data/media/0/Android/data/$pkg",
+                            )
+                        }
+                        onConfirm(paths)
+                    },
                     modifier = Modifier.weight(1f),
                 )
             }

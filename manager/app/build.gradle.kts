@@ -25,6 +25,9 @@ val managerBaseVersionCode = rootProject.extra["managerBaseVersionCode"] as Int
 val managerVersionName = rootProject.extra["managerVersionName"] as String
 
 val isPrBuild = project.findProperty("IS_PR_BUILD")?.toString()?.toBoolean() ?: false
+// UI 预览包：绕过 isFullFeatured / 无 root 的页面可见性判断，方便一次看到所有页面；
+// 不伪造 Root 探测结果，只解除导航与页面门禁。正式构建默认 false。
+val previewUnlockAll = project.findProperty("KSU_PREVIEW_UNLOCK_ALL")?.toString()?.toBoolean() ?: false
 val defaultManagerPackageName = if (isPrBuild) "com.xecpro.kernel.pr" else "com.xecpro.kernel"
 val defaultManagerName = if (isPrBuild) "XECKernel Ultra PR" else "XECKernel Ultra"
 val managerPackageName = project.findProperty("KSU_PACKAGE_NAME")?.toString() ?: defaultManagerPackageName
@@ -151,6 +154,7 @@ android {
         applicationId = managerPackageName
 
         buildConfigField("boolean", "IS_PR_BUILD", isPrBuild.toString())
+        buildConfigField("boolean", "PREVIEW_UNLOCK_ALL", previewUnlockAll.toString())
         // 内核 KERNEL_SU_VERSION 同口径的基准码：首页用它判断内置 LKM 是否落后。
         // 不能用 versionCode 代替——那是十倍后的产物号，跟内核永远对不上。
         buildConfigField("int", "BASE_VERSION_CODE", managerBaseVersionCode.toString())
@@ -179,6 +183,20 @@ android {
         checkReleaseBuilds = false
     }
 
+    testOptions {
+        unitTests.isIncludeAndroidResources = true
+        unitTests.all {
+            // Robolectric 引导时要按需下载 android-all jar，源默认就是 Maven Central。
+            // 2026-12-07 实测它对本仓库持续返回 429（Too Many Requests），三个
+            // Robolectric 测试因此在 MavenArtifactFetcher 里抛 IOException 变红，
+            // 而它们和被测代码毫无关系。这里换到镜像；可用 -ProbolectricRepoUrl 覆盖。
+            val repo = providers.gradleProperty("robolectricRepoUrl").getOrElse(
+                "https://maven.aliyun.com/repository/public",
+            )
+            it.systemProperty("robolectric.dependency.repo.url", repo)
+        }
+    }
+
     compileOptions {
         sourceCompatibility = androidSourceCompatibility
         targetCompatibility = androidTargetCompatibility
@@ -205,6 +223,8 @@ base {
 }
 
 dependencies {
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.robolectric:robolectric:4.16.1")
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.core.splashscreen)
 

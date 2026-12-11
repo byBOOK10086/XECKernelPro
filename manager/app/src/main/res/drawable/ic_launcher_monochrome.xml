@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  主题化图标（Android 13+ 单色图标）。形状与 ic_launcher_foreground 一致，
-  由系统按壁纸取色，因此这里只画纯黑剪影。
+  主题化图标（Android 13+ 单色图标）：取新 Logo 里那枚蓝色 X 的剪影。
+  圆头笔画画在 66/108 安全区内；通知栏小图标也复用这一份，
+  系统会按壁纸/状态栏取色，所以这里只画纯黑。
 -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
@@ -10,6 +11,13 @@
     android:viewportHeight="108">
 
     <path
-        android:fillColor="#FF000000"
-        android:pathData="M54,28 C54,28 74,52 74,62 A20,20 0 1,1 34,62 C34,52 54,28 54,28 Z" />
+        android:pathData="M33,33 L75,75"
+        android:strokeColor="#FF000000"
+        android:strokeWidth="15"
+        android:strokeLineCap="round" />
+    <path
+        android:pathData="M75,33 L33,75"
+        android:strokeColor="#FF000000"
+        android:strokeWidth="15"
+        android:strokeLineCap="round" />
 </vector>

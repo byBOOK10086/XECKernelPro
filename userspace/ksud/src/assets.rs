@@ -4,9 +4,10 @@ use rust_embed::RustEmbed;
 #[cfg(target_os = "android")]
 mod android {
     use crate::assets::Asset;
-    use crate::defs::BINARY_DIR;
+    use crate::defs::{BINARY_DIR, DAEMON_PATH};
     use crate::utils::ensure_binary;
     use const_format::concatcp;
+    use std::{fs, os::unix::fs::symlink, path::Path};
 
     pub const RESETPROP_PATH: &str = concatcp!(BINARY_DIR, "resetprop");
     pub const BUSYBOX_PATH: &str = concatcp!(BINARY_DIR, "busybox");
@@ -58,15 +59,30 @@ mod android {
                 // don't extract internal executables and kernel modules
                 continue;
             }
+            let path = format!("{BINARY_DIR}{file}");
+            // Asset::get() inflates the embedded (compressed) file on every
+            // call. This runs at each boot in post-fs-data, before any module
+            // script, so skip the inflation entirely when the binary is there.
+            if ignore_if_exist && std::path::Path::new(&path).exists() {
+                continue;
+            }
             let asset =
                 Asset::get(&file).ok_or_else(|| anyhow::anyhow!("asset not found: {file}"))?;
-            ensure_binary(format!("{BINARY_DIR}{file}"), &asset.data, ignore_if_exist)?;
+            ensure_binary(path, &asset.data, ignore_if_exist)?;
         }
 
-        // Create resetprop -> ksud symlink (resetprop is now built into ksud)
-        let resetprop_link = RESETPROP_PATH;
-        let _ = std::fs::remove_file(resetprop_link);
-        std::os::unix::fs::symlink("/data/adb/xudc", resetprop_link)?;
+        let daemon = Path::new(DAEMON_PATH);
+        if fs::read_link(RESETPROP_PATH).is_ok_and(|target| target == daemon) {
+            return Ok(());
+        }
+
+        // Keep the existing entry usable until its replacement is ready.
+        let temp_dir = tempfile::Builder::new()
+            .prefix(".resetprop-")
+            .tempdir_in(BINARY_DIR)?;
+        let replacement = temp_dir.path().join("resetprop");
+        symlink(daemon, &replacement)?;
+        fs::rename(replacement, RESETPROP_PATH)?;
 
         Ok(())
     }
@@ -115,7 +131,22 @@ pub fn get_asset(name: &str) -> Result<Box<dyn AsRef<[u8]>>> {
 #[cfg(target_os = "android")]
 #[derive(RustEmbed)]
 #[folder = "builtin/"]
+#[exclude = "**/*.work"]
 pub struct BuiltinAsset;
+
+#[cfg(target_os = "android")]
+#[derive(RustEmbed)]
+#[folder = "builtin/"]
+#[exclude = "**/*.work"]
+#[metadata_only = true]
+struct BuiltinAssetMetadata;
+
+#[cfg(target_os = "android")]
+pub fn get_builtin_asset_hash(name: &str) -> Result<[u8; 32]> {
+    let asset = BuiltinAssetMetadata::get(name)
+        .ok_or_else(|| anyhow::anyhow!("built-in asset metadata not found: {name}"))?;
+    Ok(asset.metadata.sha256_hash())
+}
 
 #[cfg(target_os = "android")]
 pub fn list_builtin_assets() -> std::vec::Vec<std::string::String> {

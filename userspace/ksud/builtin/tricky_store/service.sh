@@ -1,6 +1,6 @@
 #!/system/bin/sh
 # 修改版（GPL-3.0 §5(a)）：本文件由 XECKernel Pro 重写，改动清单与日期见同目录
-# NOTICE.md「本地修改」。运行期引擎为 Oh My Keymint 1.2.6-9069c6c
+# NOTICE.md「本地修改」。运行期引擎为 Oh My Keymint 1.3.0-7742865
 # （third_party/OhMyKeymint/UPSTREAM.md，GLA v4，非 GPL）。
 #
 # 本模块是引擎“载体”：模块身份、生命周期、keybox 真源、作用域（target.txt）与
@@ -18,7 +18,7 @@ COMPAT_DIR=/data/adb/ksu/builtin/tricky_store
 LOG_FILE="$RUNTIME/.engine.log"
 OMK=/data/misc/keystore/omk
 OMK_STATE=/data/adb/omk
-ENGINE_ID=omk-1.2.6-9069c6c
+ENGINE_ID=omk-1.3.0-7742865
 
 log_line() {
     printf '%s %s\n' "$(date '+%F %T')" "$*" >> "$LOG_FILE" 2>/dev/null
@@ -228,6 +228,12 @@ _kb_device_id() {
     sed -n 's/.*DeviceID="\([^"]*\)".*/\1/p' "$1" 2>/dev/null | head -n 1
 }
 
+# 随包副本是"池"（可含多份 <Keybox>）：这里只数个数，具体用哪份由下面的
+# select_keybox_from_pool 决定（它按校验结果选，日志也只写序号/天数/短 sha）。
+_kb_box_count() {
+    grep -c '<Keybox' "$1" 2>/dev/null | head -n 1
+}
+
 _kb_looks_valid() {
     grep -q '<AndroidAttestation' "$1" 2>/dev/null || return 1
     grep -q '<Keybox' "$1" 2>/dev/null || return 1
@@ -242,7 +248,7 @@ _KB_OMK="$OMK/keybox.xml"
 
 if [ ! -f "$_KB_LIVE" ]; then
     if stage_file "$_KB_SHIPPED" "$_KB_LIVE" 644; then
-        log_line "INFO keybox: seeded from bundled copy (DeviceID=$(_kb_device_id "$_KB_LIVE") sha=$(_kb_sha "$_KB_LIVE"))"
+        log_line "INFO keybox: seeded from bundled pool ($(_kb_box_count "$_KB_LIVE") box(es), first DeviceID=$(_kb_device_id "$_KB_LIVE") sha=$(_kb_sha "$_KB_LIVE"))"
     else
         log_line "ERROR keybox: failed to seed from bundled copy"
     fi
@@ -251,10 +257,12 @@ _kb_ship_sha=$(_kb_sha "$_KB_SHIPPED")
 _kb_prev_ship=$(cat "$_KB_STAMP" 2>/dev/null)
 _kb_live_sha=$(_kb_sha "$_KB_LIVE")
 # 上一版内置副本 -> 本版内置副本的自动升级（与旧逻辑一致：只升级“出厂副本”，
-# 用户或引擎自己拉来的新箱子不动）。
+# 用户或引擎自己拉来的新箱子不动）。多箱之后 live 是"选出来的单箱"，它的 sha 不会
+# 等于随包池的 sha，所以升级只会在"live 仍是上一版随包副本"时发生；池子换代则由
+# select_keybox_from_pool 通过 pool_sha 变化感知并重新选择。
 if [ -n "$_kb_ship_sha" ] && [ "$_kb_live_sha" = "$_kb_prev_ship" ] && [ "$_kb_live_sha" != "$_kb_ship_sha" ]; then
     if stage_file "$_KB_SHIPPED" "$_KB_LIVE" 644; then
-        log_line "INFO keybox: upgraded to this build's bundled copy (sha $_kb_live_sha -> $(_kb_sha "$_KB_LIVE"))"
+        log_line "INFO keybox: upgraded to this build's bundled pool ($(_kb_box_count "$_KB_LIVE") box(es), sha $_kb_live_sha -> $(_kb_sha "$_KB_LIVE"))"
         _kb_live_sha=$(_kb_sha "$_KB_LIVE")
     else
         log_line "ERROR keybox: upgrade to bundled copy failed"
@@ -267,7 +275,7 @@ chmod 644 "$_KB_LIVE" 2>/dev/null
 
 # 镜像到 omk：OMY 在 keystore2 进程里以 uid=keystore 读它，所以 1017:1017 0600。
 # 原子写（tmp + mv）：OMY 的 ConfigObserver 认 MOVED_TO / CLOSE_WRITE。
-mirror_keybox() {
+_mirror_keybox_unlocked() {
     local tmp="$OMK/.keybox.xml.tmp.$$" live="$RUNTIME/keybox.xml"
     [ -f "$live" ] || return 0
     if [ -f "$_KB_OMK" ] && cmp -s "$live" "$_KB_OMK" 2>/dev/null && \
@@ -276,13 +284,11 @@ mirror_keybox() {
         return 0
     fi
     cp -f "$live" "$tmp" 2>/dev/null || return 1
-    chown 1017:1017 "$tmp" 2>/dev/null
-    chmod 0600 "$tmp" 2>/dev/null
+    chown 1017:1017 "$tmp" 2>/dev/null && chmod 0600 "$tmp" 2>/dev/null || { rm -f "$tmp"; return 1; }
     mv -f "$tmp" "$_KB_OMK" 2>/dev/null || { rm -f "$tmp"; return 1; }
     log_line "INFO keybox: mirrored to $OMK (DeviceID=$(_kb_device_id "$_KB_OMK") sha=$(_kb_sha "$_KB_OMK"))"
     return 0
 }
-mirror_keybox
 
 if [ -f "$_KB_LIVE" ] && ! _kb_looks_valid "$_KB_LIVE"; then
     log_line "WARN keybox: live copy failed structural check (sha=$(_kb_sha "$_KB_LIVE")) — engine will report an expired/unknown root until a fresh keybox lands"
@@ -296,6 +302,15 @@ mkdir -p "$DATA" 2>/dev/null
 chmod 755 "$DATA" 2>/dev/null
 
 . "$MODPATH/engineconf.sh"
+# 多箱选择：把池里"现在就能用"的那份落到 live（单箱），再镜像给引擎。
+# 失败不致命：live 仍是随包池，OMY 会取池里最后一份箱子，而发布门禁保证
+# "最后一份箱子可用"，所以这个失败路径也不会拿到过期链。
+# 2026-11-30：若选箱器还没就绪（首启 TA 未 stage），把池的最后一份箱子先落成
+# 单箱——否则 health 对整份池取 min(天数)，主箱进入 <1 天窗口时首轮路由会误判 off。
+select_keybox_from_pool || install_last_box_from_pool || \
+    log_line "WARN keybox: pool selection failed; keeping the bundled pool as the live copy"
+log_keybox_selection
+mirror_keybox
 
 if [ ! -f "$RUNTIME/target.txt" ]; then
     stage_file "$MODPATH/target.txt" "$RUNTIME/target.txt" 644 || exit 1
@@ -394,21 +409,7 @@ _keystore_pid() {
 
 # 注入是否生效：keystore2 的 maps 里有没有我们的 inject 载荷。
 _engine_injected() {
-    local pid seen=0 maps
-    for pid in $(pidof keystore2 2>/dev/null); do
-        seen=1
-        maps="/proc/$pid/maps"
-        [ -r "$maps" ] || return 1
-        if [ -r "$OMK_STATE/injector.payload" ] && awk -v want_pid="$pid" '
-            FNR == NR { if ($1 == want_pid && $2 != "") ident = $2; next }
-            ident != "" && index($0, ident) { found = 1; exit }
-            END { exit found ? 0 : 1 }
-        ' "$OMK_STATE/injector.payload" "$maps" 2>/dev/null; then
-            continue
-        fi
-        grep -qF "$ENGINE/" "$maps" 2>/dev/null || return 1
-    done
-    [ "$seen" = 1 ]
+    sh "$MODPATH/injection-status.sh"
 }
 
 _start_engine keymint
@@ -434,11 +435,17 @@ capture_engine_state() {
         printf 'INFO engine omk log:\n%s\n' "$logtail" >> "$LOG_FILE" 2>/dev/null
     fi
     # 45s 复算：首启时 ta-enhanced 可能还没 stage，engineconf 的验机工具路由会先按
-    # "no-health" 注入；这里等 TA 就绪后再按真实 keybox 健康度收敛一次，并顺手做
-    # keybox 自愈（只读健康时零网络）。日志里能看到最终 route。
+    # "no-health" 注入；这里等 TA 就绪后再按真实 keybox 健康度收敛一次。
+    # 2026-11-29：keybox 先换箱/选箱/镜像，**再**算路由——反过来会有一个窗口：
+    # 路由读到"已过期的主箱"判 off，几秒后选择器才切到回退箱，而路由要等下一轮
+    # 巡检才重算（最长 5 分钟）。顺序调过来后，路由看到的永远是刚落好的箱子。
+    # 换箱失败不影响 live/镜像，也不会中断开机。
+    refresh_keybox_if_stale
+    select_keybox_from_pool || install_last_box_from_pool
+    mirror_keybox
+    log_keybox_selection
     apply_detector_routing
     sync_scoop
-    refresh_keybox_if_stale && mirror_keybox
     log_attest_trust_state
     scan_env_residue
     log_boot_consistency
@@ -450,13 +457,18 @@ capture_engine_state() {
 
 # 看护：keymint 或 injector 的看护进程都没了才重拉；子进程崩了由 OMY 自己循环重启。
 engine_watchdog() {
-    local _pid _attempts=0 _now _last_try=0
+    local _pid _attempts=0 _now _last_try=0 _injection
     while :; do
         sleep 300
         _pid=$(_engine_pid)
-        if [ -n "$_pid" ] && _engine_injected; then
-            _attempts=0
-            continue
+        _engine_injected
+        _injection=$?
+        if [ -n "$_pid" ]; then
+            if [ "$_injection" = 0 ]; then _attempts=0; continue; fi
+            if [ "$_injection" != 1 ]; then
+                log_line "INFO engine: injection observation unavailable; no restart requested"
+                continue
+            fi
         fi
         _now=$(date +%s 2>/dev/null || echo 0)
         if [ "$_attempts" -ge 3 ] && [ "$_last_try" != "0" ] && \
@@ -487,21 +499,57 @@ engine_watchdog() {
 
 # 15s 对账：target/security_patch 双向同步 + scoop 重算 + keybox 镜像。
 # scoop 变化由 OMY 的 watcher 热加载，不需要重启 keymint。
-( worker_lock sync || exit 0; _n=0; while :; do
+#
+# 2026-11-29（Maple 3.0.0 P2-2）：输入没变的那一轮不再跑 sha/cmp/sed/awk。
+# 原来每 15s 固定起 20 多个短命进程（两次 sha256sum、两次 sed/awk 管道、
+# 若干 cmp），在扫描窗口里就是可测的 CPU/频率噪声——Maple 的
+# syscall_timing / root_ksu_syscall_timing 正是用两段 10 万次系统调用
+# 的时延比判定的。下面先做一次 stat 采样（大小、mtime 纳秒、属主、权限），
+# 采样没变就只 sleep；采样变了才真正对账。生效延迟仍是 <=15s，功能不变。
+_sync_input_stamp() {
+    # 一次 stat 取全部输入；缺失的文件少一行，采样值同样会变，于是
+    # "镜像/副本被删"也会触发一轮对账把它们放回去。
+    stat -c '%n %s %y %u %a' \
+        "$RUNTIME/target.txt" "$DATA/target.txt" \
+        "$RUNTIME/security_patch.txt" "$DATA/security_patch.txt" \
+        "$RUNTIME/keybox.xml" "$OMK/keybox.xml" "$OMK/injector.toml" 2>/dev/null
+}
+
+( worker_lock sync || exit 0; _n=0; _stamp=""; while :; do
     sleep 15
-    sync_conf target.txt
-    sync_conf security_patch.txt
-    sync_scoop
-    mirror_keybox
     _n=$((_n + 1))
-    # 首启 10 分钟每 1 分钟重算一次验机工具路由（ta-enhanced 可能还没 stage），稳定后
-    # 降到 5 分钟一次；keybox 自愈每轮都判一次健康度（健康时零网络，内部 1h 节流）。
+    _now=$(_sync_input_stamp)
+    # stat 不可用/全部路径都读不到时 _now 为空：退回旧的"每轮都跑"，宁可多
+    # 一点噪声也不能让 target/keybox 的改动永远不生效。
+    if [ -z "$_now" ] || [ "$_now" != "$_stamp" ]; then
+        sync_conf target.txt
+        sync_conf security_patch.txt
+        sync_scoop
+        mirror_keybox
+        # 对账自己会写 live/镜像/injector.toml，重新采样，免得下一轮把
+        # "自己刚写的"当成外部改动再空跑一遍。
+        _stamp=$(_sync_input_stamp)
+    fi
+    # keybox 先行：换箱/选箱/镜像都排在路由之前（换箱失败不影响后面的步骤）。
+    # 首启 10 分钟每 1 分钟一轮，稳定后也是 1 分钟一轮；选择器有自己的快路径，
+    # 健康时只跑一次离线 health，不会重复跑校验器。
+    if [ $((_n % 4)) -eq 0 ]; then
+        _kb_prev=$(feed_sha "$RUNTIME/keybox.xml" 2>/dev/null)
+        refresh_keybox_if_stale
+        select_keybox_from_pool || install_last_box_from_pool
+        mirror_keybox
+        _kb_now=$(feed_sha "$RUNTIME/keybox.xml" 2>/dev/null)
+        # 真换了箱子就立刻重算路由，不等 5 分钟的常规节奏——否则"主箱今天到期、
+        # 选择器刚切到回退箱"之后，路由还会按旧箱的健康度再判一次 off。
+        [ "$_kb_prev" != "$_kb_now" ] && apply_detector_routing
+    fi
+    # 验机工具路由：首启 10 分钟每 1 分钟重算一次（ta-enhanced 可能还没 stage），
+    # 稳定后降到 5 分钟一次。
     if [ "$_n" -le 40 ]; then
         [ $((_n % 4)) -eq 0 ] && apply_detector_routing
     else
         [ $((_n % 20)) -eq 0 ] && apply_detector_routing
     fi
-    [ $((_n % 4)) -eq 0 ] && { refresh_keybox_if_stale && mirror_keybox; }
   done ) >/dev/null 2>&1 &
 
 exit 0

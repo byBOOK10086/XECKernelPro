@@ -1,0 +1,587 @@
+package me.weishu.kernelsu.ui.design.sukisu
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.Cottage
+import androidx.compose.material.icons.rounded.Extension
+import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.unit.IntOffset
+import kotlin.math.roundToInt
+
+/**
+ * 第二 UI 层的组件族。
+ *
+ * 三条硬规矩（写在这里是因为后面每个页面都会照抄）：
+ *
+ * 1. **一卡多行**：一个分组是一张卡，行与行之间只有 1px 分割线，
+ *    不允许每行各自圆角 —— 那是「叠卡片」，不是这一层的形态。
+ * 2. **分割线只在卡内**：线从卡片内边距起、到内边距止，不顶到卡边。
+ * 3. **可点的东西都要有反馈**：统一走 [sukiClickable]（按下收缩 + 回弹），
+ *    不再出现「点了没反应」的控件。水滴反馈是第一层的东西，这一层不用。
+ */
+
+/** 分组标题。 */
+@Composable
+fun SukiSectionLabel(
+    text: String,
+    modifier: Modifier = Modifier,
+) {
+    Text(
+        text = text,
+        fontSize = 13.sp,
+        fontWeight = FontWeight.SemiBold,
+        color = Suki.colors.secondary,
+        modifier = modifier.padding(start = 3.dp, top = SukiSpace.sectionGap, bottom = 8.dp),
+    )
+}
+
+/**
+ * 分组卡片。
+ *
+ * [content] 里放 [SukiRow]；第一行传 `divider = false`，
+ * 其余行按默认画分割线。
+ */
+@Composable
+fun SukiCard(
+    modifier: Modifier = Modifier,
+    fill: Color = Suki.colors.paper,
+    radius: Dp = Suki.shapes.card,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(radius))
+            .background(fill),
+        content = content,
+    )
+}
+
+/** 行尾类型。 */
+sealed interface SukiTrailing {
+    data object None : SukiTrailing
+    data object Chevron : SukiTrailing
+    data object Dot : SukiTrailing
+    data object DotOff : SukiTrailing
+    data class Toggle(val checked: Boolean) : SukiTrailing
+    data class Radio(val checked: Boolean) : SukiTrailing
+}
+
+/**
+ * 卡内的一行。
+ *
+ * [divider] 画的是**这一行的顶线**；所以一个三行分组的第一行传 false。
+ */
+@Composable
+fun SukiRow(
+    title: String,
+    modifier: Modifier = Modifier,
+    value: String? = null,
+    subtitle: String? = null,
+    leading: ImageVector? = null,
+    trailing: SukiTrailing = SukiTrailing.Chevron,
+    divider: Boolean = true,
+    onClick: (() -> Unit)? = null,
+    enabled: Boolean = true,
+) {
+    val colors = Suki.colors
+    val clickable = onClick != null && enabled
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(min = if (subtitle == null) SukiSpace.rowHeight else SukiSpace.rowHeight + 16.dp)
+            .then(if (divider) Modifier.drawBehind {
+                drawLine(
+                    color = colors.divider,
+                    start = Offset(SukiSpace.cardPadH.toPx(), 0f),
+                    end = Offset(size.width - SukiSpace.cardPadH.toPx(), 0f),
+                    strokeWidth = 1.dp.toPx(),
+                )
+            } else Modifier)
+            .then(
+                if (clickable) {
+                    Modifier.sukiClickable(enabled = enabled, onClick = onClick)
+                } else {
+                    Modifier
+                },
+            )
+            .padding(horizontal = SukiSpace.cardPadH),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (leading != null) {
+            Icon(
+                imageVector = leading,
+                contentDescription = null,
+                tint = if (enabled) colors.accentInk else colors.mutedInk,
+                modifier = Modifier.size(20.dp),
+            )
+            Spacer(Modifier.width(16.dp))
+        }
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                fontSize = SukiType.body.value.sp,
+                color = if (enabled) colors.ink else colors.mutedInk,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (subtitle != null) {
+                Text(
+                    text = subtitle,
+                    fontSize = SukiType.caption.value.sp,
+                    color = colors.mutedInk,
+                    // 两行：设置页有几条副标题在 360dp 上会超出第一行，
+                    // 截断等于把说明丢掉（第一层给的是两行）。
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        if (value != null) {
+            Text(
+                text = value,
+                fontSize = 11.sp,
+                color = colors.secondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                // 有开关时把文字让到开关左边，否则会被盖住（设计稿踩过的坑）。
+                modifier = Modifier.padding(end = if (trailing is SukiTrailing.Toggle) 10.dp else 4.dp),
+            )
+        }
+        when (trailing) {
+            SukiTrailing.None -> Unit
+            SukiTrailing.Chevron -> Icon(
+                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                contentDescription = null,
+                tint = colors.mutedInk,
+                modifier = Modifier.size(18.dp),
+            )
+            SukiTrailing.Dot -> StatusDot(colors.success)
+            SukiTrailing.DotOff -> StatusDot(colors.mutedInk)
+            is SukiTrailing.Toggle -> SukiSwitch(checked = trailing.checked)
+            is SukiTrailing.Radio -> SukiRadio(checked = trailing.checked)
+        }
+    }
+}
+
+/** 行尾状态点。 */
+@Composable
+private fun StatusDot(color: Color) {
+    Box(
+        modifier = Modifier
+            .size(8.dp)
+            .clip(RoundedCornerShape(Suki.shapes.pill))
+            .background(color),
+    )
+}
+
+/** 单选圈：选中时内点放大淡入，圈本身换成强调色。 */
+@Composable
+private fun SukiRadio(checked: Boolean) {
+    val colors = Suki.colors
+    val progress by animateFloatAsState(
+        targetValue = if (checked) 1f else 0f,
+        animationSpec = sukiSpec(SukiDuration.short, SukiEasing.emphasized),
+        label = "sukiRadio",
+    )
+    val ring = RoundedCornerShape(Suki.shapes.pill)
+    Box(
+        modifier = Modifier
+            .size(18.dp)
+            .clip(ring)
+            .border(1.5.dp, if (checked) colors.accent else colors.mutedInk, ring),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(9.dp)
+                .graphicsLayer {
+                    scaleX = progress
+                    scaleY = progress
+                    alpha = progress
+                }
+                .clip(ring)
+                .background(colors.accent),
+        )
+    }
+}
+
+/** 开关。视觉件，状态由调用方给；滑块位置与轨道色都跟着 [checked] 走动画。 */
+@Composable
+fun SukiSwitch(
+    checked: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val colors = Suki.colors
+    val progress by animateFloatAsState(
+        targetValue = if (checked) 1f else 0f,
+        animationSpec = sukiSpec(SukiDuration.short, SukiEasing.emphasized),
+        label = "sukiSwitch",
+    )
+    Box(
+        modifier = modifier
+            .width(34.dp)
+            .height(22.dp)
+            .clip(RoundedCornerShape(Suki.shapes.pill))
+            .background(lerp(colors.divider, colors.accent, progress)),
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        // 轨道 34、滑块 16、两端各留 3 —— 滑块行程正好 12dp。
+        Box(
+            modifier = Modifier
+                .offset { IntOffset((3.dp.toPx() + progress * 12.dp.toPx()).roundToInt(), 0) }
+                .size(16.dp)
+                .clip(RoundedCornerShape(Suki.shapes.pill))
+                .background(colors.paper),
+        )
+    }
+}
+
+/** 药丸标签（状态卡上的 `LKM`）。 */
+@Composable
+fun SukiTag(
+    text: String,
+    modifier: Modifier = Modifier,
+    fg: Color = Suki.colors.success,
+    bg: Color = Suki.colors.successPill,
+) {
+    Text(
+        text = text,
+        fontSize = SukiType.caption.value.sp,
+        fontWeight = FontWeight.SemiBold,
+        color = fg,
+        modifier = modifier
+            .clip(RoundedCornerShape(Suki.shapes.tag))
+            .background(bg)
+            .padding(horizontal = 10.dp, vertical = 3.dp),
+    )
+}
+
+/** 列表里的图标砖（应用 / 模块图标）。 */
+@Composable
+fun SukiAppIcon(
+    glyph: String,
+    modifier: Modifier = Modifier,
+    tint: Color = Suki.colors.soft,
+    size: Dp = 44.dp,
+) {
+    Box(
+        modifier = modifier
+            .size(size)
+            .clip(RoundedCornerShape(Suki.shapes.tile))
+            .background(tint),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = glyph,
+            fontSize = (size.value * 0.36f).sp,
+            fontWeight = FontWeight.SemiBold,
+            color = Suki.colors.accentInk,
+        )
+    }
+}
+
+/** 搜索框。 */
+@Composable
+fun SukiSearchField(
+    placeholder: String,
+    modifier: Modifier = Modifier,
+) {
+    val colors = Suki.colors
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(44.dp)
+            .clip(RoundedCornerShape(Suki.shapes.field))
+            .background(colors.muted)
+            .padding(horizontal = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            imageVector = Icons.Rounded.Search,
+            contentDescription = null,
+            tint = colors.mutedInk,
+            modifier = Modifier.size(18.dp),
+        )
+        Spacer(Modifier.width(10.dp))
+        Text(
+            text = placeholder,
+            fontSize = SukiType.body.value.sp,
+            color = colors.mutedInk,
+        )
+    }
+}
+
+/** 顶栏：logo + 字标，右侧可选两个图标按钮。 */
+@Composable
+fun SukiBrandBar(
+    modifier: Modifier = Modifier,
+    trailing: @Composable (RowScope.() -> Unit)? = null,
+) {
+    val colors = Suki.colors
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = SukiSpace.page),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        // logo 走系统图标资源，不改动任何美术资产。
+        androidx.compose.foundation.Image(
+            painter = androidx.compose.ui.res.painterResource(
+                id = me.weishu.kernelsu.R.drawable.ic_launcher_foreground,
+            ),
+            contentDescription = null,
+            modifier = Modifier.size(46.dp),
+        )
+        Spacer(Modifier.width(8.dp))
+        Row(modifier = Modifier.weight(1f), verticalAlignment = Alignment.Bottom) {
+            Text(
+                text = "XECKernel",
+                fontSize = 24.sp,
+                fontWeight = FontWeight.Bold,
+                color = colors.ink,
+            )
+            Text(
+                text = "Ultra",
+                fontSize = 21.sp,
+                fontWeight = FontWeight.Bold,
+                color = colors.brandBlue,
+            )
+        }
+        trailing?.invoke(this)
+    }
+}
+
+/** 浮动胶囊导航的四个槽位。 */
+enum class SukiTab(val labelRes: Int, val icon: ImageVector) {
+    Device(me.weishu.kernelsu.R.string.home_section_device, Icons.Rounded.Cottage),
+    SuperUser(me.weishu.kernelsu.R.string.superuser, Icons.Rounded.Person),
+    Module(me.weishu.kernelsu.R.string.module, Icons.Rounded.Extension),
+    Settings(me.weishu.kernelsu.R.string.settings, Icons.Rounded.Settings),
+}
+
+/** 浮动胶囊导航。选中态是一块**会滑过去**的药丸，不是四个各自亮起的格子。 */
+@Composable
+fun SukiNavBar(
+    selected: SukiTab,
+    onSelect: (SukiTab) -> Unit,
+    modifier: Modifier = Modifier,
+    tabs: List<SukiTab> = SukiTab.entries,
+) {
+    val colors = Suki.colors
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 24.dp)
+            .height(62.dp)
+            .clip(RoundedCornerShape(Suki.shapes.nav))
+            .background(colors.navBg)
+            .padding(6.dp),
+    ) {
+        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+            val slotWidth = maxWidth / tabs.size
+            val position by animateFloatAsState(
+                targetValue = selected.ordinal.toFloat(),
+                animationSpec = sukiSpec(SukiDuration.medium, SukiEasing.emphasized),
+                label = "sukiNavIndicator",
+            )
+            Box(
+                modifier = Modifier
+                    .align(Alignment.CenterStart)
+                    .offset { IntOffset((position * slotWidth.toPx()).roundToInt(), 0) }
+                    .width(slotWidth)
+                    .height(50.dp)
+                    .clip(RoundedCornerShape(25.dp))
+                    .background(colors.soft),
+            )
+            Row(
+                modifier = Modifier.fillMaxSize(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                tabs.forEach { tab ->
+                    val active = tab == selected
+                    val tint by animateColorAsState(
+                        targetValue = if (active) colors.accentInk else colors.secondary,
+                        animationSpec = sukiSpec<Color>(SukiDuration.short),
+                        label = "sukiNavTint",
+                    )
+                    val glyphScale by animateFloatAsState(
+                        targetValue = if (active) 1.12f else 1f,
+                        animationSpec = sukiSpec(SukiDuration.short, SukiEasing.emphasized),
+                        label = "sukiNavGlyph",
+                    )
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .sukiClickable { onSelect(tab) },
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
+                    ) {
+                        Icon(
+                            imageVector = tab.icon,
+                            contentDescription = null,
+                            tint = tint,
+                            modifier = Modifier
+                                .size(20.dp)
+                                .graphicsLayer {
+                                    scaleX = glyphScale
+                                    scaleY = glyphScale
+                                },
+                        )
+                        Spacer(Modifier.height(3.dp))
+                        Text(
+                            text = androidx.compose.ui.res.stringResource(tab.labelRes),
+                            fontSize = 9.sp,
+                            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                            color = tint,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** 告警条：首页异常态永远排在最前。 */
+@Composable
+fun SukiWarning(
+    text: String,
+    modifier: Modifier = Modifier,
+    tone: SukiTone = SukiTone.Warn,
+    onClick: (() -> Unit)? = null,
+) {
+    val colors = Suki.colors
+    val fg = when (tone) {
+        // 这一层没有黄色：需要留意 = 品牌橙，必须处理 = 红。
+        SukiTone.Warn -> colors.accent
+        SukiTone.Danger -> colors.danger
+        SukiTone.Success -> colors.success
+        SukiTone.Neutral -> colors.secondary
+    }
+    val bg = when (tone) {
+        SukiTone.Warn -> colors.soft
+        SukiTone.Danger -> colors.dangerTint
+        SukiTone.Success -> colors.successTint
+        SukiTone.Neutral -> colors.muted
+    }
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(Suki.shapes.card))
+            .background(bg)
+            .then(if (onClick != null) Modifier.sukiClickable(onClick = onClick) else Modifier)
+            .padding(horizontal = SukiSpace.cardPadH, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = text,
+            fontSize = SukiType.body.value.sp,
+            color = fg,
+            modifier = Modifier.weight(1f),
+        )
+        if (onClick != null) {
+            Icon(
+                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                contentDescription = null,
+                tint = fg,
+                modifier = Modifier.size(18.dp),
+            )
+        }
+    }
+}
+
+/** 语义色调。 */
+enum class SukiTone { Success, Warn, Danger, Neutral }
+
+/** 描边卡片（评分卡这类需要区分于普通卡片的容器）。 */
+@Composable
+fun SukiOutlinedCard(
+    modifier: Modifier = Modifier,
+    fill: Color = Suki.colors.paper,
+    radius: Dp = Suki.shapes.card,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val shape = RoundedCornerShape(radius)
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(fill)
+            .border(1.dp, Suki.colors.divider, shape),
+        content = content,
+    )
+}
+
+/**
+ * 一页的骨架：底色 + 内容留白。
+ *
+ * 导航**已经上移到壳层**（MainScreen）：四个主分页共用同一根 [SukiNavBar]，
+ * 页面只负责自己的内容和底部留白 —— 导航画在页面里的话，切页时会出现两套叠在一起
+ * （真机上就是这么露出来的）。
+ *
+ * [bottomPadding] 由壳层量好底栏高度后传进来；[content] 收到的 [PaddingValues]
+ * 已经算好了「顶部留白 + 底部让开导航」，直接当 `contentPadding` 用即可。
+ */
+@Composable
+fun SukiPageScaffold(
+    bottomPadding: Dp,
+    modifier: Modifier = Modifier,
+    content: @Composable (PaddingValues) -> Unit,
+) {
+    val statusBar = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(Suki.colors.bg),
+    ) {
+        content(PaddingValues(top = statusBar + 6.dp, bottom = bottomPadding))
+    }
+}

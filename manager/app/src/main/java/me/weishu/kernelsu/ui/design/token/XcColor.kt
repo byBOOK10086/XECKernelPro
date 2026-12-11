@@ -4,6 +4,9 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 
+/** MIUI 标志橙，橙色主题的唯一真源（改这一个值就能整体挪色）。 */
+private val MIUI_ORANGE = Color(0xFFFF9402)
+
 /**
  * XEC Fluid Glass · 语义色令牌。
  *
@@ -83,6 +86,29 @@ data class XcColors(
      * [danger] 一族在深浅两档都偏中艳，白色是唯一两档都稳的取值。
      */
     val onSemanticSolid: Color get() = Color.White
+
+    /**
+     * 压在 [accent] 实底上的前景色。
+     *
+     * 以前全站默认白色：浅色 accent #668674 只有 4.02:1，深色 accent
+     * #8FAE9B 只有 2.41:1，12–13sp 的文字在深色档基本读不出来。这里按
+     * accent 的相对亮度在黑白之间选对比度更高的一侧，用户换 keyColor /
+     * Monet / 自定义主题时都自动成立。
+     */
+    val onAccent: Color
+        get() {
+            val white = contrastRatio(accent, Color.White)
+            val black = contrastRatio(accent, Color.Black)
+            return if (white >= black) Color.White else Color.Black
+        }
+
+    /** 压在 [danger] 实底上的前景色；深色档的 danger 是浅红，白字会读不清。 */
+    val onDangerSolid: Color
+        get() {
+            val white = contrastRatio(danger, Color.White)
+            val black = contrastRatio(danger, Color.Black)
+            return if (white >= black) Color.White else Color.Black
+        }
 }
 
 /** 把 [this] 按 [alpha] 压在 [base] 上，返回一个不透明的合成色。 */
@@ -91,6 +117,34 @@ private fun Color.over(base: Color, alpha: Float): Color = Color(
     green = green * alpha + base.green * (1f - alpha),
     blue = blue * alpha + base.blue * (1f - alpha),
     alpha = 1f,
+)
+
+/** WCAG 相对亮度：用于在 accent / 前景之间做黑白选择。 */
+private fun Color.relativeLuminance(): Double {
+    fun linearize(channel: Float): Double {
+        val s = channel.toDouble()
+        return if (s <= 0.03928) s / 12.92 else Math.pow((s + 0.055) / 1.055, 2.4)
+    }
+    return 0.2126 * linearize(red) + 0.7152 * linearize(green) + 0.0722 * linearize(blue)
+}
+
+private fun contrastRatio(a: Color, b: Color): Double {
+    val l1 = a.relativeLuminance()
+    val l2 = b.relativeLuminance()
+    val (hi, lo) = if (l1 >= l2) l1 to l2 else l2 to l1
+    return (hi + 0.05) / (lo + 0.05)
+}
+
+/**
+ * 把当前外观的强调色换成运行期派生色（keyColor / Monet / 系统动态色）。
+ *
+ * 只换强调色本身与由它合成的软底/水色；背景、文字、语义色保持主题原值。
+ * 自定义主题（id 非空）不走这条覆盖，主题作者的 accent 优先。
+ */
+fun XcColors.withAccent(accent: Color): XcColors = copy(
+    accent = accent,
+    accentSoft = accent.over(surface, if (isDark) 0.22f else 0.14f),
+    water = accent.copy(alpha = 0.42f),
 )
 
 private val XcDarkBase = XcColors(
@@ -114,6 +168,19 @@ private val XcDarkBase = XcColors(
     success = XcPaletteReduced.dSuccess,
 )
 
+/**
+ * MIUI X 橙色主题（2026-11-18 新增）。
+ *
+ * 在默认绿色主题的基础上，把 accent 和相关衍生色全部换成 MIUI 标志橙 `#FF9402`。
+ * 其余令牌保持不变，只改强调色。
+ */
+private val XcDarkMiuixOrange = XcDarkBase.copy(
+    accent = Color(0xFFFF9402),
+    // 深色档的浅橙底：橙色压在深面板上的低饱和结果，不能直接给浅色纸面的 #FFF3E6。
+    accentSoft = Color(0xFF3A2A12),
+    water = MIUI_ORANGE.copy(alpha = 0.42f),
+)
+
 private val XcLightBase = XcColors(
     isDark = false,
     // 「减量 XEC」：奶白纸面 + 纯白卡 + 1px 发丝线，整页不再透出壁纸
@@ -135,6 +202,16 @@ private val XcLightBase = XcColors(
 )
 
 /**
+ * MIUI X 橙色浅色主题（2026-11-18 新增）。
+ */
+private val XcLightMiuixOrange = XcLightBase.copy(
+    accent = MIUI_ORANGE,
+    // 浅色纸面上的浅橙底。注意必须是 8 位 ARGB：写成 0xFFF3E6 会得到 alpha=0 的全透明。
+    accentSoft = Color(0xFFFFF3E6),
+    water = MIUI_ORANGE.copy(alpha = 0.42f),
+)
+
+/**
  * DARK_AMOLED 档位：底色压到纯黑，面板与分组再抬一档，
  * 否则纯黑底上的面板边界与 1px 分隔线会糊成一片。
  */
@@ -147,10 +224,19 @@ private val XcAmoled = XcDarkBase.copy(
     glassRim = Color(0xFF272E29),
 )
 
-fun xcColorsFor(isDark: Boolean, isAmoled: Boolean = false): XcColors = when {
-    !isDark -> XcLightBase
-    isAmoled -> XcAmoled
-    else -> XcDarkBase
+/**
+ * DARK_AMOLED 橙色主题。
+ */
+private val XcAmoledMiuixOrange = XcAmoled.copy(
+    accent = MIUI_ORANGE,
+    accentSoft = Color(0xFF2A1E0C),
+    water = MIUI_ORANGE.copy(alpha = 0.42f),
+)
+
+fun xcColorsFor(isDark: Boolean, isAmoled: Boolean = false, useMiuixOrange: Boolean = false): XcColors = when {
+    !isDark -> if (useMiuixOrange) XcLightMiuixOrange else XcLightBase
+    isAmoled -> if (useMiuixOrange) XcAmoledMiuixOrange else XcAmoled
+    else -> if (useMiuixOrange) XcDarkMiuixOrange else XcDarkBase
 }
 
 val LocalXcColors = staticCompositionLocalOf { XcDarkBase }

@@ -363,10 +363,9 @@ handle_partition() {
 
 # Require OUTFD, ZIPFILE to be set
 install_module() {
-  rm -rf $TMPDIR
-  mkdir -p $TMPDIR
-  chcon u:object_r:system_file:s0 $TMPDIR
-  cd $TMPDIR
+  rm -rf "$TMPDIR" && mkdir -p "$TMPDIR" || abort "! Unable to prepare installer directory"
+  chcon u:object_r:system_file:s0 "$TMPDIR"
+  cd "$TMPDIR" || abort "! Unable to open installer directory"
 
   mount_partitions
   api_level_arch_detect
@@ -379,8 +378,7 @@ install_module() {
   fi
 
   # Extract prop file
-  unzip -o "$ZIPFILE" module.prop -d $TMPDIR >&2
-  [ ! -f $TMPDIR/module.prop ] && abort "! Unable to extract zip file!"
+  unzip -o "$ZIPFILE" module.prop -d "$TMPDIR" >&2 || abort "! Unable to extract module.prop"
 
   local MODDIRNAME=modules
   $BOOTMODE && MODDIRNAME=modules_update
@@ -401,6 +399,9 @@ install_module() {
     ''|*/*|*..*|*[!A-Za-z0-9._-]*)
       abort "! Invalid module id: '$MODID'" ;;
   esac
+  if [ -n "$KSU_EXPECTED_MODULE_ID" ] && [ "$MODID" != "$KSU_EXPECTED_MODULE_ID" ]; then
+    abort "! module.prop id does not match the validated module id"
+  fi
   MODNAME=`grep_prop name $TMPDIR/module.prop`
   MODAUTH=`grep_prop author $TMPDIR/module.prop`
   MODPATH=$MODULEROOT/$MODID
@@ -413,11 +414,11 @@ install_module() {
   check_managed_features $TMPDIR/module.prop
 
   # Create mod paths
-  rm -rf $MODPATH
-  mkdir -p $MODPATH
+  rm -rf "$MODPATH" && mkdir -p "$MODPATH" || abort "! Unable to prepare module directory"
 
   if is_legacy_script; then
     unzip -oj "$ZIPFILE" module.prop install.sh uninstall.sh 'common/*' -d $TMPDIR >&2
+    [ -f "$TMPDIR/install.sh" ] || abort "! Unable to extract install.sh"
 
     # Load install script
     . $TMPDIR/install.sh
@@ -443,7 +444,7 @@ install_module() {
 
     if ! grep -q '^SKIPUNZIP=1$' $MODPATH/customize.sh 2>/dev/null; then
       ui_print "- Extracting module files"
-      unzip -o "$ZIPFILE" -x 'META-INF/*' -d $MODPATH >&2
+      unzip -o "$ZIPFILE" -x 'META-INF/*' -d "$MODPATH" >&2 || abort "! Unable to extract module files"
 
       # Default permissions
       set_perm_recursive $MODPATH 0 0 0755 0644

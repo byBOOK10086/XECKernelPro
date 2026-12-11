@@ -16,6 +16,7 @@
 #include "manager/manager_observer.h"
 #include "manager/throne_tracker.h"
 #include "hook/syscall_hook_manager.h"
+#include "hook/syscall_event_bridge.h"
 #include "hook/lsm_hook.h"
 #include "runtime/ksud.h"
 #include "runtime/ksud_boot.h"
@@ -26,11 +27,13 @@
 #include "selinux/selinux.h"
 #include "hook/syscall_hook.h"
 #include "feature/adb_root.h"
+#include "feature/avc_spoof.h"
 #include "apatch/compat.h"
 #include "feature/selinux_hide.h"
 #include "feature/uts_spoof.h"
 #include "feature/module_blacklist.h"
 #include "feature/shell_su_adb_only.h"
+#include "feature/partition_guard.h"
 #include "infra/symbol_resolver.h"
 #include "preinit/preinit.h"
 #ifdef CONFIG_KSU_SUSFS
@@ -118,6 +121,8 @@ module_param(spoof_version, charp, 0);
 
 int __init kernelsu_init(void)
 {
+    int ret;
+
     pr_info("welcome to KernelSU version " __stringify(KERNEL_SU_VERSION) ", package name " KSU_PACKAGE_NAME "\n");
 #if defined(__x86_64__) && !defined(CONFIG_KSU_X86_PATCH_SYSCALL_DISPATCHER)
     // If the kernel has the hardening patch, X86_FEATURE_INDIRECT_SAFE must be set
@@ -170,6 +175,13 @@ int __init kernelsu_init(void)
 
     ksu_init_symbol_resolver();
 
+    ret = ksu_selinux_inode_init();
+    if (ret) {
+        put_cred(ksu_cred);
+        ksu_cred = NULL;
+        return ret;
+    }
+
     if (spoof_release || spoof_version) {
         ksu_spoof_version(spoof_release, spoof_version);
     }
@@ -185,6 +197,7 @@ int __init kernelsu_init(void)
     ksu_lsm_hook_init();
     ksu_selinux_hide_init();
     ksu_shell_su_adb_only_init();
+    ksu_partition_guard_init();
 
     ksu_supercalls_init();
     ksu_superkey_init();
@@ -200,6 +213,7 @@ int __init kernelsu_init(void)
         apply_kernelsu_rules();
         cache_sid();
         setup_ksu_cred();
+        ksu_avc_spoof_init();
 
         // Grant current process (ksud late-load) root
         // with KSU SELinux domain before enforcing SELinux, so it
@@ -208,6 +222,11 @@ int __init kernelsu_init(void)
 
         ksu_allowlist_init();
         ksu_load_allow_list();
+
+        // Late-load never runs through init's ksud exec: leaving the ksud
+        // execve probe armed makes every execve pay for a lookup that can
+        // never match, and the upstream fix (#4048) stops it here.
+        ksu_stop_ksud_execve_hook();
 
         ksu_syscall_hook_manager_init();
 
@@ -307,6 +326,7 @@ void __exit kernelsu_exit(void)
     ksu_allowlist_exit();
 
     ksu_shell_su_adb_only_exit();
+    ksu_partition_guard_exit();
     ksu_superkey_exit();
     ksu_exec_policy_exit();
     ksu_uts_spoof_exit();

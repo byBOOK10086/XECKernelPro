@@ -49,16 +49,24 @@ struct ksu_lsm_hook {
 // runtime lock for security_hook_heads mutations; callers rely on KernelSU's
 // internal serialization plus text patching / RCU synchronization in the
 // implementation to keep replacement and restoration coherent.
+//
+// Several features may target the same LSM slot. The implementation therefore
+// keeps a call chain: a replacement receives the handler that occupied the
+// slot when it was installed in hook->original. Unhooking a non-top replacement
+// splices it out of its successors instead of restoring the slot beneath them.
+// Replacements must not assume hook->original is always SELinux's own handler.
 
 // --- Direct LSM hook patching API (hook/unhook) ---
 // Replace the hook function in security_hook_heads[@head_name] that currently
 // points to @target_name with @replacement.
-// Saves the original handler into hook->original and records the patched entry
+// Saves the current handler into hook->original and records the patched entry
 // for restoration by ksu_lsm_unhook() or the global ksu_lsm_hook_exit().
 int ksu_lsm_hook(struct ksu_lsm_hook *hook);
 
-// Restore the LSM hook entry previously patched by ksu_lsm_hook() back to the
-// original handler saved in hook->original, and remove it from global tracking.
+// Remove this replacement from its slot. If it is still the top handler the
+// slot is restored to hook->original; otherwise every successor that called
+// this replacement is rewired to hook->original. The hook's tracking entry is
+// cleared either way. Unhooking a hook that is not installed is a no-op.
 void ksu_lsm_unhook(struct ksu_lsm_hook *hook);
 
 // --- BPF LSM chaining API (register/unregister) ---

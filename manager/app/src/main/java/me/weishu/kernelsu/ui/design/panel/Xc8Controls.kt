@@ -1,8 +1,10 @@
 package me.weishu.kernelsu.ui.design.panel
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
@@ -14,6 +16,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -46,6 +49,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
@@ -73,7 +77,7 @@ import top.yukonga.miuix.kmp.basic.Text
  * 不需要各自再写一遍透明度判断。
  */
 
-/** MIUI 8 复选框：18dp 方角，选中实橙 + 白钩。 */
+/** MIUI 8 复选框。 */
 @Composable
 fun Xc8Checkbox(
     checked: Boolean,
@@ -82,19 +86,34 @@ fun Xc8Checkbox(
     enabled: Boolean = true,
 ) {
     val fill by animateColorAsState(
-        targetValue = if (checked) Xc.colors.accent else Color.Transparent,
-        animationSpec = tween(Xc8Motion.press),
+        targetValue = when {
+            !enabled -> Xc.colors.accent.copy(alpha = 0.4f)
+            checked -> Xc.colors.accent
+            else -> Color.Transparent
+        },
+        animationSpec = tween(150, easing = FastOutSlowInEasing),
         label = "xc8CheckboxFill",
     )
     val rim by animateColorAsState(
-        targetValue = if (checked) Xc.colors.accent else Xc.colors.textMuted.copy(alpha = 0.55f),
-        animationSpec = tween(Xc8Motion.press),
+        targetValue = when {
+            !enabled -> Xc.colors.textMuted.copy(alpha = 0.3f)
+            checked -> Xc.colors.accent
+            else -> Xc.colors.textMuted.copy(alpha = 0.55f)
+        },
+        animationSpec = tween(150, easing = FastOutSlowInEasing),
         label = "xc8CheckboxRim",
     )
     val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed && enabled) 0.92f else 1f,
+        animationSpec = tween(100),
+        label = "xc8CheckboxScale",
+    )
     Box(
         modifier = modifier
-            .size(18.dp)
+            .size(20.dp)
+            .graphicsLayer { scaleX = scale; scaleY = scale }
             .clip(Xc.shapes.xs)
             .background(fill)
             .border(1.5.dp, rim, Xc.shapes.xs)
@@ -110,14 +129,14 @@ fun Xc8Checkbox(
             Icon(
                 imageVector = Icons.Rounded.Check,
                 contentDescription = null,
-                tint = Color.White,
+                tint = Xc.colors.onAccent,
                 modifier = Modifier.size(13.dp),
             )
         }
     }
 }
 
-/** MIUI 8 单选框：18dp 圆环，选中实橙 + 白点。 */
+/** MIUI 8 单选框。 */
 @Composable
 fun Xc8Radio(
     selected: Boolean,
@@ -126,19 +145,34 @@ fun Xc8Radio(
     enabled: Boolean = true,
 ) {
     val fill by animateColorAsState(
-        targetValue = if (selected) Xc.colors.accent else Color.Transparent,
-        animationSpec = tween(Xc8Motion.press),
+        targetValue = when {
+            !enabled -> Xc.colors.accent.copy(alpha = 0.4f)
+            selected -> Xc.colors.accent
+            else -> Color.Transparent
+        },
+        animationSpec = tween(150, easing = FastOutSlowInEasing),
         label = "xc8RadioFill",
     )
     val rim by animateColorAsState(
-        targetValue = if (selected) Xc.colors.accent else Xc.colors.textMuted.copy(alpha = 0.55f),
-        animationSpec = tween(Xc8Motion.press),
+        targetValue = when {
+            !enabled -> Xc.colors.textMuted.copy(alpha = 0.3f)
+            selected -> Xc.colors.accent
+            else -> Xc.colors.textMuted.copy(alpha = 0.55f)
+        },
+        animationSpec = tween(150, easing = FastOutSlowInEasing),
         label = "xc8RadioRim",
     )
     val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed && enabled) 0.92f else 1f,
+        animationSpec = tween(100),
+        label = "xc8RadioScale",
+    )
     Box(
         modifier = modifier
-            .size(18.dp)
+            .size(20.dp)
+            .graphicsLayer { scaleX = scale; scaleY = scale }
             .clip(CircleShape)
             .background(fill)
             .border(1.5.dp, rim, CircleShape)
@@ -155,19 +189,13 @@ fun Xc8Radio(
                 modifier = Modifier
                     .size(6.dp)
                     .clip(CircleShape)
-                    .background(Color.White),
+                    .background(Xc.colors.onAccent),
             )
         }
     }
 }
 
-/**
- * MIUI 8 拖动条：3dp 圆头轨道 + 14dp 橙色圆钮。
- *
- * 没有用 Material 的 `Slider`：它的高光、轨道厚度、thumb 尺寸是一整套 Material 语言，
- * 塞进 MIUI 8 的面板里会明显是外来件，而可定制的槽位在不同 compose 版本上不一致。
- * 这里自己算比例，行为等价（拖动中实时回调，松手不再补发）。
- */
+/** MIUI 8 拖动条。 */
 @Composable
 fun Xc8Seekbar(
     value: Float,
@@ -180,8 +208,6 @@ fun Xc8Seekbar(
     val clamped = value.coerceIn(0f, 1f)
     val thumbRadius = with(density) { 7.dp.toPx() }
     val trackHeight = with(density) { 3.dp.toPx() }
-    // 颜色必须在 Canvas 之外取：`Xc.colors` 是 @Composable 取值器，
-    // DrawScope 的 lambda 不是组合上下文，写在里面编译不过。
     val trackColor = if (Xc.colors.isDark) Color(0xFF3A3A41) else Color(0xFFE5E5E5)
     val accentColor = Xc.colors.accent
     val activeColor = if (enabled) accentColor else accentColor.copy(alpha = 0.4f)
@@ -244,14 +270,13 @@ fun Xc8Seekbar(
     }
 }
 
-/** MIUI 8 进度条：3dp 圆头。 */
+/** MIUI 8 进度条。 */
 @Composable
 fun Xc8Progress(
     progress: Float,
     modifier: Modifier = Modifier,
 ) {
     val clamped = progress.coerceIn(0f, 1f)
-    // 同上：Canvas 里不能读 @Composable 的令牌。
     val trackColor = if (Xc.colors.isDark) Color(0xFF3A3A41) else Color(0xFFE5E5E5)
     val accentColor = Xc.colors.accent
     Canvas(modifier = modifier.fillMaxWidth().height(3.dp)) {
@@ -274,19 +299,12 @@ fun Xc8Progress(
     }
 }
 
-/**
- * MIUI 8 加载环：一段 300° 的橙色圆弧匀速旋转。
- *
- * 用 `Canvas` 而不是 `CircularProgressIndicator`：后者的转速、线宽、留白都是 Material
- * 的节奏，和这套控件放一起会"转得不像同一个系统"。
- */
+/** MIUI 8 加载动画。 */
 @Composable
 fun Xc8Loading(
     modifier: Modifier = Modifier,
     size: androidx.compose.ui.unit.Dp = 22.dp,
 ) {
-    // §九：减少动态效果时不要转圈。转圈是"正在加载"的唯一视觉线索，所以不能
-    // 直接不画（那样会变成一块空白）——把它停在 0°，圆弧本身仍然可见。
     val reduced = me.weishu.kernelsu.ui.design.token.LocalXcReducedMotion.current
     val angle: Float
     if (reduced) {
@@ -300,7 +318,6 @@ fun Xc8Loading(
             label = "xc8LoadingAngle",
         ).value
     }
-    // 同上：Canvas 的绘制 lambda 不是 @Composable。
     val arcColor = Xc.colors.accent
     Canvas(
         modifier = modifier
@@ -320,7 +337,7 @@ fun Xc8Loading(
     }
 }
 
-/** MIUI 8 标签页：文字 + 选中下划线，整条 1px 底边。 */
+/** MIUI 8 标签页。 */
 @Composable
 fun Xc8Tabs(
     tabs: List<String>,
@@ -389,13 +406,13 @@ fun Xc8Badge(
             text = if (count > 99) "99+" else count.toString(),
             fontSize = 12.sp,
             fontWeight = FontWeight.Medium,
-            color = Color.White,
+            color = Xc.colors.onAccent,
             maxLines = 1,
         )
     }
 }
 
-/** MIUI 8 文本域：1px 描边 + 3dp 圆角 + 橙色光标。 */
+/** MIUI 8 文本域。 */
 @Composable
 fun Xc8TextField(
     value: String,
@@ -404,7 +421,6 @@ fun Xc8TextField(
     placeholder: String? = null,
     singleLine: Boolean = true,
     enabled: Boolean = true,
-    /** 数字键盘之类的输入法提示；默认不指定，跟平台一致。 */
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
 ) {
     val shape = Xc.shapes.sm
@@ -439,7 +455,7 @@ fun Xc8TextField(
     )
 }
 
-/** MIUI 8 搜索框：灰底胶囊 + 放大镜。 */
+/** MIUI 8 搜索框。 */
 @Composable
 fun Xc8SearchBar(
     query: String,

@@ -14,6 +14,10 @@ enum ksu_feature_id {
     // policy-mutating ioctls (requires a superkey to be set first).
     KSU_FEATURE_SUPERKEY_GUARD = 7,
 
+    // Full by-name partition raw-write protection. Physical safe-mode (volume
+    // down) bypasses protection for the current boot.
+    KSU_FEATURE_PARTITION_GUARD = 8,
+
     KSU_FEATURE_MAX
 };
 

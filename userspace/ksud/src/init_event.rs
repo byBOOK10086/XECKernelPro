@@ -14,6 +14,12 @@ pub fn on_post_fs_data() -> Result<()> {
     // 反过来，挂载态也不许铺内核态的东西（`/data/adb/ksu` 那一套）。
     let mount_state = utils::is_mount_state();
 
+    // Decide the bootloader gate from the real property area before anything
+    // rewrites it (the locked-view pass below, or a vendor overlay). Capture
+    // before every early return so a stale unlocked verdict can never survive
+    // into a boot that skipped this function.
+    crate::boot_gate::capture();
+
     // Resolve a pending direct-flash transaction before any module, SELinux, or
     // SUSFS work can run. A successful rollback owns this boot and must return
     // immediately.
@@ -53,8 +59,12 @@ pub fn on_post_fs_data() -> Result<()> {
         warn!("clear temp configs failed: {e}");
     }
 
-    let _ = catch_bootlog("logcat", &["logcat", "-b", "all"]);
-    let _ = catch_bootlog("dmesg", &["dmesg", "-w", "-r"]);
+    if let Err(error) = catch_bootlog("logcat", &["logcat", "-b", "all"]) {
+        warn!("logcat boot-log capture failed: {error:#}");
+    }
+    if let Err(error) = catch_bootlog("dmesg", &["dmesg", "-w", "-r"]) {
+        warn!("dmesg boot-log capture failed: {error:#}");
+    }
 
     if utils::has_magisk_installed() {
         warn!("Magisk detected, skip post-fs-data!");
@@ -101,6 +111,15 @@ pub fn on_post_fs_data() -> Result<()> {
 
     if let Err(e) = handle_updated_modules() {
         warn!("handle updated modules failed: {e}");
+    }
+
+    #[cfg(kmi_module_bundle)]
+    if !mount_state
+        && ksucalls::is_lkm()
+        && !ksucalls::is_late_load()
+        && let Err(e) = crate::kmi_modules::prepare_first_boot()
+    {
+        warn!("KMI bundle preparation deferred: {e:#}");
     }
 
     if let Err(e) = prune_modules() {
@@ -204,6 +223,18 @@ pub fn on_post_fs_data() -> Result<()> {
 
     std::env::set_current_dir("/").with_context(|| "failed to chdir to /")?;
 
+    #[cfg(kmi_module_bundle)]
+    if !mount_state && ksucalls::is_lkm() && !ksucalls::is_late_load() {
+        crate::kmi_modules::mark_boot_ready();
+    }
+
+    // Arm the guard only after every /data writer above has finished. Enabling
+    // earlier would make ksud's own module setup, builtin install and preinit
+    // refresh fail with EPERM once the full-file protection includes /data.
+    if !mount_state {
+        crate::feature::init_partition_guard();
+    }
+
     Ok(())
 }
 
@@ -286,21 +317,42 @@ pub fn run_stage(stage: &str, wait: ScriptWait) {
         return;
     }
 
-    // 「重启后强制自启」：用户点过强制修复就等于明确说了"我要引擎起来"。这个开关
-    // 打开时，即使下面的闸门会让整个 stage 让位（Magisk 残留 / 安全模式），也要把
-    // **内置 TEE 引擎**按同一套步骤拉起来 —— 引擎是纯用户态 ptrace 注入，不是内核
-    // 模块，不属于"安全模式里不许加载模块"那条禁令。
+    // 安全闸门：只有真正解锁（flash.locked=0 + verifiedbootstate=orange/red +
+    // vbmeta=unlocked）才允许引擎表运行；未解锁（含免解/环境隐藏TEE/临时）时
+    // 所有引擎关闭，SUSFS 不在引擎表里、不受影响。
+    if stage == "service" && !crate::boot_gate::engines_allowed() {
+        info!("bootloader gate: locked -> engine table disabled (SUSFS unaffected)");
+    }
+
+    // 「引擎强制拉起」：内置 TEE 引擎是纯用户态 ptrace 注入，不是内核模块，不属于
+    // "安全模式里不许加载模块"那条禁令；Magisk 残留也不该挡住它（内置引擎本来就会
+    // 让外部副本让位）。所以 service 阶段只要引擎开关是开的、载荷确定可执行，就在
+    // 闸门命中时也直接拉起 —— 不再要求 force-boot 标记先被点过。
+    //
+    // 未命中闸门时走下面的正常路径（`builtin::exec_stage_script("service")`）；
+    // 这里不能重复拉一次：`start_tee_engine` 会先停掉上一轮再起，紧接着的
+    // exec_stage_script 又会拉一份，结果是两份 supervisor 互相打架。
     if stage == "service"
-        && crate::builtin::force_boot_enabled()
+        && crate::builtin::tee_engine_enabled()
+        && crate::boot_gate::engines_allowed()
         && (utils::has_magisk_installed() || utils::is_safe_mode())
     {
-        warn!("force-boot flag set: starting the bundled TEE engine despite the boot gates");
-        match crate::builtin::start_tee_engine(false) {
-            Ok(report) => info!(
-                "forced engine start: pid={} injected={}",
-                report.engine_pid, report.injected
-            ),
-            Err(error) => warn!("forced engine start failed: {error:#}"),
+        match crate::builtin::engine_executable() {
+            Ok(()) => {
+                warn!(
+                    "service stage gated (magisk/safe-mode): force-starting the bundled TEE engine"
+                );
+                match crate::builtin::start_tee_engine(false) {
+                    Ok(report) => info!(
+                        "forced engine start: pid={} injected={}",
+                        report.engine_pid, report.injected
+                    ),
+                    Err(error) => warn!("forced engine start failed: {error:#}"),
+                }
+            }
+            Err(error) => {
+                warn!("bundled TEE engine not executable, skip forced start: {error:#}");
+            }
         }
         return;
     }
@@ -378,15 +430,26 @@ fn run_boot_completed(commit_boot_txn: bool) {
         warn!("Android has not completed boot; keeping module boot guards armed");
         return;
     }
+    // 检测器会读 dmesg/logcat 里的 boot 期 avc:/root 痕迹。清洗必须在下面
+    // 任何 early return（尤其是 UAPI 不匹配 —— 只升级管理器、内核还是旧版时
+    // 必走这条）之前启动，否则 boot 期残留的 u:r:xecpro 拒绝记录会一直留着。
+    crate::bootlog_scrub::spawn();
+
     // 挂载态没有内核驱动：boot 事务与 UAPI 校验都跳过，但 boot-completed 阶段
     // 脚本必须照跑（模块靠它收尾）。
     let mount_state = utils::is_mount_state();
+    #[cfg(kmi_module_bundle)]
+    let mut install_kmi_manager = false;
     if !mount_state {
         if commit_boot_txn {
             // 拆成"先取结果、再判 Err"两步：写成 `if commit_boot_txn { if let Err(..) }`
             // 会被 clippy::collapsible_if 判为可合并，而 let-chain 依赖更新的 edition，
             // 这里用中间绑定保持语义不变且不触发该 lint。
             let committed = crate::boot_txn::commit_boot_success();
+            #[cfg(kmi_module_bundle)]
+            {
+                install_kmi_manager = committed.is_ok();
+            }
             if let Err(e) = committed {
                 // Keep the failed transaction armed for rollback, but still
                 // deliver the lifecycle hook to modules already started.
@@ -413,41 +476,68 @@ fn run_boot_completed(commit_boot_txn: bool) {
     }
 
     run_stage("boot-completed", ScriptWait::NoWait);
+
+    #[cfg(kmi_module_bundle)]
+    if install_kmi_manager && ksucalls::is_lkm() && !ksucalls::is_late_load() {
+        crate::kmi_modules::on_boot_completed();
+    }
+}
+
+// A collector is provisional until its private log rotation is published. If
+// publication fails, stop its whole process group before reaping the leader.
+struct PendingBootlog {
+    child: std::process::Child,
+    committed: bool,
+}
+
+impl Drop for PendingBootlog {
+    fn drop(&mut self) {
+        if self.committed {
+            return;
+        }
+        let group_stopped = libc::pid_t::try_from(self.child.id()).is_ok_and(|group| {
+            // SAFETY: Command::process_group(0) created a group led by this
+            // unreaped child, whose PID cannot be reused before wait().
+            unsafe { libc::kill(-group, libc::SIGKILL) == 0 }
+        });
+        if !group_stopped
+            && let Err(error) = self.child.kill()
+            && error.raw_os_error() != Some(libc::ESRCH)
+        {
+            warn!("failed to stop unpublished boot-log collector: {error}");
+        }
+        if let Err(error) = self.child.wait() {
+            warn!("failed to reap unpublished boot-log collector: {error}");
+        }
+    }
 }
 
 fn catch_bootlog(logname: &str, command: &[&str]) -> Result<()> {
     use std::os::unix::process::CommandExt;
     use std::process::Stdio;
 
-    let logdir = Path::new(defs::LOG_DIR);
-    utils::ensure_dir_exists(logdir)?;
-    let bootlog = logdir.join(format!("{logname}.log"));
-    let oldbootlog = logdir.join(format!("{logname}.old.log"));
-
-    if bootlog.exists() {
-        std::fs::rename(&bootlog, oldbootlog)?;
-    }
-
-    let bootlog = std::fs::File::create(bootlog)?;
-
     let mut args = vec!["-s", "9", defs::BOOTLOG_TIMEOUT];
     args.extend_from_slice(command);
     // timeout -s 9 30s logcat > boot.log
-    let result = unsafe {
-        std::process::Command::new("timeout")
-            .process_group(0)
-            .pre_exec(|| {
-                utils::switch_cgroups();
-                Ok(())
+    let mut collector =
+        crate::private_bootlog::start_rotated(Path::new(defs::LOG_DIR), logname, |bootlog| {
+            let child = unsafe {
+                std::process::Command::new("timeout")
+                    .process_group(0)
+                    .pre_exec(|| {
+                        utils::switch_cgroups();
+                        Ok(())
+                    })
+                    .args(args)
+                    .stdout(Stdio::from(bootlog))
+                    .spawn()?
+            };
+            Ok(PendingBootlog {
+                child,
+                committed: false,
             })
-            .args(args)
-            .stdout(Stdio::from(bootlog))
-            .spawn()
-    };
-
-    if let Err(e) = result {
-        warn!("Failed to start logcat: {e:#}");
-    }
-
+        })
+        .with_context(|| format!("failed to start private {logname} boot-log capture"))?;
+    collector.committed = true;
     Ok(())
 }

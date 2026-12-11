@@ -66,6 +66,8 @@ import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 
 private const val HMA_PACKAGE = "org.frknkrc44.hma_oss"
 private const val HMA_MODULE_ID = "hma_oss_zygisk"
+// HMA-OSS 的注入依赖 ReZygisk；这里同时报它的状态，否则「模块装了但注入没生效」无从判断。
+private const val REZYGISK_MODULE_ID = "rezygisk"
 private const val HMA_RELEASES = "https://github.com/frknkrc44/HMA-OSS/releases/latest"
 
 @Composable
@@ -79,6 +81,8 @@ fun HmaOssScreen() {
     var appInfo by remember { mutableStateOf<PackageInfo?>(null) }
     var moduleStatus by remember { mutableStateOf<Int?>(null) }
     var moduleVersion by remember { mutableStateOf<String?>(null) }
+    var rezygiskStatus by remember { mutableStateOf<Int?>(null) }
+    var rezygiskVersion by remember { mutableStateOf<String?>(null) }
     var canInstall by remember { mutableStateOf(false) }
 
     LifecycleResumeEffect(context) {
@@ -96,6 +100,13 @@ fun HmaOssScreen() {
                 else -> hmaModule.hmaStatus()
             }
             moduleVersion = hmaModule?.version?.takeIf { it.isNotBlank() }
+            val rezygiskModule = modules?.firstOrNull { it.id == REZYGISK_MODULE_ID }
+            rezygiskStatus = when {
+                modules == null -> R.string.hma_oss_module_unavailable
+                rezygiskModule == null -> R.string.hma_oss_module_not_found
+                else -> rezygiskModule.hmaStatus()
+            }
+            rezygiskVersion = rezygiskModule?.version?.takeIf { it.isNotBlank() }
         }
         onPauseOrDispose { refresh.cancel() }
     }
@@ -185,6 +196,13 @@ fun HmaOssScreen() {
                                     versionName?.takeIf { it.isNotBlank() } ?: longVersionCode.toString()
                                 } ?: stringResource(R.string.hma_oss_app_missing)
                             },
+                        )
+                        val rezygiskText = stringResource(rezygiskStatus ?: R.string.hma_oss_checking)
+                        Xc8Row(
+                            title = stringResource(R.string.hma_oss_rezygisk_module),
+                            subtitle = rezygiskVersion?.let {
+                                stringResource(R.string.hma_oss_module_status_with_version, it, rezygiskText)
+                            } ?: rezygiskText,
                         )
                         val status = stringResource(moduleStatus ?: R.string.hma_oss_checking)
                         Xc8Row(

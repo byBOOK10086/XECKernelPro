@@ -42,6 +42,10 @@
     <string name="susfs_edit_hint">值</string>
     <string name="susfs_list_add_hint">路径或条目</string>
     <string name="susfs_add">添加</string>
+    <string name="susfs_add_app_paths">从应用添加路径</string>
+    <string name="susfs_app_paths_search">搜索应用</string>
+    <string name="susfs_app_paths_loading">正在读取应用列表…</string>
+    <string name="susfs_app_paths_empty">没有找到应用</string>
     <string name="susfs_cancel">取消</string>
     <string name="susfs_apply">保存</string>
 </resources>

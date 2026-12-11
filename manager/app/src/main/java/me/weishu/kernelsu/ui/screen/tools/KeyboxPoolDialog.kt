@@ -1,5 +1,10 @@
 package me.weishu.kernelsu.ui.screen.tools
 
+import android.content.Context
+import android.net.Uri
+import android.provider.OpenableColumns
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -28,6 +33,7 @@ import me.weishu.kernelsu.ui.component.dialog.XDialog
 import me.weishu.kernelsu.ui.component.dialog.XDialogTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
+import java.io.ByteArrayOutputStream
 import java.text.DateFormat
 import java.util.Date
 
@@ -40,10 +46,17 @@ fun KeyboxPoolDialog(onDismiss: () -> Unit) {
     var selected by remember { mutableStateOf<String?>(null) }
     var loading by remember { mutableStateOf(true) }
     var applying by remember { mutableStateOf(false) }
+    var importing by remember { mutableStateOf(false) }
+    // 用户自带箱子单独一格：它不属于池子（不来自网络也不来自设备），
+    // 但走完全相同的本地校验，应用后由 .keybox-user-managed 钉住。
+    var custom by remember { mutableStateOf<KeyboxPoolRepository.Candidate?>(null) }
     var status by remember { mutableStateOf<String?>(null) }
     val successText = stringResource(R.string.keybox_pool_applied)
+    val customSuccessText = stringResource(R.string.keybox_pool_import_applied)
     val failureText = stringResource(R.string.keybox_pool_apply_failed)
     val fetchFailureText = stringResource(R.string.keybox_pool_fetch_failed)
+    val importFailedTemplate = stringResource(R.string.keybox_pool_import_failed)
+    val importUnavailableText = stringResource(R.string.keybox_pool_import_unavailable)
     LaunchedEffect(Unit) {
         try {
             pool = KeyboxPoolRepository.fetch()
@@ -53,7 +66,29 @@ fun KeyboxPoolDialog(onDismiss: () -> Unit) {
             status = fetchFailureText
         } finally { loading = false }
     }
-    val candidate = pool?.candidates?.firstOrNull { it.id == selected }
+    val importLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null && !applying && !importing) {
+            importing = true
+            scope.launch {
+                try {
+                    // 先落盘校验，再交给统一的 Apply 路径；选完文件不会立刻替换 live keybox。
+                    val raw = readDocument(context, uri)
+                    val imported = KeyboxPoolRepository.importLocal(raw, documentName(context, uri))
+                    custom = imported
+                    selected = imported.id
+                    status = null
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    status = importFailedTemplate.format(KeyboxPoolRepository.reasonText(error))
+                } finally { importing = false }
+            }
+        }
+    }
+    val candidate = custom?.takeIf { it.id == selected }
+        ?: pool?.candidates?.firstOrNull { it.id == selected }
     XDialog(show = true, onDismissRequest = { if (!applying) onDismiss() }) {
         XDialogTitle(text = stringResource(R.string.keybox_pool_title))
         Column(
@@ -62,8 +97,24 @@ fun KeyboxPoolDialog(onDismiss: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Text(stringResource(R.string.keybox_pool_limits), fontSize = 13.sp)
+            // 计数只算池子：自带箱子单独一行，混进来会出现「11 / 10」。
             Text(if (loading) stringResource(R.string.keybox_pool_loading)
                 else stringResource(R.string.keybox_pool_count, pool?.candidates?.size ?: 0))
+            custom?.let { item ->
+                Column(
+                    modifier = Modifier.fillMaxWidth()
+                        .clickable(enabled = !applying) { selected = item.id; status = null }
+                        .padding(vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                ) {
+                    Text(stringResource(R.string.keybox_pool_row,
+                        if (selected == item.id) "[x]" else "[ ]", item.id.take(12), item.keyCount))
+                    Text(stringResource(R.string.keybox_pool_import_source, item.sourceUrl), fontSize = 13.sp)
+                    Text(stringResource(R.string.keybox_pool_window,
+                        poolTime(item.validFrom), poolTime(item.expiresAt)), fontSize = 12.sp)
+                    Text(stringResource(R.string.keybox_pool_checked), fontSize = 12.sp)
+                }
+            }
             pool?.candidates?.forEach { item ->
                 Column(
                     modifier = Modifier.fillMaxWidth()
@@ -85,6 +136,21 @@ fun KeyboxPoolDialog(onDismiss: () -> Unit) {
             }
             pool?.notices?.forEach { Text(it, fontSize = 12.sp) }
             status?.let { Text(it, fontSize = 13.sp) }
+            TextButton(
+                text = stringResource(if (importing) R.string.keybox_pool_importing else R.string.keybox_pool_import),
+                enabled = !applying && !importing,
+                modifier = Modifier.fillMaxWidth(),
+                onClick = {
+                    // 没有文档选择器的精简 ROM 会抛 ActivityNotFoundException，
+                    // 那是同步异常，不接就是一次闪退。
+                    try {
+                        importLauncher.launch(arrayOf("*/*"))
+                    } catch (_: Exception) {
+                        status = importUnavailableText
+                    }
+                },
+            )
+            Text(stringResource(R.string.keybox_pool_import_hint), fontSize = 12.sp)
         }
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             TextButton(
@@ -100,7 +166,18 @@ fun KeyboxPoolDialog(onDismiss: () -> Unit) {
                     applying = true
                     scope.launch {
                         try {
-                            status = if (KeyboxPoolRepository.apply(context, chosen)) successText else failureText
+                            status = if (KeyboxPoolRepository.apply(context, chosen)) {
+                                // 自带箱子必须钉住：只写 user-managed 标记，不给自动更新授权。
+                                if (custom?.id == chosen.id) {
+                                    KeyboxAutoUpdater.onCustomImport(context, chosen.id)
+                                    customSuccessText
+                                } else {
+                                    KeyboxAutoUpdater.onManualApply(context, chosen.id)
+                                    successText
+                                }
+                            } else {
+                                failureText
+                            }
                         } catch (cancelled: CancellationException) {
                             throw cancelled
                         } catch (_: Exception) {
@@ -110,6 +187,28 @@ fun KeyboxPoolDialog(onDismiss: () -> Unit) {
                 },
             )
         }
+    }
+}
+
+/** 文件名只用于展示，任何异常都退回固定值。 */
+private fun documentName(context: Context, uri: Uri): String = runCatching {
+    context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+        ?.use { cursor -> if (cursor.moveToFirst() && !cursor.isNull(0)) cursor.getString(0) else null }
+}.getOrNull()?.trim()?.takeIf { it.isNotEmpty() }?.take(96) ?: "keybox.xml"
+
+/** 读取选择的文件，超过 [KeyboxPoolRepository.MAX_BYTES] 立刻停下，不把大文件读进内存。 */
+private fun readDocument(context: Context, uri: Uri): ByteArray {
+    val input = context.contentResolver.openInputStream(uri) ?: error("document unreadable")
+    return input.use { stream ->
+        val out = ByteArrayOutputStream()
+        val buffer = ByteArray(8192)
+        while (true) {
+            val read = stream.read(buffer)
+            if (read < 0) break
+            out.write(buffer, 0, read)
+            if (out.size() > KeyboxPoolRepository.MAX_BYTES) error("document too large")
+        }
+        out.toByteArray()
     }
 }
 

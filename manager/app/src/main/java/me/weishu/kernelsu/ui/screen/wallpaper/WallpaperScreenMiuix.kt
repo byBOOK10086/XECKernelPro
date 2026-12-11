@@ -101,7 +101,7 @@ fun WallpaperScreenMiuix(
     val scrollBehavior = MiuixScrollBehavior()
     val enableBlur = LocalEnableBlur.current
     val backdrop = rememberBlurBackdrop(enableBlur)
-    val barColor = if (backdrop != null) Color.Transparent else colorScheme.surface.copy(alpha = 1f)
+    val barColor = Color.Transparent
     val busy = busySlot != null
     val lightCustom = uiState.wallpaperLight.isNotEmpty()
     val darkCustom = uiState.wallpaperDark.isNotEmpty()

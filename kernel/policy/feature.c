@@ -15,6 +15,10 @@ static const char *const feature_names[KSU_FEATURE_MAX] = {
     [KSU_FEATURE_SU_COMPAT] = "su_compat", [KSU_FEATURE_KERNEL_UMOUNT] = "kernel_umount", [KSU_FEATURE_SULOG] = "sulog",
     [KSU_FEATURE_ADB_ROOT] = "adb_root",   [KSU_FEATURE_SELINUX_HIDE] = "selinux_hide",
     [KSU_FEATURE_SHELL_SU_ADB_ONLY] = "shell_su_adb_only",
+    // Registered by policy/superkey.c; keep the name so force_feature= and the
+    // numeric/name lookup agree with the kernel's actual handler set.
+    [KSU_FEATURE_SUPERKEY_GUARD] = "superkey_guard",
+    [KSU_FEATURE_PARTITION_GUARD] = "partition_guard",
 };
 
 // Features forced by boot config. Written only while parsing module params
@@ -23,6 +27,16 @@ static u64 forced_values[KSU_FEATURE_MAX];
 static DECLARE_BITMAP(forced_mask, KSU_FEATURE_MAX);
 // Forced features whose value has not been applied successfully yet
 static DECLARE_BITMAP(forced_pending, KSU_FEATURE_MAX);
+
+// Feature id 5 has no handler and no name; every log line must stay printable
+// even when a numeric id is forced from the boot config.
+static const char *feature_name(u32 id)
+{
+    if (id < KSU_FEATURE_MAX && feature_names[id]) {
+        return feature_names[id];
+    }
+    return "unknown";
+}
 
 static int parse_feature_id(const char *name, u32 *id)
 {
@@ -85,7 +99,7 @@ static int force_feature_param_set(const char *val, const struct kernel_param *k
         forced_values[id] = value;
         set_bit(id, forced_mask);
         set_bit(id, forced_pending);
-        pr_info("feature: %s (id=%u) forced to %llu\n", feature_names[id], id, value);
+        pr_info("feature: %s (id=%u) forced to %llu\n", feature_name(id), id, value);
     }
 
     return 0;
@@ -262,12 +276,12 @@ void ksu_feature_apply_forced(void)
 
         ret = handler->set_handler(forced_values[id]);
         if (ret) {
-            pr_warn("feature: apply forced %s=%llu failed: %d\n", feature_names[id], forced_values[id], ret);
+            pr_warn("feature: apply forced %s=%llu failed: %d\n", feature_name(id), forced_values[id], ret);
             continue;
         }
 
         clear_bit(id, forced_pending);
-        pr_info("feature: applied forced %s=%llu\n", feature_names[id], forced_values[id]);
+        pr_info("feature: applied forced %s=%llu\n", feature_name(id), forced_values[id]);
     }
 
     mutex_unlock(&feature_mutex);

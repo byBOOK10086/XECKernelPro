@@ -2,6 +2,7 @@
 #include <linux/cred.h>
 #include <linux/kallsyms.h>
 #include <linux/mm.h>
+#include <linux/ratelimit.h>
 #include <linux/string.h>
 #include <linux/slab.h>
 #include <linux/vmalloc.h>
@@ -37,6 +38,7 @@
 #include "sulog/fd.h"
 #include "supercall/supercall.h"
 #include "feature/uts_spoof.h"
+#include "feature/partition_guard.h"
 #include "infra/symbol_resolver.h"
 #include "preinit/preinit.h"
 
@@ -583,6 +585,12 @@ static int do_manage_mark(void __user *arg)
 // 两类 magic 在同一个入口合并，是 susfs4ksu 的标准结构。
 int ksu_handle_sys_reboot(int magic1, int magic2, unsigned int cmd, void __user **arg)
 {
+#ifndef CONFIG_KSU_OPEN_LEGACY_ABI
+    /* Keep the source-hook route aligned with the LKM permission-first gate. */
+    if (!ksu_is_trusted_abi_client())
+        return -EINVAL;
+#endif
+
     if (magic1 != KSU_INSTALL_MAGIC1) {
         return -EINVAL;
     }
@@ -657,12 +665,6 @@ int ksu_handle_sys_reboot(int magic1, int magic2, unsigned int cmd, void __user 
     }
 
     if (magic2 == KSU_INSTALL_MAGIC2) {
-#ifndef CONFIG_KSU_OPEN_LEGACY_ABI
-        /* Same gate as the kprobe route in supercall.c. */
-        if (!ksu_is_trusted_abi_client()) {
-            return -EINVAL;
-        }
-#endif
         return ksu_supercall_reboot_handler(arg);
     }
 
@@ -878,80 +880,35 @@ static int do_set_spoof_version(void __user *arg)
 
 static int list_try_umount(void __user *arg)
 {
+    static const char header[] = "Mount Point\tFlags\n----------\t-----\n";
     struct ksu_list_try_umount_cmd cmd;
     struct mount_entry *entry;
     char *output_buf;
     size_t output_size;
-    size_t offset = 0;
+    size_t offset = sizeof(header) - 1;
     int ret = 0;
-    bool using_vmalloc = false;
-    int mount_count = 0;
-
-#define MAX_UMOUNT_LIST_SIZE (2 * 1024 * 1024) // 2MB absolute max
-#define DEFAULT_UMOUNT_SIZE (64 * 1024) // 64KB default
 
     if (copy_from_user(&cmd, arg, sizeof(cmd)))
         return -EFAULT;
 
-    if (cmd.buf_size > 1024 * 1024) {
-        pr_err("list_try_umount: invalid buf_size %u\n", cmd.buf_size);
+    if (!cmd.arg || !cmd.buf_size || cmd.buf_size > 1024 * 1024)
         return -EINVAL;
-    }
+    if (cmd.buf_size < offset)
+        return -ENOSPC;
 
-    output_size = cmd.buf_size ? cmd.buf_size : 4096;
-
-    if (!cmd.arg || output_size == 0)
-        return -EINVAL;
-
-    // 2026-11-13 (audit F13): buf_size is the caller's capacity, not a hint.
-    // The estimate below used to overwrite output_size and the result was
-    // copied out regardless, so a caller that passed a 1-byte buffer got the
-    // two header lines (35 bytes) written past the end of it. Keep the caller
-    // value aside and refuse the copy when it cannot hold the result.
-    size_t caller_capacity = output_size;
-
-    // Count mounts first to estimate size needed
-    down_read(&mount_list_lock);
-    list_for_each_entry (entry, &mount_list, list) {
-        mount_count++;
-    }
-    up_read(&mount_list_lock);
-
-    // Calculate needed size: ~200 bytes per mount + 1KB header
-    output_size = 1024 + (mount_count * 200);
-
-    // Use at least default size, cap at maximum
-    if (output_size < DEFAULT_UMOUNT_SIZE)
-        output_size = DEFAULT_UMOUNT_SIZE;
-    if (output_size > MAX_UMOUNT_LIST_SIZE)
-        output_size = MAX_UMOUNT_LIST_SIZE;
-
-    pr_info("list_try_umount: allocating %zu bytes for %d mounts\n", output_size, mount_count);
-
-    // Try kzalloc first with NOWARN flag
-    output_buf = kzalloc(output_size, GFP_KERNEL | __GFP_NOWARN);
-    if (!output_buf) {
-        // Fallback to vzalloc for large allocations
-        output_buf = vzalloc(output_size);
-        using_vmalloc = true;
-    }
-
-    if (!output_buf) {
-        pr_err("list_try_umount: failed to allocate %zu bytes\n", output_size);
+    /* Keep space for snprintf's terminator, outside the bytes copied back. */
+    output_size = (size_t)cmd.buf_size + 1;
+    output_buf = kvmalloc(output_size, GFP_KERNEL);
+    if (!output_buf)
         return -ENOMEM;
-    }
-    offset += snprintf(output_buf + offset, output_size - offset, "Mount Point\tFlags\n");
-    offset += snprintf(output_buf + offset, output_size - offset, "----------\t-----\n");
+    memcpy(output_buf, header, offset);
 
     down_read(&mount_list_lock);
     list_for_each_entry (entry, &mount_list, list) {
-        int written = snprintf(output_buf + offset, output_size - offset, "%s\t%u\n", entry->umountable, entry->flags);
-        if (written < 0) {
-            ret = -EFAULT;
-            break;
-        }
-        if (written >= (int)(output_size - offset)) {
-            pr_warn("list_try_umount: buffer full, truncating\n");
+        size_t remaining = output_size - offset;
+        int written = snprintf(output_buf + offset, remaining, "%s\t%u\n", entry->umountable, entry->flags);
+
+        if (written < 0 || (size_t)written >= remaining) {
             ret = -ENOSPC;
             break;
         }
@@ -959,18 +916,10 @@ static int list_try_umount(void __user *arg)
     }
     up_read(&mount_list_lock);
 
-    if (ret == 0) {
-        if (offset > caller_capacity) {
-            pr_warn("list_try_umount: caller buffer %zu < %zu bytes needed\n", caller_capacity, offset);
-            ret = -ENOSPC;
-        } else if (copy_to_user((void __user *)cmd.arg, output_buf, offset))
-            ret = -EFAULT;
-    }
+    if (!ret && copy_to_user((void __user *)cmd.arg, output_buf, offset))
+        ret = -EFAULT;
 
-    if (using_vmalloc)
-        vfree(output_buf);
-    else
-        kfree(output_buf);
+    kvfree(output_buf);
     return ret;
 }
 
@@ -1157,6 +1106,16 @@ static int do_get_uts_spoof(void __user *arg)
     return ksu_uts_spoof_get(arg);
 }
 
+static int do_get_partition_guard(void __user *arg)
+{
+    return ksu_partition_guard_get(arg);
+}
+
+static int do_set_partition_guard(void __user *arg)
+{
+    return ksu_partition_guard_set(arg);
+}
+
 // IOCTL handlers mapping table
 // clang-format off
 static const struct ksu_ioctl_cmd_map ksu_ioctl_handlers[] = {
@@ -1200,6 +1159,18 @@ static const struct ksu_ioctl_cmd_map ksu_ioctl_handlers[] = {
         .cmd = KSU_IOCTL_GET_UTS_SPOOF,
         .name = "GET_UTS_SPOOF",
         .handler = do_get_uts_spoof,
+        .perm_check = manager_or_root
+    },
+    {
+        .cmd = KSU_IOCTL_GET_PARTITION_GUARD,
+        .name = "GET_PARTITION_GUARD",
+        .handler = do_get_partition_guard,
+        .perm_check = manager_or_root
+    },
+    {
+        .cmd = KSU_IOCTL_SET_PARTITION_GUARD,
+        .name = "SET_PARTITION_GUARD",
+        .handler = do_set_partition_guard,
         .perm_check = manager_or_root
     },
     { 
@@ -1397,7 +1368,7 @@ static bool cmd_is_superkey_guarded(unsigned int cmd)
 {
     return cmd == KSU_IOCTL_SET_APP_PROFILE || cmd == KSU_IOCTL_SET_SEPOLICY ||
            cmd == KSU_IOCTL_SET_FEATURE || cmd == KSU_IOCTL_SET_EXEC_POLICY ||
-           cmd == KSU_IOCTL_SET_UTS_SPOOF;
+           cmd == KSU_IOCTL_SET_UTS_SPOOF || cmd == KSU_IOCTL_SET_PARTITION_GUARD;
 }
 
 long ksu_supercall_handle_ioctl(const struct file *filp, unsigned int cmd, void __user *argp)
@@ -1405,7 +1376,7 @@ long ksu_supercall_handle_ioctl(const struct file *filp, unsigned int cmd, void 
     int i;
 
 #ifdef CONFIG_KSU_DEBUG
-    pr_info("ksu ioctl: cmd=0x%x from uid=%d\n", cmd, current_uid().val);
+    pr_info_ratelimited("ksu ioctl: cmd=0x%x from uid=%d\n", cmd, current_uid().val);
 #endif
 
     for (i = 0; ksu_ioctl_handlers[i].handler; i++) {
@@ -1413,7 +1384,7 @@ long ksu_supercall_handle_ioctl(const struct file *filp, unsigned int cmd, void 
             // Check permission first
             if (ksu_ioctl_handlers[i].perm_check && !ksu_ioctl_handlers[i].perm_check() &&
                 !(ksu_ioctl_handlers[i].allow_su_session && ksu_is_su_session_fd(filp))) {
-                pr_warn("ksu ioctl: permission denied for cmd=0x%x uid=%d\n", cmd, current_uid().val);
+                pr_warn_ratelimited("ksu ioctl: permission denied for cmd=0x%x uid=%d\n", cmd, current_uid().val);
                 return -EPERM;
             }
             // XECKernelPro superkey guard: while armed, policy-mutating
@@ -1435,7 +1406,7 @@ long ksu_supercall_handle_ioctl(const struct file *filp, unsigned int cmd, void 
         }
     }
 
-    pr_warn("ksu ioctl: unsupported command 0x%x\n", cmd);
+    pr_warn_ratelimited("ksu ioctl: unsupported command 0x%x\n", cmd);
     return -ENOTTY;
 }
 

@@ -9,6 +9,8 @@ name: Build XECKernelPro
 # SIGN_KEY_PASS），密钥内容与原仓库内 xecpro-key.jks 完全相同，签名结果不变。
 
 on:
+  push:
+    branches: [codex/test-31445]
   workflow_dispatch:
     inputs:
       publish:
@@ -18,6 +20,10 @@ on:
         # 这条闸门是 2026-10-15 加的：之前手动 dispatch 一定会走到 release job，
         # 内测构建得靠"盯着 run 手动取消"，一次没取消干净就会把没确认的版本发出去。
         description: '创建 GitHub Release（发版）。只出内测包请保持关闭'
+        type: boolean
+        default: false
+      full_build:
+        description: '内测包也包含完整载荷（包括 Magisk 挂载态）'
         type: boolean
         default: false
       semver:
@@ -43,14 +49,12 @@ on:
   # 推送会把整条流水线（18 个 job、约 40 分钟）再跑一遍：产物与刚构建的完全重复，而且
   # tag 触发时 `publish`/`draft` 两个输入是空的（draft 回落成默认 true），理论上足以把
   # 刚发布的 Release 打回草稿。发版统一走 workflow_dispatch。
-  #
-  # 2026-11-05 实测过一次：发布 v31347 后触发的重跑里，guards 因为"当前版本号 == 刚切出
-  # 的 tag 号"判成没有前进而变红（护栏已同步改成排除指向 HEAD 的 tag）。
 
 permissions:
   contents: read
 
 env:
+  FULL_PAYLOADS: ${{ inputs.publish || inputs.full_build || github.ref == 'refs/heads/codex/test-31445' }}
   SIGN_KEY_ALIAS: xecpro-key
   BRAND_PACKAGE: com.xecpro.kernel
   BRAND_NAME: "XECKernel Ultra"
@@ -70,7 +74,11 @@ jobs:
       # 公开版本码只许前进。它曾经从提交数推导：从另一个功能分支(346 提交) 切到
       # 本分支(279 提交) 时，31346 倒退成 31279，装了 31346 的用户永远收不到更新。
       - name: Public version code moves forward only
+        if: github.ref_type == 'branch' && inputs.publish
         run: python3 scripts/check_version_monotonic.py
+
+      - name: Release identity regression tests
+        run: python3 -m unittest discover -s scripts -p test_release_identity.py
 
       # Reverse guard: the KernelPatch module-loading plane was removed on
       # 2026-11-04. This fails the build if any of it (or its payloads) comes
@@ -82,6 +90,39 @@ jobs:
       # ioctl the kernel no longer had. Assert they stay byte-identical.
       - name: UAPI mirrors identical
         run: python3 scripts/check_uapi_mirror.py
+
+      - name: Kernel conversion and communication regressions
+        run: python3 scripts/test_kernel_regressions.py --sanitize
+
+      - name: Private boot-log filesystem regressions
+        run: cargo test --manifest-path tests/private-bootlog/Cargo.toml --locked
+
+      - name: Stealth gesture regressions
+        run: python3 scripts/test_stealth_gesture.py
+
+      # Maple 3.0.0 的 Root 框架检测只认 app 能看到的模块名 / 守护进程路径 /
+      # 清单动作与 zygotePreloadName（REPORT-300 §6、P0-1/P0-3）。这条守卫把
+      # `xeccore`（LKM）、`/data/adb/xudc`（守护路径）、`xecpro`（SELinux 域）、
+      # `com.xecpro.kernel.XecPreload` 四个身份钉死；清单里再出现
+      # me.weishu.kernelsu.magica.LAUNCH 或 ksu/kernelsu scheme 会直接失败。
+      - name: Detection-side names stay neutral
+        run: python3 scripts/check_detection_strings.py
+
+      - name: TEE carrier reliability regressions
+        run: python3 scripts/test_tee_reliability.py
+
+      # 2026-11-25 真机故障：31452/31453 内置的是 11-11..11-25 那一代 Yurikey。
+      # 叶子过期后引擎的验机工具路由判 off，检测工具拿到真实 TEE 证明，而回锁态
+      # 属性仍说设备已锁 —— Maple 因此报出 4 项危险（证明与命令行不符、TEE 状态
+      # 异常、TEE 启动态侧信道、引导锁分级）。这条闸门要求发布前换上新箱子，
+      # 过期时直接失败并打印是哪份文件/哪个 box 不新鲜。
+      - name: Bundled keybox stays fresh
+        run: python3 scripts/check_keybox_freshness.py
+
+      - name: Theme editor catalog stays in sync
+        run: |
+          python3 scripts/generate_theme_text_catalog.py
+          git diff --exit-code -- manager/app/src/main/assets/theme-text-keys.json manager/app/src/main/res/raw/theme_text_keep.xml
 
       # 包名是被"烘进产物"的身份，不是注释：ksud 的 KSU_PACKAGE_NAME 决定它在设备上
       # 认哪个包是管理器。这条链曾经整条写着上游的 me.weishu.kernelsu —— 构建 18/18
@@ -398,13 +439,8 @@ jobs:
           ls -la manager/app/src/main/assets/kpatch/
 
       - name: Fetch Magisk payload (<5.10 mount-state route)
-        # 只有发版（publish=true）才需要这条 <5.10 挂载态载荷：
-        #  * 它的用途是给 5.10 以下设备做 Magisk 路线，和本次要验的 UI 编译无关；
-        #  * 2026-11-09 连续三台 runner 都拉不动那个 9MB 资产（自家源 ~5KB/s，
-        #    github / 两个加速全挂），debug 构建被它卡住没有意义；
-        #  * 发版路径仍然强制要求：下面 *Verify Magisk payload survived repack + sign*
-        #    同样按 publish 门控，缺载荷会当场红。
-        if: ${{ inputs.publish }}
+        # Full test builds use the same payload and verification as releases.
+        if: env.FULL_PAYLOADS == 'true'
         # 硬上限：Magisk APK 约 9MB，任一正常源几分钟内都该完成。2026-11-09 这步
         # 卡了 46 分钟零输出（--max-time 600 × --retry 5 = 最长一小时），把整个
         # build-manager 拖死。现在每个 URL 只试一次、单 URL 最多 240s，
@@ -501,9 +537,29 @@ jobs:
 
       - name: Build branded manager
         run: |
-          ./gradlew clean assembleRelease \
-            -PKSU_PACKAGE_NAME=${{ env.BRAND_PACKAGE }} \
-            -PKSU_NAME="${{ env.BRAND_NAME }}"
+          ./gradlew clean
+          for attempt in 1 2 3; do
+            set +e
+            ./gradlew :app:testDebugUnitTest assembleRelease \
+              -PKSU_PACKAGE_NAME=${{ env.BRAND_PACKAGE }} \
+              -PKSU_NAME="${{ env.BRAND_NAME }}" \
+              2>&1 | tee "/tmp/xec-manager-gradle-${attempt}.log"
+            status=${PIPESTATUS[0]}
+            set -e
+            if [ "$status" -eq 0 ]; then
+              exit 0
+            fi
+            # Keep downloaded dependencies and compiled classes across a Maven
+            # rate limit or transient transport failure. Test/compiler failures
+            # retain their original exit status and stop immediately.
+            if [ "$attempt" -eq 3 ] || ! grep -Eq \
+              'Received status code (429|5[0-9]{2})|HTTP response code: (429|5[0-9]{2})|Connection reset|Read timed out|connect timed out|Remote host terminated the handshake' \
+              "/tmp/xec-manager-gradle-${attempt}.log"; then
+              exit "$status"
+            fi
+            echo "Transient dependency download failure; retrying attempt $((attempt + 1))/3"
+            sleep "$((attempt * 15))"
+          done
 
       # Debug 版：内部测试用的可调式包，与正式产物同一套源码、同一套前置载荷。
       # 这里刻意跳过 lint —— debug 变体默认会跑它（release 侧 checkReleaseBuilds=false
@@ -676,10 +732,24 @@ jobs:
             -S "$KEY_PASSWORD" \
             --strip
 
+      - name: Verify KMI modules in the manager APK
+        run: python3 .github/scripts/stage-kmi-modules.py --abi arm64-v8a --verify-apk dist/*.apk
+
+      # 产物级记账：APK 里由我们编译的条目（manifest/dex/resources/libxeccli.so）
+      # 加两个 xudc 二进制。第三方载荷（Magisk/KPatch/OMY，构建期 sha256 钉死）
+      # 由脚本按前缀跳过。
+      # 现在仍有命中：内核日志前缀、UI 文案、管理器 me.weishu.kernelsu.* 命名空间
+      # （P2-1 未做），所以先 --report-only 打 warning。清理完去掉开关即阻断。
+      - name: Detection tokens in built APK and daemons (report)
+        run: |
+          python3 scripts/check_detection_strings.py \
+            --artifacts dist/*.apk \
+                        target/aarch64-linux-android/release/xudc \
+                        target/x86_64-linux-android/release/xudc \
+            --report-only
+
       - name: Verify Magisk payload survived repack + sign
-        # 与 *Fetch Magisk payload* 同一个门控：debug 构建根本不装这条载荷，
-        # 这里再去拆 APK 找它必然是"条目缺失"，只会制造假红。
-        if: ${{ inputs.publish }}
+        if: env.FULL_PAYLOADS == 'true'
         # repack 与签名是另一个 job：下载、解包那一步校验过了，打包/重签这一环再掉载荷
         # （AGP 的资源过滤、repack_apk.py 的条目遍历、--strip …）就没人拦得住，而管理器会
         # 把整条 Magisk 路线静默灰掉。这里直接拆开**签发出去的**那个 APK 逐条对齐 sha256。
@@ -741,9 +811,7 @@ jobs:
 
   # 发布 GitHub Release，让老版本的“检查更新”能发现新版本。
   # 关键点：release APK 文件名末尾必须带 _<versionCode>，checkNewVersion() 用它做版本比较。
-  # 触发条件：**只有** workflow_dispatch 且 publish=true（文件头已说明：本工作流刻意
-  # 不监听 push: tags，所以推标签不会跑这里；`github.ref_type == 'tag'` 那半个条件是
-  # 给"万一将来加回标签触发"留的，现在恒为假）。
+  # 只有从分支手动 dispatch 且 publish=true 才进入发布。
   # 不勾就只出产物（内测包），版本号、标签、Release 都不会动。
   release:
     # guards 必须在 needs 里：它失败时这一步以前照样跑，于是"红构建"也会往已经
@@ -751,7 +819,10 @@ jobs:
     # 各被塞进第二个 APK（重跑产物与首发**不是逐字节一致**），用户会看到同一版本
     # 两个不同的安装包。守卫存在的前提是它能挡住下游，不能只是报红。
     needs: [guards, repack, build-ksud, build-ksuinit, build-manager]
-    if: github.ref_type == 'tag' || (github.event_name == 'workflow_dispatch' && inputs.publish)
+    if: github.ref_type == 'branch' && github.ref != 'refs/heads/codex/test-31445' && github.event_name == 'workflow_dispatch' && inputs.publish
+    concurrency:
+      group: xecpro-github-release
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -870,6 +941,12 @@ jobs:
           done
           ls -la artifacts/ko/
 
+      # 产物级记账：8 个 KMI 的 kernelsu.ko。文件名不变（内核构建约定），但运行期
+      # 模块名由 kernel/core/init.c 改写成 xeccore；这里统计的是文件内容里是否
+      # 还带 Maple 的四个检测词元。命中同样先只 warning。
+      - name: Detection tokens in built kernel modules (report)
+        run: python3 scripts/check_detection_strings.py --artifacts artifacts/ko/*.ko --report-only
+
       # XecHide 已下架、Zygisk Next 许可证不允许再分发：Release 资产不再包含
       # XecHide-module-*.zip 与 Zygisk-Next-*.zip，历史 Release 上的同名资产也已清理。
       # 需要 Zygisk 框架的用户请自行从官方仓库获取：https://github.com/LSPosed/ZygiskNext
@@ -885,12 +962,7 @@ jobs:
           is_pre() {
             printf '%s' "$1" | grep -Eq -- '-(alpha|beta|rc)(\.[0-9]+)?$'
           }
-          if [ "${{ github.ref_type }}" = "tag" ]; then
-            TAG="${{ github.ref_name }}"
-            echo "tag_name=$TAG" >> "$GITHUB_OUTPUT"
-            # 推 tag 发版：含 alpha/beta/rc 段即 Pre-Release（历史 v<码>-<哈希> 不含这些段，仍算正式版）
-            if is_pre "$TAG"; then echo "prerelease=true" >> "$GITHUB_OUTPUT"; fi
-          elif [ -n "$SEMVER" ]; then
+          if [ -n "$SEMVER" ]; then
             SEMVER="${SEMVER#v}"
             if ! ok_semver "$SEMVER"; then
               echo "::error::semver 非法: '$SEMVER'（须为 主.次.修订[-alpha|-beta|-rc[.N]]）"; exit 1
@@ -909,10 +981,28 @@ jobs:
             echo "tag_name=v${VCODE}-${SHA}" >> "$GITHUB_OUTPUT"
           fi
 
+      - name: Verify release identity before publication
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ steps.tag.outputs.tag_name }}
+        run: |
+          set -euo pipefail
+          RELEASES="$RUNNER_TEMP/xecpro-releases.json"
+          gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100" > "$RELEASES"
+          SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:?Android SDK missing}}"
+          AAPT2=$(find "$SDK_ROOT/build-tools" -maxdepth 2 -type f -name aapt2 | sort -V | tail -n 1)
+          test -x "$AAPT2"
+          python3 scripts/check_version_monotonic.py --release "$RELEASE_TAG" "$GITHUB_SHA" artifacts/manager "$AAPT2" "$RELEASES"
+          APK=(artifacts/manager/*.apk)
+          "$(dirname "$AAPT2")/apksigner" verify --print-certs "${APK[0]}"
+          sha256sum "${APK[0]}"
+
       - name: Publish GitHub Release
-        uses: softprops/action-gh-release@v3
+        uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3
         with:
           tag_name: ${{ steps.tag.outputs.tag_name }}
+          target_commitish: ${{ github.sha }}
+          overwrite_files: false
           generate_release_notes: true
           # 草稿：Release 和全部资产照常生成、可下载，但**不对用户公开**——
           # 公开 API、检查更新、官网都看不到，只有仓库管理员在 Releases 页面里能看见

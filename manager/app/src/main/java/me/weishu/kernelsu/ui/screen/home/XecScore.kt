@@ -74,8 +74,13 @@ object XecScore {
         val compatOk = state.ksuVersion != null &&
             !state.requiresNewKernel &&
             !state.requiresNewManager
-        val stableOk = !state.isManagerPrBuild && !state.isKernelPrBuild
-        val modeOk = !state.isSafeMode && !state.isLateLoadMode
+        // “稳定/运行模式”这两项只在探测落定且确实拿到 root 后才算分：
+        // 没 root 时 isSafeMode / isLateLoadMode 都可能是默认 false，不能
+        // 因此白送 10 分。
+        val stableOk = state.rootProbeSettled && state.isRootAvailable &&
+            !state.isManagerPrBuild && !state.isKernelPrBuild
+        val modeOk = state.rootProbeSettled && state.isRootAvailable &&
+            !state.isSafeMode && !state.isLateLoadMode
 
         val items = listOf(
             item(XecScoreItemId.ROOT, 20, rootOk),

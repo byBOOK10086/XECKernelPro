@@ -62,7 +62,8 @@ data class ModeBadgeStyle(
 
     /** 没有任何自定义 → 渲染走旧路径（逐字节一致）。 */
     fun isDefault(): Boolean =
-        prefix.isEmpty() && suffix.isEmpty() && bgUri == null && fontPath == null && textColor == null
+        prefix.isEmpty() && suffix.isEmpty() && bgUri == null && fontPath == null && textColor == null &&
+            dim == 0.30f && blur == 0f
 
     companion object {
         /** 前后缀清洗唯一真源在 [ThemeCodec.sanitizeBadgeText]，这里只是别名。 */
@@ -84,6 +85,8 @@ object ModeBadgeStyleStore {
             bgUri = p.getString("bg", null)?.takeIf { it.isNotBlank() },
             fontPath = p.getString("font", null)?.takeIf { it.isNotBlank() },
             textColor = if (p.contains("textColor")) p.getInt("textColor", 0) else null,
+            dim = p.getFloat("dim", 0.30f),
+            blur = p.getFloat("blur", 0f),
         ).normalized()
     }
 
@@ -94,6 +97,8 @@ object ModeBadgeStyleStore {
             .putString("suffix", v.suffix)
             .putString("bg", v.bgUri)
             .putString("font", v.fontPath)
+            .putFloat("dim", v.dim)
+            .putFloat("blur", v.blur)
             .apply {
                 if (v.textColor == null) remove("textColor") else putInt("textColor", v.textColor)
             }

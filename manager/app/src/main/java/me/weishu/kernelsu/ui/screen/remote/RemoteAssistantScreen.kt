@@ -70,16 +70,19 @@ import kotlinx.coroutines.yield
 import me.weishu.kernelsu.R
 import me.weishu.kernelsu.ui.component.dialog.XDialog
 import me.weishu.kernelsu.ui.design.glass.xGlassBody
+import me.weishu.kernelsu.ui.design.island.IslandTopBar
 import me.weishu.kernelsu.ui.design.token.Xc
 import me.weishu.kernelsu.ui.navigation3.LocalNavigator
 import me.weishu.kernelsu.ui.theme.LocalEnableBlur
-import me.weishu.kernelsu.ui.util.BlurredBar
 import me.weishu.kernelsu.ui.util.flashModule
 import me.weishu.kernelsu.ui.util.rememberBlurBackdrop
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.Icon as MiuixIcon
+import top.yukonga.miuix.kmp.basic.IconButton
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.extended.Back
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Text
@@ -685,11 +688,25 @@ fun RemoteAssistantScreen() {
     Scaffold(
         containerColor = Color.Transparent,
         topBar = {
-            BlurredBar(backdrop) {
+            IslandTopBar(
+                islandTitle = stringResource(R.string.remote_assistant_title),
+                islandLive = null,
+                statusActive = me.weishu.kernelsu.Natives.isFullFeatured() ||
+                    me.weishu.kernelsu.BuildConfig.PREVIEW_UNLOCK_ALL,
+            ) {
                 TopAppBar(
-                    color = if (backdrop != null) Color.Transparent else Xc.colors.surface,
+                    color = Color.Transparent,
                     title = stringResource(R.string.remote_assistant_title),
                     scrollBehavior = scrollBehavior,
+                    navigationIcon = {
+                        IconButton(onClick = { navigator.pop() }) {
+                            MiuixIcon(
+                                imageVector = MiuixIcons.Back,
+                                contentDescription = stringResource(R.string.close),
+                                tint = Xc.colors.text,
+                            )
+                        }
+                    },
                 )
             }
         },
@@ -810,7 +827,7 @@ fun RemoteAssistantScreen() {
                             text = authErr ?: "",
                             fontSize = 12.sp,
                             lineHeight = 16.sp,
-                            color = Color(0xFFE0533D),
+                            color = Xc.colors.danger,
                             modifier = Modifier.padding(top = 4.dp),
                         )
                         TextButton(
@@ -1134,7 +1151,7 @@ fun RemoteAssistantScreen() {
                             MiuixIcon(
                                 imageVector = Icons.Rounded.CheckCircle,
                                 contentDescription = null,
-                                tint = Color(0xFF36D167),
+                                tint = Xc.colors.success,
                             )
                         },
                         title = stringResource(R.string.remote_recv_done, flashed),
@@ -1147,7 +1164,7 @@ fun RemoteAssistantScreen() {
                             MiuixIcon(
                                 imageVector = Icons.Rounded.ErrorOutline,
                                 contentDescription = null,
-                                tint = Color(0xFFE0533D),
+                                tint = Xc.colors.danger,
                             )
                         },
                         title = stringResource(R.string.remote_recv_failed, failedAt ?: ""),
@@ -1330,7 +1347,7 @@ private fun KeyPlanField(
                 text = status,
                 fontSize = 11.sp,
                 lineHeight = 15.sp,
-                color = if (error != null) Color(0xFFE0533D) else Xc.colors.textSecondary,
+                color = if (error != null) Xc.colors.danger else Xc.colors.textSecondary,
                 modifier = Modifier.padding(top = 2.dp),
             )
         }

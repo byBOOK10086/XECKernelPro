@@ -8,6 +8,9 @@
 
 ## vendored 范围
 
+2026-11-20 构建兼容修正：`rust/src/platform/signal.rs` 的信号处理器地址先转换为
+`*const ()` 再转换为 `usize`，消除新版 Rust 的 `function_casts_as_integer` 警告；信号处理行为不变。
+
 只取守护进程构建所需的源码子集（模块脚本与 WebUI 资产以
 `userspace/ksud/builtin/TA_enhanced/` 内的原样快照为准）：
 
@@ -43,6 +46,15 @@ CI（`.github/workflows/ksud.yml` → `.github/scripts/build-builtin-modules.sh`
 除外——原因见上）。
 
 ## 本地修改（GPL-3.0 §5(a) 标注）
+
+2026-12-09：`validate.rs` 修复整份文件的校验判定：全链检查吊销且吊销即拒绝；
+缺失私钥、错误数量声明、非 PEM/空证书节点、算法不匹配、DER 尾随数据均拒绝；
+不再用一把健康密钥掩盖其余无效密钥。XML/PEM 结构与有效期错误保留具体诊断，
+`mod.rs` 和 `cli/webui_init.rs` 同时展示文档级错误。系统时钟未同步时不宣称证书有效。
+`tests/keybox-validation` 直接编译生产校验器，使用临时生成的本地证书运行离线回归；
+不更换生产密钥或修改 OhMyKeymint 引擎。
+同日复现发现随包 EC 链使用 P-384/SHA-256，该合法组合原先不在 Rust 验签分派表中，
+已补齐 P-384/SHA-256、P-256/SHA-384 验证，并对 P-384 两种 SHA 组合添加回归。
 
 | 文件 | 改动 | 日期 | 理由 |
 |---|---|---|---|

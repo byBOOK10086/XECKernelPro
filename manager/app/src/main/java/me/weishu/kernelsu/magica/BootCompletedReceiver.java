@@ -20,8 +20,10 @@ public class BootCompletedReceiver extends BroadcastReceiver {
         var action = intent.getAction();
         // USER_UNLOCKED 取代 BOOT_COMPLETED：不再声明 RECEIVE_BOOT_COMPLETED，
         // 且此时 zygote / CE 存储都已就绪，自动重放拿 root 的成功率更高。
-        if (!Intent.ACTION_USER_UNLOCKED.equals(action)
-                && !"me.weishu.kernelsu.magica.LAUNCH".equals(action)) {
+        // 2026-11-29（Maple 3.0.0 P0-1）：不再接受 me.weishu.kernelsu.magica.LAUNCH。
+        // 那是 Maple root_manager_identity 已知动作表里的一项，本仓库也没有发送方
+        // （ksud late-load 走 force-stop/重启，不广播），清单里已摘掉对应的 filter。
+        if (!Intent.ACTION_USER_UNLOCKED.equals(action)) {
             return;
         }
         // receiver 常开（隐身入口也靠它补拉守卫），自动越狱路径仍按开关自门控。

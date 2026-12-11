@@ -2,6 +2,7 @@ package me.weishu.kernelsu.ui.util
 
 import android.content.Context
 import android.os.Build
+import android.os.Process
 import android.system.Os
 import com.topjohnwu.superuser.ShellUtils
 import me.weishu.kernelsu.Natives
@@ -65,7 +66,8 @@ fun getBugreportFile(context: Context): File {
     shell.newJob().add("cp /proc/bootconfig ${bootConfig.absolutePath}").exec()
     shell.newJob().add("cp /proc/config.gz ${kernelConfig.absolutePath}").exec()
     shell.newJob()
-        .add($$"ORIG=$(cat /proc/sys/kernel/kptr_restrict); echo 1 > /proc/sys/kernel/kptr_restrict; cat /proc/kallsyms > $${kallsyms.absolutePath}; echo $ORIG > /proc/sys/kernel/kptr_restrict")
+        // Collect under the current policy without changing a global sysctl.
+        .add("cat /proc/kallsyms > " + shQuote(kallsyms.absolutePath))
         .exec()
 
     val selinux = ShellUtils.fastCmd(shell, "getenforce")

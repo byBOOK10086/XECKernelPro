@@ -5,6 +5,7 @@ import android.content.Intent
 import android.graphics.drawable.ColorDrawable
 import android.os.Bundle
 import android.os.SystemClock
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -27,6 +29,8 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.dynamicDarkColorScheme
+import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
@@ -52,7 +56,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.UriHandler
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -75,6 +83,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import me.weishu.kernelsu.Natives
 import me.weishu.kernelsu.R
+import me.weishu.kernelsu.BuildConfig
 import me.weishu.kernelsu.ui.component.bottombar.BottomBar
 import me.weishu.kernelsu.ui.component.bottombar.MainPagerState
 import me.weishu.kernelsu.ui.component.bottombar.NavigationBadgeState
@@ -92,6 +101,15 @@ import me.weishu.kernelsu.ui.design.token.Xc
 import me.weishu.kernelsu.ui.design.token.XcTheme
 import me.weishu.kernelsu.ui.design.token.xcPageEnter
 import me.weishu.kernelsu.ui.design.token.xcPageExit
+import me.weishu.kernelsu.ui.design.sukisu.SukiNavBar
+import me.weishu.kernelsu.ui.design.sukisu.SukiTab
+import me.weishu.kernelsu.ui.design.sukisu.SukiTheme
+import me.weishu.kernelsu.ui.design.sukisu.UiLayer
+import me.weishu.kernelsu.ui.design.sukisu.UiLayerStore
+import me.weishu.kernelsu.ui.design.sukisu.sukiPopEnter
+import me.weishu.kernelsu.ui.design.sukisu.sukiPopExit
+import me.weishu.kernelsu.ui.design.sukisu.sukiPushEnter
+import me.weishu.kernelsu.ui.design.sukisu.sukiPushExit
 import me.weishu.kernelsu.ui.navigation3.IntentDispatcher
 import me.weishu.kernelsu.ui.navigation3.LocalNavigator
 import me.weishu.kernelsu.ui.navigation3.Navigator
@@ -103,7 +121,8 @@ import me.weishu.kernelsu.ui.screen.colorpalette.ColorPaletteScreen
 import me.weishu.kernelsu.ui.screen.executemoduleaction.ExecuteModuleActionScreen
 import me.weishu.kernelsu.ui.screen.flash.FlashScreen
 import me.weishu.kernelsu.ui.screen.hmaoss.HmaOssScreen
-import me.weishu.kernelsu.ui.screen.detect.DetectPager
+import me.weishu.kernelsu.ui.screen.detect.DetectScreen
+import me.weishu.kernelsu.ui.screen.home.HomeCanvasEditorScreen
 import me.weishu.kernelsu.ui.screen.home.HomePager
 import me.weishu.kernelsu.ui.screen.remote.RemoteAssistantScreen
 import me.weishu.kernelsu.ui.screen.susfs.SusfsScreen
@@ -116,6 +135,7 @@ import me.weishu.kernelsu.ui.screen.module.ModuleSheetState
 import me.weishu.kernelsu.ui.screen.modulerepo.ModuleRepoDetailScreen
 import me.weishu.kernelsu.ui.screen.modulerepo.ModuleRepoScreen
 import me.weishu.kernelsu.ui.screen.privilege.PrivilegeScreen
+import me.weishu.kernelsu.ui.screen.settings.MiuiXScreen
 import me.weishu.kernelsu.ui.screen.settings.SettingPager
 import me.weishu.kernelsu.ui.screen.sulog.SulogScreen
 import me.weishu.kernelsu.ui.screen.superuser.SuperUserPager
@@ -169,6 +189,13 @@ private val BG_DARK_DRAWABLES = intArrayOf(
 )
 
 open class MainActivity : ComponentActivity() {
+    private var themeTextResources: me.weishu.kernelsu.data.theme.ThemeTextResources? = null
+    override fun getResources(): android.content.res.Resources {
+        val original = super.getResources()
+        return themeTextResources?.takeIf { it.source === original && it.configuration == original.configuration }
+            ?: me.weishu.kernelsu.data.theme.ThemeTextResources(original, live = true).also { themeTextResources = it }
+    }
+
 
     private val intentChannel = Channel<Intent>(capacity = Channel.BUFFERED)
     private var contentReady = false
@@ -181,6 +208,7 @@ open class MainActivity : ComponentActivity() {
         val splashScreen = installSplashScreen()
         splashStartedAt = SystemClock.uptimeMillis()
         super.onCreate(savedInstanceState)
+        me.weishu.kernelsu.data.theme.ThemeTextRuntime.refresh(applicationContext)
         // 隐身入口自愈：第一版曾误停基础 MainActivity 组件（图标点击弹回桌面、
         // 内部重启流程全断），这里无条件拉回 ENABLED。XecMainActivity 继承本类，
         // 从图标打开也会走到这里。
@@ -223,6 +251,20 @@ open class MainActivity : ComponentActivity() {
             val activeGlobalBitmap = globalBitmap?.takeIf { it.first == globalBackground.image }?.second
             val globalBackgroundActive = activeGlobalBitmap != null
             val darkMode = appSettings.colorMode.isDark || (appSettings.colorMode.isSystem && isSystemInDarkTheme())
+            // XEC 组件一直读固定 Xc.colors.accent，导致 keyColor / Monet 只改了
+            // miuix 的少数容器槽位。这里把同一颗种子算成运行期强调色，交给
+            // XcTheme 覆盖默认外观；自定义主题仍然使用主题自己的 accent。
+            val dynamicAccent = remember(appSettings.keyColor, appSettings.colorMode, darkMode) {
+                when {
+                    appSettings.keyColor != 0 -> Color(appSettings.keyColor)
+                    appSettings.colorMode.isMonet -> if (darkMode) {
+                        dynamicDarkColorScheme(appContext).primary
+                    } else {
+                        dynamicLightColorScheme(appContext).primary
+                    }
+                    else -> null
+                }
+            }
 
             DisposableEffect(darkMode) {
                 enableEdgeToEdge(
@@ -240,12 +282,23 @@ open class MainActivity : ComponentActivity() {
             }
 
             val navigator = rememberNavigator(Route.Main)
+            val context = LocalContext.current
+            val uriHandler = LocalUriHandler.current
             val systemDensity = LocalDensity.current
             val density = remember(systemDensity, uiState.pageScale) {
                 Density(systemDensity.density * uiState.pageScale, systemDensity.fontScale)
             }
 
             CompositionLocalProvider(
+                LocalUriHandler provides object : UriHandler {
+                    override fun openUri(uri: String) {
+                        try {
+                            uriHandler.openUri(uri)
+                        } catch (_: IllegalArgumentException) {
+                            Toast.makeText(context, R.string.external_link_open_failed, Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                },
                 LocalNavigator provides navigator,
                 LocalDensity provides density,
                 LocalColorMode provides appSettings.colorMode.value,
@@ -263,6 +316,7 @@ open class MainActivity : ComponentActivity() {
                     isDark = isInDarkTheme(),
                     isAmoled = appSettings.colorMode.isAmoled,
                     theme = uiState.theme,
+                    accentOverride = dynamicAccent,
                     // 设置里的「组件透明」：0f = 全透明（只留 1px 描边与文字），
                     // 1f = 不透明。它乘在主题 `XcGlass.surfaceAlpha` 上面，
                     // 所以主题自带的不透明度不会被这个开关抹掉。
@@ -383,19 +437,40 @@ open class MainActivity : ComponentActivity() {
                         ) {
                             XDropletHost {
                                 IntentDispatcher(intentChannel = intentChannel)
+                                // 第二 UI 层：它有自己的一套转场（容器变换），
+                                // 只有切到 SukiSU Nova 时才接管；第一层一个字节都不改。
+                                val uiLayer by remember(context) { UiLayerStore.state(context) }
+                                    .collectAsStateWithLifecycle()
+                                val sukiLayer = uiLayer == UiLayer.SUKI
+
                                 val mainScreenEntry = @Composable {
                                     MainScreen(
                                         initialPage = selectedMainPage,
                                         onPageChanged = viewModel::setSelectedMainPage,
                                     )
                                 }
+                                // 主分页继续透出壁纸；独立子页面只铺一层轻遮罩。
+                                // 根层已经画了用户自定义背景（含背景模糊/全局背景），
+                                // 这里不再用 92% 实色盖死它；轻遮罩只负责让上一页不要
+                                // 完全透出来，自定义背景的模糊仍然可见。
+                                val pageSurface: @Composable (@Composable () -> Unit) -> Unit = { content ->
+                                    Box(
+                                        Modifier
+                                            .fillMaxSize()
+                                            .background(Xc.colors.backdrop.copy(alpha = 0.35f)),
+                                    ) {
+                                        content()
+                                    }
+                                }
 
                                 val navDisplay = @Composable {
                                     // 转场只能在这里先算好：transitionSpec 的 lambda 不是
                                     // @Composable，里面调不了 xcPageEnter()（它要读 density
                                     // 才能把 8dp 换算成像素）。外层捕获是唯一干净的接法。
-                                    val pageEnter = xcPageEnter()
-                                    val pageExit = xcPageExit()
+                                    val pageEnter = if (sukiLayer) sukiPushEnter() else xcPageEnter()
+                                    val pageExit = if (sukiLayer) sukiPushExit() else xcPageExit()
+                                    val popEnter = if (sukiLayer) sukiPopEnter() else xcPageEnter()
+                                    val popExit = if (sukiLayer) sukiPopExit() else xcPageExit()
                                     NavDisplay(
                                         backStack = navigator.backStack,
                                         // 2026-11-11 第三轮：显式接管转场。
@@ -404,7 +479,7 @@ open class MainActivity : ComponentActivity() {
                                         // 三个数都不是我们的设计稿。设计要求是
                                         // 220–300ms + 6–10dp 的**纵向**位移。
                                         transitionSpec = { pageEnter togetherWith pageExit },
-                                        popTransitionSpec = { pageEnter togetherWith pageExit },
+                                        popTransitionSpec = { popEnter togetherWith popExit },
                                         // 2026-11-11：必须显式关掉库默认的转场特效。
                                         //
                                         // `NavDisplayTransitionEffects.Default` 的四个默认值
@@ -424,11 +499,24 @@ open class MainActivity : ComponentActivity() {
                                         //
                                         // 只关黑纱与圆角裁切，**保留** blockInputDuringTransition：
                                         // 转场期间挡输入是正确行为，去掉会让快速连点穿透到新页面。
-                                        transitionEffects = NavDisplayTransitionEffects(
-                                            enableCornerClip = false,
-                                            dimAmount = 0f,
-                                            blockInputDuringTransition = true,
-                                        ),
+                                        // 第一层：只关黑纱与圆角裁切（原因见上面的长注释）。
+                                        // 第二层：打开圆角裁切（横向推入时新页左缘是圆的），
+                                        // 但**不开压暗** —— SukiSU 那套 0.5 的黑纱在这里会变成
+                                        // 旧页上一块黑影，真机上看得很清楚。
+                                        transitionEffects = if (sukiLayer) {
+                                            NavDisplayTransitionEffects(
+                                                enableCornerClip = true,
+                                                dimAmount = 0f,
+                                                blockInputDuringTransition = true,
+                                                popDirectionFollowsSwipeEdge = true,
+                                            )
+                                        } else {
+                                            NavDisplayTransitionEffects(
+                                                enableCornerClip = false,
+                                                dimAmount = 0f,
+                                                blockInputDuringTransition = true,
+                                            )
+                                        },
                                         entryDecorators = listOf(
                                             rememberSaveableStateHolderNavEntryDecorator(),
                                             rememberViewModelStoreNavEntryDecorator()
@@ -448,24 +536,27 @@ open class MainActivity : ComponentActivity() {
                                         },
                                         entryProvider = entryProvider {
                                             entry<Route.Main> { mainScreenEntry() }
-                                            entry<Route.About> { AboutScreen() }
-                                            entry<Route.Sulog> { SulogScreen() }
-                                            entry<Route.ColorPalette> { ColorPaletteScreen() }
-                                            entry<Route.Wallpaper> { WallpaperScreen() }
-                entry<Route.Themes> { ThemeScreen() }
-                                            entry<Route.AppProfileTemplate> { AppProfileTemplateScreen() }
-                                            entry<Route.TemplateEditor> { key -> TemplateEditorScreen(key.template, key.readOnly) }
-                                            entry<Route.AppProfile> { key -> AppProfileScreen(key.uid) }
-                                            entry<Route.ModuleRepo> { ModuleRepoScreen() }
-                                            entry<Route.ModuleRepoDetail> { key -> ModuleRepoDetailScreen(key.module) }
-                                            entry<Route.Install> { InstallScreen() }
-                                            entry<Route.Flash> { key -> FlashScreen(key.flashIt) }
-                                            entry<Route.ExecuteModuleAction> { key -> ExecuteModuleActionScreen(key.moduleId, key.fromShortcut) }
-                                            entry<Route.RemoteAssistant> { RemoteAssistantScreen() }
-                                            entry<Route.Tools> { ToolsScreen() }
-                                            entry<Route.HmaOss> { HmaOssScreen() }
-                                            entry<Route.Susfs> { SusfsScreen() }
-                                            entry<Route.Privilege> { key -> PrivilegeScreen(key.updateMode) }
+                                            entry<Route.About> { pageSurface { AboutScreen() } }
+                                            entry<Route.Sulog> { pageSurface { SulogScreen() } }
+                                            entry<Route.ColorPalette> { pageSurface { ColorPaletteScreen() } }
+                                            entry<Route.MiuiX> { pageSurface { MiuiXScreen(onBack = navigator::pop) } }
+                                            entry<Route.Wallpaper> { pageSurface { WallpaperScreen() } }
+                                            entry<Route.HomeCanvasEditor> { pageSurface { HomeCanvasEditorScreen(onDismissRequest = navigator::pop) } }
+                                            entry<Route.Themes> { pageSurface { ThemeScreen() } }
+                                            entry<Route.AppProfileTemplate> { pageSurface { AppProfileTemplateScreen() } }
+                                            entry<Route.TemplateEditor> { key -> pageSurface { TemplateEditorScreen(key.template, key.readOnly) } }
+                                            entry<Route.AppProfile> { key -> pageSurface { AppProfileScreen(key.uid) } }
+                                            entry<Route.ModuleRepo> { pageSurface { ModuleRepoScreen() } }
+                                            entry<Route.ModuleRepoDetail> { key -> pageSurface { ModuleRepoDetailScreen(key.module) } }
+                                            entry<Route.Install> { pageSurface { InstallScreen() } }
+                                            entry<Route.Flash> { key -> pageSurface { FlashScreen(key.flashIt) } }
+                                            entry<Route.ExecuteModuleAction> { key -> pageSurface { ExecuteModuleActionScreen(key.moduleId, key.fromShortcut) } }
+                                            entry<Route.RemoteAssistant> { pageSurface { RemoteAssistantScreen() } }
+                                            entry<Route.Detect> { pageSurface { DetectScreen() } }
+                                            entry<Route.Tools> { pageSurface { ToolsScreen() } }
+                                            entry<Route.HmaOss> { pageSurface { HmaOssScreen() } }
+                                            entry<Route.Susfs> { pageSurface { SusfsScreen() } }
+                                            entry<Route.Privilege> { key -> pageSurface { PrivilegeScreen(key.updateMode) } }
                                             entry<Route.Home> { mainScreenEntry() }
                                             entry<Route.SuperUser> { mainScreenEntry() }
                                             entry<Route.Module> { mainScreenEntry() }
@@ -651,20 +742,29 @@ fun MainScreen(
     onPageChanged: (Int) -> Unit = {},
 ) {
     val navController = LocalNavigator.current
+    val context = LocalContext.current
+    val uiLayer by remember(context) { UiLayerStore.state(context) }.collectAsStateWithLifecycle()
     val enableBlur = LocalEnableBlur.current
     val enableFloatingBottomBar = LocalEnableFloatingBottomBar.current
     val enableFloatingBottomBarBlur = LocalEnableFloatingBottomBarBlur.current
-    val useNavigationRail = useNavigationRail(enableFloatingBottomBar)
+    val isFullFeatured = Natives.isFullFeatured() || BuildConfig.PREVIEW_UNLOCK_ALL
+    val useNavigationRail = useNavigationRail(enableFloatingBottomBar) && isFullFeatured
+    // 无 root / 驱动未应答时隐藏超级用户与模块两页；已保存的 1/2 页码不能
+    // 让首屏落在不可达的页面里。
+    val safeInitialPage = when {
+        isFullFeatured -> initialPage
+        initialPage == MainPagerConfig.LAST_PAGE_INDEX -> initialPage
+        else -> 0
+    }
     // 旧版本存过的 selected_main_page 可能越界（7 页时代存了 5/6），读出侧夹回。
     val pagerState = rememberPagerState(
-        initialPage = initialPage.coerceIn(0, MainPagerConfig.LAST_PAGE_INDEX),
+        initialPage = safeInitialPage.coerceIn(0, MainPagerConfig.LAST_PAGE_INDEX),
         pageCount = { MainPagerConfig.PAGE_COUNT },
     )
     val mainPagerState = rememberMainPagerState(
         pagerState = pagerState,
         animatePageChanges = !useNavigationRail,
     )
-    val isFullFeatured = Natives.isFullFeatured()
     var userScrollEnabled by remember(isFullFeatured) { mutableStateOf(isFullFeatured) }
 
     val enableNavigationBadge = LocalEnableNavigationBadge.current
@@ -751,19 +851,6 @@ fun MainScreen(
 
     MainScreenBackHandler(mainPagerState, navController)
 
-    // 工具箱这类 NavDisplay 独立 entry 通过事件通道请求切主分页（见 MainPagerBus）：
-    // 它们读不到 LocalMainPagerState，所以只能发请求、由这里真正执行。
-    // 2026-11-10：通道改成"粘滞待办"——工具箱压在上面时本页已退出组合，旧 SharedFlow
-    // 会把请求丢掉，回到主分页后仍停在原页（真机故障：XEC SCORE 卡点了没反应）。
-    LaunchedEffect(mainPagerState) {
-        MainPagerBus.pending.collect { page ->
-            if (page != null) {
-                mainPagerState.animateToPage(page)
-                MainPagerBus.consume()
-            }
-        }
-    }
-
     CompositionLocalProvider(
         LocalMainPagerState provides mainPagerState
     ) {
@@ -783,8 +870,7 @@ fun MainScreen(
                         0 -> if (contentReady || isCurrentPage) HomePager(navController, bottomInnerPadding, isCurrentPage)
                         1 -> if (contentReady || isCurrentPage) SuperUserPager(navController, bottomInnerPadding, isCurrentPage)
                         2 -> if (contentReady || isCurrentPage) ModulePager(bottomInnerPadding, isCurrentPage)
-                        3 -> if (contentReady || isCurrentPage) DetectPager(bottomInnerPadding, isCurrentPage)
-                        4 -> if (contentReady || isCurrentPage) SettingPager(navController, bottomInnerPadding, isCurrentPage)
+                        3 -> if (contentReady || isCurrentPage) SettingPager(navController, bottomInnerPadding, isCurrentPage)
                     }
                 }
             }
@@ -808,22 +894,60 @@ fun MainScreen(
                 }
             }
         } else {
+            // 第二层：底栏换成第二层自己的胶囊导航，四个主分页共用一根；
+            // 第一层那根 Xc8Dock 整根让开 —— 两根叠在一起真机上就是这么露出来的。
+            val navBarBottomPadding = WindowInsets.systemBars.asPaddingValues().calculateBottomPadding()
+            val sukiTabs = remember(isFullFeatured) {
+                if (isFullFeatured) SukiTab.entries else listOf(SukiTab.Device, SukiTab.Settings)
+            }
             val bottomBar = @Composable {
-                Box(
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    // 2026-11-08：五格等宽 tab → 两席 + 控制台（见 Xc8Dock）。
-                    // 页面索引不动，所以超级用户 / 检测 / 设置仍然可达，只是入口收进控制台。
-                    Xc8Dock(
-                        selectedPage = mainPagerState.selectedPage,
-                        onSelectPage = { page -> mainPagerState.animateToPage(page) },
-                        moduleBadge = navigationBadge.moduleUpdatableCount
-                            .takeIf { it > 0 } ?: navigationBadge.moduleEnabledCount,
-                        superuserCount = navigationBadge.superuserCount,
-                        modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .onSizeChanged { dockHeightPx = it.height },
-                    )
+                if (uiLayer == UiLayer.SUKI) {
+                    SukiTheme(isDark = isInDarkTheme()) {
+                        SukiNavBar(
+                            selected = when (currentPage) {
+                                1 -> SukiTab.SuperUser
+                                2 -> SukiTab.Module
+                                3 -> SukiTab.Settings
+                                else -> SukiTab.Device
+                            },
+                            onSelect = { tab ->
+                                // 主 pager 只有 4 页（设备 / 超级用户 / 模块 / 设置）；
+                                // BottomBarDestination 里还留着已降级成二级页的 Detect，
+                                // 用它的 ordinal 会把「设置」指到不存在的第 5 页。
+                                mainPagerState.animateToPage(
+                                    when (tab) {
+                                        SukiTab.Device -> 0
+                                        SukiTab.SuperUser -> 1
+                                        SukiTab.Module -> 2
+                                        SukiTab.Settings -> MainPagerConfig.LAST_PAGE_INDEX
+                                    },
+                                )
+                            },
+                            tabs = sukiTabs,
+                            modifier = Modifier
+                                .padding(bottom = navBarBottomPadding + 12.dp)
+                                .onSizeChanged { dockHeightPx = it.height },
+                        )
+                    }
+                } else {
+                    Box(
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        // 2026-11-08：五格等宽 tab → 两席 + 控制台（见 Xc8Dock）。
+                        // 页面索引不动，所以超级用户 / 检测 / 设置仍然可达，只是入口收进控制台。
+                        Xc8Dock(
+                            selectedPage = mainPagerState.selectedPage,
+                            onSelectPage = { page -> mainPagerState.animateToPage(page) },
+                            moduleBadge = navigationBadge.moduleUpdatableCount
+                                .takeIf { it > 0 } ?: navigationBadge.moduleEnabledCount,
+                            superuserCount = navigationBadge.superuserCount,
+                            fullFeatured = isFullFeatured,
+                            floating = enableFloatingBottomBar,
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .onSizeChanged { dockHeightPx = it.height },
+                        )
+                    }
                 }
             }
 

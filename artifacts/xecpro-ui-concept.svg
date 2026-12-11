@@ -1,0 +1,106 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1800" height="1190" viewBox="0 0 1800 1190">
+<defs>
+  <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#F6F6FA"/><stop offset="1" stop-color="#F0F1F5"/></linearGradient>
+  <linearGradient id="hero" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#24252D"/><stop offset="1" stop-color="#17191F"/></linearGradient>
+  <linearGradient id="orange" x1="0" y1="0" x2="1" y2="0"><stop stop-color="#FFAA45"/><stop offset="1" stop-color="#FF891F"/></linearGradient>
+  <filter id="shadow" x="-30%" y="-30%" width="160%" height="180%"><feGaussianBlur in="SourceAlpha" stdDeviation="18"/><feOffset dy="10"/><feComponentTransfer><feFuncA type="linear" slope="0.12"/></feComponentTransfer><feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+  <filter id="shadowSmall" x="-30%" y="-30%" width="160%" height="180%"><feGaussianBlur in="SourceAlpha" stdDeviation="6"/><feOffset dy="4"/><feComponentTransfer><feFuncA type="linear" slope="0.08"/></feComponentTransfer><feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+  <style>
+    text{font-family:'Segoe UI','Microsoft YaHei',sans-serif;fill:#242630}.label{font-size:17px;fill:#81818D;letter-spacing:2.2px;font-weight:700}.device{fill:#fff;stroke:#E6E6EB;stroke-width:2}.muted{fill:#888994}.small{font-size:15px}.sub{font-size:16px;fill:#82838F}.title{font-size:26px;font-weight:700;letter-spacing:-.5px}.green{fill:#41C990}.white{fill:#F8F8FA}.orange{fill:#FF9402}
+  </style>
+</defs>
+<!-- background -->
+<rect width="1800" height="1190" fill="url(#bg)"/>
+<circle cx="1490" cy="130" r="260" fill="#FFE5C2" opacity=".27"/><circle cx="1535" cy="135" r="185" fill="#FFF0DD" opacity=".34"/>
+<!-- header -->
+<text x="80" y="76" font-size="17" font-weight="700" fill="#FF9402" letter-spacing="3">XECKERNELPRO  /  UI CONCEPT</text>
+<text x="80" y="140" font-size="46" font-weight="700" letter-spacing="-1.3">一眼读懂状态，常用操作触手可及</text>
+<text x="80" y="178" font-size="19" fill="#85858F">SukiSU 风格方向提案 · 克制的 MIUI 视觉 · 首屏层级 × 浮动导航 × 轻量动效</text>
+<!-- top right descriptor -->
+<rect x="1440" y="68" width="280" height="53" rx="26" fill="#FFFFFF" stroke="#E9E9EE"/>
+<circle cx="1466" cy="94" r="5" fill="#FF9402"/><text x="1482" y="100" font-size="15" fill="#6A6B76">高保真静态概念示意</text>
+
+<!-- device cards three -->
+<!-- left device shadow+frame -->
+<g filter="url(#shadow)"><rect class="device" x="125" y="248" width="470" height="850" rx="45"/></g>
+<g filter="url(#shadow)"><rect class="device" x="665" y="248" width="470" height="850" rx="45"/></g>
+<g filter="url(#shadow)"><rect class="device" x="1205" y="248" width="470" height="850" rx="45"/></g>
+<!-- frame status pill -->
+<g fill="#22232A"><rect x="315" y="260" width="90" height="20" rx="10"/><rect x="855" y="260" width="90" height="20" rx="10"/><rect x="1395" y="260" width="90" height="20" rx="10"/></g>
+<!-- device 1 topbar -->
+<text x="165" y="319" font-size="14" font-weight="600" fill="#81818D">9:41</text><text x="511" y="319" font-size="13" fill="#81818D">●  ▮▮  ▰</text>
+<text x="165" y="374" font-size="29" font-weight="700">XECKernelPro</text><text x="166" y="399" font-size="14" fill="#888994">设备概览  ·  Pixel 8 Pro</text>
+<g filter="url(#shadowSmall)"><rect x="524" y="344" width="42" height="42" rx="15" fill="#F4F4F6"/></g><path d="M544 355a10 10 0 1 0 10 10" fill="none" stroke="#555662" stroke-width="2.5" stroke-linecap="round"/><path d="M551 354v6h-6" fill="none" stroke="#555662" stroke-width="2.5" stroke-linecap="round"/>
+<!-- hero status card -->
+<g filter="url(#shadowSmall)"><rect x="151" y="429" width="418" height="276" rx="29" fill="url(#hero)"/></g>
+<rect x="176" y="456" width="105" height="30" rx="15" fill="#FFFFFF" opacity=".10"/><circle cx="193" cy="471" r="4.5" fill="#54D69B"/><text x="206" y="477" font-size="13" font-weight="700" fill="#D8F9E9">运行正常</text>
+<text x="177" y="550" font-size="43" font-weight="700" fill="#FAFAFC">内核已就绪</text><text x="178" y="580" font-size="15" fill="#AFB0B9">XECKernelPro · v31461</text>
+<path d="M177 602h366" stroke="#45464E" stroke-width="1"/>
+<text x="178" y="628" font-size="13" fill="#92939D">ROOT 授权</text><text x="178" y="660" font-size="22" font-weight="700" fill="#F8F8FA">8 个应用</text>
+<text x="354" y="628" font-size="13" fill="#92939D">已启用模块</text><text x="354" y="660" font-size="22" font-weight="700" fill="#F8F8FA">6 个</text>
+<rect x="495" y="623" width="48" height="48" rx="16" fill="url(#orange)"/><path d="M512 646h15m-6-6 6 6-6 6" fill="none" stroke="#fff" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+<!-- quick actions label and row -->
+<text x="164" y="748" font-size="13" font-weight="700" fill="#8A8B95" letter-spacing="1.7">常用入口</text>
+<g filter="url(#shadowSmall)"><rect x="151" y="768" width="418" height="91" rx="23" fill="#fff" stroke="#ECECF0"/><rect x="151" y="875" width="418" height="91" rx="23" fill="#fff" stroke="#ECECF0"/></g>
+<rect x="170" y="786" width="54" height="54" rx="18" fill="#FFF0DD"/><text x="187" y="822" font-size="25" fill="#FF9402">◉</text><text x="242" y="807" font-size="17" font-weight="700">超级用户</text><text x="242" y="832" font-size="14" fill="#858691">管理应用 Root 授权</text><text x="526" y="822" font-size="22" fill="#AAABB3">›</text>
+<rect x="170" y="893" width="54" height="54" rx="18" fill="#F0EEFF"/><text x="185" y="928" font-size="25" fill="#7568E8">◇</text><text x="242" y="914" font-size="17" font-weight="700">模块管理</text><text x="242" y="939" font-size="14" fill="#858691">6 已启用   ·   1 可更新</text><text x="526" y="928" font-size="22" fill="#AAABB3">›</text>
+<!-- bottom nav on first -->
+<g filter="url(#shadowSmall)"><rect x="158" y="990" width="404" height="77" rx="27" fill="#FFFFFF" stroke="#EBEBEF"/></g>
+<rect x="178" y="1001" width="86" height="54" rx="19" fill="#FFF0DD"/>
+<text x="198" y="1027" font-size="20" fill="#FF9402">⌂</text><text x="186" y="1048" font-size="12" font-weight="700" fill="#ED891F">设备</text>
+<text x="292" y="1029" font-size="20" fill="#8D8E98">◎</text><text x="278" y="1048" font-size="12" fill="#888994">授权</text>
+<text x="385" y="1029" font-size="20" fill="#8D8E98">◇</text><text x="371" y="1048" font-size="12" fill="#888994">模块</text>
+<text x="482" y="1029" font-size="20" fill="#8D8E98">⚙</text><text x="470" y="1048" font-size="12" fill="#888994">设置</text>
+
+<!-- middle modules -->
+<text x="705" y="319" font-size="14" font-weight="600" fill="#81818D">9:41</text><text x="1051" y="319" font-size="13" fill="#81818D">●  ▮▮  ▰</text>
+<text x="705" y="374" font-size="29" font-weight="700">模块</text><text x="706" y="399" font-size="14" fill="#888994">管理已安装的模块</text>
+<g filter="url(#shadowSmall)"><rect x="1052" y="345" width="44" height="44" rx="16" fill="#FFF0DD"/></g><text x="1065" y="375" font-size="23" fill="#FF9402">＋</text>
+<!-- stats small row -->
+<rect x="704" y="429" width="391" height="82" rx="22" fill="#24252D"/>
+<text x="727" y="460" font-size="13" fill="#B7B8C0">已启用</text><text x="727" y="490" font-size="23" font-weight="700" fill="#fff">6</text><path d="M847 446v47" stroke="#45464E"/>
+<text x="873" y="460" font-size="13" fill="#B7B8C0">全部模块</text><text x="873" y="490" font-size="23" font-weight="700" fill="#fff">8</text><rect x="995" y="453" width="80" height="31" rx="16" fill="#FF9402"/><text x="1009" y="474" font-size="12" font-weight="700" fill="#fff">更新 1</text>
+<!-- search -->
+<rect x="704" y="531" width="391" height="50" rx="17" fill="#F0F0F3"/><circle cx="728" cy="553" r="7" fill="none" stroke="#93949E" stroke-width="1.8"/><path d="m733 559 5 5" stroke="#93949E" stroke-width="1.8"/><text x="752" y="559" font-size="14" fill="#93949E">搜索模块</text><text x="1046" y="559" font-size="13" fill="#93949E">筛选</text>
+<!-- category -->
+<rect x="704" y="598" width="96" height="33" rx="17" fill="#24252D"/><text x="728" y="620" font-size="13" font-weight="700" fill="#fff">全部 8</text><text x="825" y="620" font-size="13" fill="#81818D">已启用 6</text><text x="946" y="620" font-size="13" fill="#81818D">有更新 1</text>
+<!-- module rows -->
+<g filter="url(#shadowSmall)"><rect x="704" y="649" width="391" height="102" rx="21" fill="#fff" stroke="#ECECF0"/><rect x="704" y="766" width="391" height="102" rx="21" fill="#fff" stroke="#ECECF0"/><rect x="704" y="883" width="391" height="78" rx="21" fill="#fff" stroke="#ECECF0"/></g>
+<rect x="720" y="668" width="56" height="56" rx="17" fill="#FFF0DD"/><text x="737" y="705" font-size="23" fill="#FF9402">✦</text><text x="790" y="683" font-size="16" font-weight="700">KernelSU Next</text><text x="790" y="706" font-size="13" fill="#858691">核心管理扩展</text><text x="790" y="730" font-size="12" fill="#4BBB8C">● 已启用  ·  v1.2.0</text><rect x="1045" y="682" width="32" height="18" rx="9" fill="#FF9402"/><circle cx="1067" cy="691" r="7" fill="#fff"/>
+<rect x="720" y="785" width="56" height="56" rx="17" fill="#EFF1FF"/><text x="737" y="822" font-size="23" fill="#6D79D9">⌘</text><text x="790" y="800" font-size="16" font-weight="700">Zygisk Assistant</text><text x="790" y="823" font-size="13" fill="#858691">Zygisk 兼容层</text><text x="790" y="847" font-size="12" fill="#4BBB8C">● 已启用  ·  v2.1.4</text><rect x="1045" y="799" width="32" height="18" rx="9" fill="#FF9402"/><circle cx="1067" cy="808" r="7" fill="#fff"/>
+<rect x="720" y="894" width="51" height="51" rx="16" fill="#EAF6EE"/><text x="736" y="929" font-size="23" fill="#439A67">◈</text><text x="790" y="908" font-size="16" font-weight="700">SUSFS</text><text x="790" y="934" font-size="13" fill="#858691">文件系统隐藏</text><rect x="1045" y="909" width="32" height="18" rx="9" fill="#FF9402"/><circle cx="1067" cy="918" r="7" fill="#fff"/>
+<!-- bottom bar module selected -->
+<g filter="url(#shadowSmall)"><rect x="698" y="990" width="404" height="77" rx="27" fill="#FFFFFF" stroke="#EBEBEF"/></g>
+<text x="738" y="1029" font-size="20" fill="#8D8E98">⌂</text><text x="727" y="1048" font-size="12" fill="#888994">设备</text>
+<text x="832" y="1029" font-size="20" fill="#8D8E98">◎</text><text x="818" y="1048" font-size="12" fill="#888994">授权</text>
+<rect x="880" y="1001" width="86" height="54" rx="19" fill="#FFF0DD"/><text x="910" y="1027" font-size="20" fill="#FF9402">◇</text><text x="897" y="1048" font-size="12" font-weight="700" fill="#ED891F">模块</text>
+<text x="1001" y="1029" font-size="20" fill="#8D8E98">⚙</text><text x="989" y="1048" font-size="12" fill="#888994">设置</text>
+
+<!-- right detail transition navigation -->
+<text x="1245" y="319" font-size="14" font-weight="600" fill="#81818D">9:41</text><text x="1591" y="319" font-size="13" fill="#81818D">●  ▮▮  ▰</text>
+<g filter="url(#shadowSmall)"><rect x="1243" y="344" width="42" height="42" rx="15" fill="#F4F4F6"/></g><path d="M1267 355l-10 10 10 10" fill="none" stroke="#555662" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="1298" y="373" font-size="25" font-weight="700">超级用户</text>
+<text x="1246" y="420" font-size="15" fill="#858691">8 个应用已授权</text>
+<!-- search and count -->
+<rect x="1243" y="443" width="394" height="50" rx="17" fill="#F0F0F3"/><circle cx="1267" cy="465" r="7" fill="none" stroke="#93949E" stroke-width="1.8"/><path d="m1272 471 5 5" stroke="#93949E" stroke-width="1.8"/><text x="1291" y="471" font-size="14" fill="#93949E">搜索应用</text><text x="1585" y="471" font-size="13" fill="#FF9402">筛选</text>
+<text x="1246" y="529" font-size="13" font-weight="700" fill="#8A8B95" letter-spacing="1.5">最近授权</text>
+<g filter="url(#shadowSmall)"><rect x="1243" y="548" width="394" height="84" rx="20" fill="#fff" stroke="#ECECF0"/><rect x="1243" y="645" width="394" height="84" rx="20" fill="#fff" stroke="#ECECF0"/><rect x="1243" y="742" width="394" height="84" rx="20" fill="#fff" stroke="#ECECF0"/></g>
+<rect x="1260" y="564" width="51" height="51" rx="16" fill="#EDEEFF"/><text x="1275" y="598" font-size="20" fill="#6677D7">◉</text><text x="1327" y="579" font-size="15" font-weight="700">终端模拟器</text><text x="1327" y="604" font-size="13" fill="#848591">已允许 Root 权限</text><circle cx="1604" cy="589" r="14" fill="#E8F7EF"/><path d="m1598 589 4 4 8-9" fill="none" stroke="#35B981" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="1260" y="661" width="51" height="51" rx="16" fill="#FFF0DD"/><text x="1275" y="695" font-size="20" fill="#FF9402">▦</text><text x="1327" y="676" font-size="15" font-weight="700">文件管理器</text><text x="1327" y="701" font-size="13" fill="#848591">已允许 Root 权限</text><circle cx="1604" cy="686" r="14" fill="#E8F7EF"/><path d="m1598 686 4 4 8-9" fill="none" stroke="#35B981" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="1260" y="758" width="51" height="51" rx="16" fill="#F0EEFF"/><text x="1275" y="792" font-size="20" fill="#806BDC">▣</text><text x="1327" y="773" font-size="15" font-weight="700">Shizuku</text><text x="1327" y="798" font-size="13" fill="#848591">已允许 Root 权限</text><circle cx="1604" cy="783" r="14" fill="#E8F7EF"/><path d="m1598 783 4 4 8-9" fill="none" stroke="#35B981" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+<!-- tap feedback callout -->
+<rect x="1245" y="856" width="390" height="82" rx="20" fill="#FFF8EF" stroke="#FFE3BF"/>
+<circle cx="1274" cy="897" r="17" fill="#FF9402" opacity=".12"/><circle cx="1274" cy="897" r="7" fill="#FF9402" opacity=".8"/><circle cx="1274" cy="897" r="13" fill="none" stroke="#FF9402" stroke-width="1.5" opacity=".45"/>
+<text x="1302" y="886" font-size="14" font-weight="700" fill="#524A41">轻按反馈 · 不是整页“飞入飞出”</text><text x="1302" y="909" font-size="12" fill="#868079">涟漪按压 → 轻微回弹 → 目标页平滑跟随</text>
+<!-- nav with moving dot -->
+<g filter="url(#shadowSmall)"><rect x="1238" y="990" width="404" height="77" rx="27" fill="#FFFFFF" stroke="#EBEBEF"/></g>
+<text x="1277" y="1029" font-size="20" fill="#8D8E98">⌂</text><text x="1266" y="1048" font-size="12" fill="#888994">设备</text>
+<rect x="1334" y="1001" width="86" height="54" rx="19" fill="#FFF0DD"/><text x="1364" y="1027" font-size="20" fill="#FF9402">◎</text><text x="1350" y="1048" font-size="12" font-weight="700" fill="#ED891F">授权</text>
+<text x="1445" y="1029" font-size="20" fill="#8D8E98">◇</text><text x="1431" y="1048" font-size="12" fill="#888994">模块</text>
+<text x="1541" y="1029" font-size="20" fill="#8D8E98">⚙</text><text x="1529" y="1048" font-size="12" fill="#888994">设置</text>
+
+<!-- explanatory cards -->
+<text class="label" x="128" y="1141">01  首页 · 状态优先</text><text x="128" y="1171" font-size="15" fill="#777883">一张主状态卡 + 两个常用入口，异常才进入视线</text>
+<text class="label" x="668" y="1141">02  模块 · 密度有序</text><text x="668" y="1171" font-size="15" fill="#777883">先摘要，再搜索与筛选，版本信息收成一行</text>
+<text class="label" x="1208" y="1141">03  交互 · 反馈克制</text><text x="1208" y="1171" font-size="15" fill="#777883">选中胶囊跟随导航，内容本身保留呼吸感</text>
+</svg>

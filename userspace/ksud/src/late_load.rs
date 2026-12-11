@@ -89,7 +89,17 @@ pub fn run(package_name: &String, kmi: Option<String>, allow_shell: bool) -> Res
     // will be blocked by SELinux because its fsec->sid is still u:r:su:s0 instead of u:r:ksu:s0.
     utils::reset_std()?;
 
+    // Late-load inherits the caller's (usually an app's) mount namespace, so the
+    // module/data paths resolved from it can be the wrong view (issue #4032).
+    // Switch to init's namespace before touching anything on disk.
+    utils::switch_mnt_ns(1).context("Failed to switch to init mount namespace")?;
+
     utils::umask(0);
+
+    // Decide the bootloader gate before anything below reads or rewrites the
+    // boot-state view: the install step removes the engine trees on a locked
+    // gate, and the boot-state pass below overwrites the properties.
+    crate::boot_gate::capture();
 
     if let Err(e) = crate::module_config::clear_all_temp_configs() {
         warn!("clear temp configs failed: {e}");
@@ -196,7 +206,12 @@ pub fn run(package_name: &String, kmi: Option<String>, allow_shell: bool) -> Res
     // 13. Execute boot-completed stage scripts (non-blocking)
     init_event::run_stage("boot-completed", ScriptWait::NoWait);
 
-    // 14. Restart Manager so it gets a fresh ksu fd from the newly loaded kernel module
+    // 14. Late load happens after the normal boot-completed hook, so the boot
+    // readers may already hold the kernel/logcat buffers: scrub the marked
+    // AVC/root traces here too instead of waiting for the next boot.
+    crate::bootlog_scrub::spawn();
+
+    // 15. Restart Manager so it gets a fresh ksu fd from the newly loaded kernel module
     info!("Restarting KernelSU Manager {package_name}...");
     let _ = Command::new("am")
         .args(["force-stop", package_name])
@@ -260,11 +275,15 @@ fn load_susfs_lkm(kmi: &str) {
 
     info!("Loading {name}...");
     // expose_proc=1 才会建 /proc/susfs_* 控制节点，ksud 靠这些节点下发规则。
-    // avc_su_ctx 必须是我们自己的域：默认值是别的变体，填错会让 avc 伪造
-    // 直接 -EOPNOTSUPP（它要用 security_secctx_to_secid 解析这个串）。
+    // 三个 su 域参数都必须是我们自己的域：上游默认值是 `u:r:ksu:s0`（SukiSU
+    // 变体），在本树上解析失败会让 sus_mount / avc spoof / open_redirect 分别
+    // 以 -EINVAL 退化（真机日志里就是 `secctx_to_secid(u:r:ksu:s0) failed -22`）。
+    // 它们是三个独立的 module_param，必须逐个给，不能共用。
     let params = [
         "expose_proc=1".to_string(),
+        "su_ctx=u:r:xecpro:s0".to_string(),
         "avc_su_ctx=u:r:xecpro:s0".to_string(),
+        "or_su_ctx=u:r:xecpro:s0".to_string(),
     ];
 
     // 主路径：落盘后走 ksud 自己的 insmod —— 它会用 KSU_IOCTL_LOOKUP_SYMBOLS
@@ -289,7 +308,12 @@ fn load_susfs_lkm(kmi: &str) {
 
     // 兜底：内存装载。late-load 这条路上驱动刚起来、ksucalls 可能还没拿到 fd，
     // 那时 insmod 会失败，但纯内存装载不需要驱动。
-    match ksuinit::load_module(&data, cstr!("expose_proc=1 avc_su_ctx=u:r:xecpro:s0")) {
+    match ksuinit::load_module(
+        &data,
+        cstr!(
+            "expose_proc=1 su_ctx=u:r:xecpro:s0 avc_su_ctx=u:r:xecpro:s0 or_su_ctx=u:r:xecpro:s0"
+        ),
+    ) {
         Ok(()) => info!("{name} loaded successfully (in-memory)"),
         Err(error) => warn!("failed to load {name}: {error:#}"),
     }

@@ -617,6 +617,7 @@ private fun TopBar(
                     }
                     OverlayListPopup(
                         show = showTopPopup.value,
+                        enableWindowDim = false,
                         popupPositionProvider = ListPopupDefaults.MenuPositionProvider,
                         alignment = PopupPositionProvider.Align.TopEnd,
                         onDismissRequest = { showTopPopup.value = false },

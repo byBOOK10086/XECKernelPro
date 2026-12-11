@@ -4,6 +4,7 @@
 #include <linux/types.h>
 #include <linux/version.h>
 #include <linux/lockdep.h>
+#include <linux/kernel.h>
 #include <linux/slab.h>
 #include <linux/string.h>
 
@@ -27,19 +28,44 @@ extern int avc_ss_reset(u32 seqno);
 extern int avc_ss_reset(struct selinux_avc *avc, u32 seqno);
 #endif
 // reset avc cache table, otherwise the new rules will not take effect if already denied
-static void reset_avc_cache()
+static void reset_avc_cache(u32 seqno)
 {
 #if (LINUX_VERSION_CODE >= KERNEL_VERSION(6, 4, 0))
-    avc_ss_reset(0);
-    selnl_notify_policyload(0);
-    selinux_status_update_policyload(0);
+    avc_ss_reset(seqno);
+    selnl_notify_policyload(seqno);
+    selinux_status_update_policyload(seqno);
 #else
     struct selinux_avc *avc = selinux_state.avc;
-    avc_ss_reset(avc, 0);
-    selnl_notify_policyload(0);
-    selinux_status_update_policyload(&selinux_state, 0);
+    avc_ss_reset(avc, seqno);
+    selnl_notify_policyload(seqno);
+    selinux_status_update_policyload(&selinux_state, seqno);
 #endif
     selinux_xfrm_notify_policyload();
+}
+
+static bool apply_app_audit_rules(struct policydb *db)
+{
+    static const char * const audit_sources[] = {
+        "untrusted_app_all", "isolated_app_all", "sdk_sandbox_all",
+    };
+    static const char * const audit_targets[] = {
+        "domain", "selinuxfs", KERNEL_SU_FILE, "adb_data_file", "binderfs_logs",
+    };
+    size_t source, target;
+
+    /* Android releases differ in which attributes and file types they define.
+     * Only use existing symbols; this changes denial auditing, not access. */
+    for (source = 0; source < ARRAY_SIZE(audit_sources); source++) {
+        if (!ksu_exists(db, audit_sources[source]))
+            continue;
+        for (target = 0; target < ARRAY_SIZE(audit_targets); target++) {
+            if (!ksu_exists(db, audit_targets[target]))
+                continue;
+            if (!ksu_dontaudit(db, audit_sources[source], audit_targets[target], ALL, ALL))
+                return false;
+        }
+    }
+    return true;
 }
 
 void apply_kernelsu_rules()
@@ -54,25 +80,34 @@ void apply_kernelsu_rules()
     mutex_lock(&selinux_state.policy_mutex);
 
     old_pol = rcu_dereference_protected(selinux_state.policy, lockdep_is_held(&selinux_state.policy_mutex));
-    backup_sepolicy = ksu_dup_sepolicy(old_pol);
-    if (IS_ERR(backup_sepolicy)) {
-        pr_err("failed to create backup sepolicy: %ld\n", PTR_ERR(backup_sepolicy));
-        backup_sepolicy = NULL;
+    /* Snapshot exactly once per boot. A second snapshot would be taken from a
+     * policy that already contains the KSU rules, so `selinux_hide` would then
+     * "hide" nothing (it would show the modified policy as stock), and the
+     * earlier snapshot would leak. The earliest copy is the only truthful one. */
+    if (backup_sepolicy) {
+        pr_info("backup sepolicy already captured, keeping the original snapshot\n");
     } else {
-        backup_sepolicy->sidtab = kzalloc(sizeof(*backup_sepolicy->sidtab), GFP_KERNEL);
-        if (!backup_sepolicy->sidtab) {
-            pr_err("failed to alloc backup sidtab\n");
-            ksu_destroy_sepolicy(backup_sepolicy);
+        backup_sepolicy = ksu_dup_sepolicy(old_pol);
+        if (IS_ERR(backup_sepolicy)) {
+            pr_err("failed to create backup sepolicy: %ld\n", PTR_ERR(backup_sepolicy));
             backup_sepolicy = NULL;
         } else {
-            int ret = policydb_load_isids(&backup_sepolicy->policydb, backup_sepolicy->sidtab);
-            if (ret) {
-                pr_err("failed to load isids for backup sepolicy: %d!\n", ret);
-                kfree(backup_sepolicy->sidtab);
+            backup_sepolicy->sidtab = kzalloc(sizeof(*backup_sepolicy->sidtab), GFP_KERNEL);
+            if (!backup_sepolicy->sidtab) {
+                pr_err("failed to alloc backup sidtab\n");
                 ksu_destroy_sepolicy(backup_sepolicy);
                 backup_sepolicy = NULL;
             } else {
-                pr_info("backup sepolicy success! latest_granting=%d\n", backup_sepolicy->latest_granting);
+                int ret = policydb_load_isids(&backup_sepolicy->policydb, backup_sepolicy->sidtab);
+                if (ret) {
+                    pr_err("failed to load isids for backup sepolicy: %d!\n", ret);
+                    kfree(backup_sepolicy->sidtab);
+                    ksu_destroy_sepolicy(backup_sepolicy);
+                    backup_sepolicy = NULL;
+                } else {
+                    pr_info("backup sepolicy success! latest_granting=%d\n",
+                            backup_sepolicy->latest_granting);
+                }
             }
         }
     }
@@ -83,6 +118,8 @@ void apply_kernelsu_rules()
     }
 
     db = &pol->policydb;
+
+    pol->latest_granting = old_pol->latest_granting + 1;
 
     ksu_type(db, KERNEL_SU_DOMAIN, "domain");
     ksu_permissive(db, KERNEL_SU_DOMAIN);
@@ -124,6 +161,10 @@ void apply_kernelsu_rules()
     ksu_allow(db, "logd", KERNEL_SU_DOMAIN, "file", "open");
     ksu_allow(db, "logd", KERNEL_SU_DOMAIN, "file", "getattr");
 
+    // Let logd get root process attributes (upstream #4019): without it logcat
+    // can drop or mislabel lines that come from the root domain.
+    ksu_allow(db, "logd", KERNEL_SU_DOMAIN, "process", "getattr");
+
     // dumpsys, send fd
     ksu_allow(db, "domain", KERNEL_SU_DOMAIN, "fd", "use");
     ksu_allow(db, "domain", KERNEL_SU_DOMAIN, "fifo_file", "write");
@@ -156,11 +197,22 @@ void apply_kernelsu_rules()
     ksu_allow(db, "system_server", KERNEL_SU_DOMAIN, "process", "getpgid");
     ksu_allow(db, "system_server", KERNEL_SU_DOMAIN, "process", "sigkill");
 
+    /* The app-wide audit rules are deliberately not applied here. They modify
+     * policy-level auditdeny masks, which the L1 stock-view layer cannot hide
+     * from a stock-context access query. KSU-caused audit records are filtered
+     * at the audit layer instead, so policy stays stock for every native
+     * context. apply_app_audit_rules() remains for the AVC-layer regression
+     * fixture and for a future explicit app-noise mode. */
+
+    /* Register metadata only for the policy that is about to be published. */
+    if (!ksu_set_original_types(db, &old_pol->policydb, pol->latest_granting))
+        pr_warn("failed to save original type metadata, use backup lookups\n");
+
     rcu_assign_pointer(selinux_state.policy, pol);
     synchronize_rcu();
     ksu_destroy_sepolicy(old_pol);
 
-    reset_avc_cache();
+    reset_avc_cache(pol->latest_granting);
 #ifdef CONFIG_KSU_SUSFS
     // 解析 susfs 侧需要的 sid 缓存（ksu/init/zygote/zygote_next/priv_app）
     susfs_set_batch_sid();
@@ -519,11 +571,15 @@ int handle_sepolicy(void __user *user_data, u64 data_len)
         cmd_index++;
     }
 
+    pol->latest_granting = old_pol->latest_granting + 1;
+    if (!ksu_advance_original_types(db, &old_pol->policydb, old_pol->latest_granting, pol->latest_granting))
+        pr_warn("failed to carry original type metadata, use backup lookups\n");
+
     rcu_assign_pointer(selinux_state.policy, pol);
     synchronize_rcu();
     ksu_destroy_sepolicy(old_pol);
 
-    reset_avc_cache();
+    reset_avc_cache(pol->latest_granting);
     ret = success_cmd_count;
     goto out_unlock;
 

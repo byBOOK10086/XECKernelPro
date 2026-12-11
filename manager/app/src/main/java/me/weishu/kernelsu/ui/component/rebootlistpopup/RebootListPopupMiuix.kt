@@ -10,6 +10,7 @@ import androidx.compose.ui.res.stringResource
 import me.weishu.kernelsu.R
 import me.weishu.kernelsu.ui.component.KsuIsValid
 import me.weishu.kernelsu.ui.component.ListPopupDefaults
+import me.weishu.kernelsu.ui.component.miuix.DropdownItem
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.ListPopupColumn
@@ -45,6 +46,7 @@ fun RebootListPopupMiuix(
         }
         OverlayListPopup(
             show = showTopPopup.value,
+            enableWindowDim = false,
             popupPositionProvider = ListPopupDefaults.MenuPositionProvider,
             alignment = alignment,
             onDismissRequest = {
@@ -77,7 +79,7 @@ fun RebootDropdownItem(
     index: Int,
     onReboot: (String) -> Unit,
 ) {
-    me.weishu.kernelsu.ui.component.miuix.DropdownItem(
+    DropdownItem(
         text = stringResource(option.labelRes),
         optionSize = optionSize,
         onSelectedIndexChange = {

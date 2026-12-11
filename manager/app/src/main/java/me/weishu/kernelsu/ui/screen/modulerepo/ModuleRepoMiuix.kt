@@ -96,6 +96,7 @@ import me.weishu.kernelsu.ui.design.glass.xGlassBody
 import me.weishu.kernelsu.ui.design.token.Xc
 import me.weishu.kernelsu.ui.theme.LocalEnableBlur
 import me.weishu.kernelsu.ui.theme.isInDarkTheme
+import me.weishu.kernelsu.ui.design.island.IslandTopBar
 import me.weishu.kernelsu.ui.util.BlurredBar
 import me.weishu.kernelsu.ui.util.download
 import me.weishu.kernelsu.ui.util.rememberBlurBackdrop
@@ -171,8 +172,6 @@ fun ModuleRepoScreenMiuix(
 
     val enableBlur = LocalEnableBlur.current
     val backdrop = rememberBlurBackdrop(enableBlur)
-    val blurActive = backdrop != null
-    val barColor = if (blurActive) Color.Transparent else colorScheme.surface.copy(alpha = 1f)
 
     // 仓库源设置：改 URL、切默认/官方、保存后立即重拉。放在 Scaffold 之前注册，
     // XDialog 自己会挂到根层宿主，不参与这里的布局。
@@ -226,15 +225,21 @@ fun ModuleRepoScreenMiuix(
     Scaffold(
         containerColor = Color.Transparent,
         topBar = {
-            BlurredBar(backdrop) {
-                searchStatus.TopAppBarAnim(backgroundColor = barColor) {
+            IslandTopBar(
+                islandTitle = stringResource(R.string.module_repos),
+                islandLive = (state.source ?: state.repoUrl).takeIf { it.isNotEmpty() },
+                statusActive = me.weishu.kernelsu.Natives.isFullFeatured() ||
+                    me.weishu.kernelsu.BuildConfig.PREVIEW_UNLOCK_ALL,
+            ) {
+                searchStatus.TopAppBarAnim(backgroundColor = Color.Transparent) {
                     TopAppBar(
-                        color = barColor,
+                        color = Color.Transparent,
                         title = stringResource(R.string.module_repos),
                         actions = {
                             val showSortPopup = remember { mutableStateOf(false) }
                             OverlayListPopup(
                                 show = showSortPopup.value,
+                                enableWindowDim = false,
                                 popupPositionProvider = ListPopupDefaults.MenuPositionProvider,
                                 alignment = PopupPositionProvider.Align.TopEnd,
                                 onDismissRequest = { showSortPopup.value = false },
@@ -1212,7 +1217,7 @@ fun ModuleRepoDetailScreenMiuix(
 
     val backdrop = rememberBlurBackdrop(enableBlur)
     val blurActive = backdrop != null
-    val detailBarColor = if (blurActive) Color.Transparent else colorScheme.surface.copy(alpha = 1f)
+    val detailBarColor = Color.Transparent
 
     val tabs = listOf(
         stringResource(R.string.tab_readme), stringResource(R.string.tab_releases), stringResource(R.string.tab_info)

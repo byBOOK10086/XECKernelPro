@@ -1,0 +1,19 @@
+name: host-kernel-tests
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  host-tests:
+    name: Kernel host tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check kernel sources for lexical corruption
+        run: python3 tests/kernel/check_kernel_sources.py
+      - name: Build and run host kernel tests
+        run: python3 tests/kernel/run_host_tests.py
+      - name: Run SELinux and syscall host regressions
+        run: python3 scripts/test_kernel_regressions.py

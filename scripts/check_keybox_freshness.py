@@ -1,0 +1,533 @@
+#!/usr/bin/env python3
+"""Release gate for the bundled software-KeyMint keybox.
+
+Background (2026-11-25): 31452/31453 shipped the Yurikey generation whose leaf
+ran 2026-11-11..2026-11-25. After that leaf expired the engine carrier
+(`userspace/ksud/builtin/tricky_store/engineconf.sh`) downgraded its detector
+routing to "off": detector packages were stripped from target.txt and received
+the real TEE attestation, while the boot-state spoof still told every reader
+that the device was locked and verified. Maple 2.8.2 reported four hard
+contradictions from that state (attestation vs. boot command line, TEE state,
+TEE boot-state side channel, boot-lock grading).
+
+2026-11-29: the carrier now ships a **pool** (`keybox.xml` may carry several
+`<Keybox>` elements) and `select_keybox_from_pool` picks one currently-usable
+box at boot and on every periodic sweep, preferring the first (current upstream)
+box and falling back to the last (long-lived) one. Detector routing therefore
+never goes "off" just because the short-lived feed is rotating. Two hard
+constraints come from the detector side and are enforced here as well:
+
+  * Google-rooted only. `_route_decision` refuses AOSP/Knox roots, and a
+    software root combined with "TEE" claims is itself a detection item.
+  * A bundled box must not appear in the known-revoked list. Maple 3.0.0 ships
+    `res/raw/attestation_revoked_serials.txt` (~1761 Google serials) and
+    compares every certificate serial in the chain against it
+    (att_a06_revocation / attestation_revocation / drm_level). The "Yurikey54"
+    box that used to sit in the manager pool is listed there, so it must never
+    be shipped again - `keybox-denylist.txt` is the local copy of that rule.
+
+What the gate enforces (build fails):
+
+  1. Both documents parse, declare the right `<NumberOfKeyboxes>`, and every
+     box is structurally sound: 2..8 certificates, issuer/subject links,
+     certificate signatures verify, leaf key matches `<PrivateKey>`, root is
+     self-signed.
+  2. No certificate serial appears in `keybox-denylist.txt` (anti-keybox list).
+  3. At least one box is **usable right now**: every certificate in its chain
+     is inside its validity window, its root is Google / Google-RKP, it carries
+     an ECDSA key (OMY refuses a keybox without an EC entry), and its leaf has
+     at least `--require-days` left (same floor as the runtime selector's
+     `KEYBOX_MIN_DAYS`). This is the "no usable box" failure.
+  4. The engine carrier's pool ends with a usable box: OMY's own parser keeps the
+     *last* EC and the *last* RSA block in the document, so if the selector never
+     runs the last box is what signs - it must be the long-lived safe one, never
+     an expired or revoked box. It must also carry every algorithm used earlier
+     in the pool, otherwise OMY would pair the EC key of one keybox with the RSA
+     key of another.
+
+What is a warning, not a failure (rotation in progress):
+
+  * The best usable box has less than `--min-days` head-room. 31455 ships a
+    primary with ~1.6 days left because upstream had not rotated yet; the
+    long-lived fallback plus the domestic mirror refresh now cover that gap, so
+    blocking the release here would only force shipping the expired box later.
+    The hard floor stays `--require-days` (1.0, same as the runtime selector):
+    a pool with NO usable box still fails the build.
+  * Some box in the pool is already expired / not yet valid. That is expected
+    for the rotating primary once it ages out; the selector simply stops
+    choosing it. A revoked serial is still a hard error, not a warning.
+
+Refresh procedure lives in docs/tee-reliability-plan.md; the daily mirror
+(`_scratch/keybox_mirror.py`) is the source of the current generation.
+"""
+
+import argparse
+import base64
+import datetime
+import os
+import pathlib
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import xml.etree.ElementTree as ET
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+CARRIER = ROOT / "userspace/ksud/builtin/tricky_store"
+BUILTIN = CARRIER / "keybox.xml"
+DENYLIST = CARRIER / "keybox-denylist.txt"
+POOL = ROOT / "manager/app/src/main/assets/xec_keybox.xml"
+# 信任锚（公钥 PEM），与 third_party/tricky-addon-enhanced 的 validate.rs 一致。
+ROOT_PEMS = {
+    "google": ROOT / "third_party/tricky-addon-enhanced/rust/src/keybox/roots/google.pem",
+    "google_rkp": ROOT / "third_party/tricky-addon-enhanced/rust/src/keybox/roots/google_rkp.pem",
+}
+
+_OPENSSL = None
+
+
+def openssl() -> str:
+    global _OPENSSL
+    if _OPENSSL:
+        return _OPENSSL
+    candidates = [
+        os.environ.get("OPENSSL"),
+        shutil.which("openssl"),
+        r"C:\Program Files\Git\usr\bin\openssl.exe",
+        "/usr/bin/openssl",
+        "/usr/local/opt/openssl/bin/openssl",
+    ]
+    for candidate in candidates:
+        if candidate and pathlib.Path(candidate).is_file():
+            _OPENSSL = str(candidate)
+            return _OPENSSL
+    raise SystemExit("openssl not found on PATH; install it or set OPENSSL")
+
+
+def run_openssl(args, data=None):
+    if isinstance(data, str):
+        data = data.encode()
+    proc = subprocess.run([openssl(), *args], input=data, capture_output=True)
+    if proc.returncode != 0:
+        detail = (proc.stderr or proc.stdout).decode("utf-8", "replace").strip()
+        raise RuntimeError("openssl %s failed: %s" % (" ".join(args), detail[:300]))
+    return proc.stdout
+
+
+def clean_pem(node_text):
+    return "\n".join(line.strip() for line in (node_text or "").splitlines()) + "\n"
+
+
+def pem_body(pem_bytes):
+    """DER bytes of a PEM block (certificate or public key)."""
+    body = b"".join(
+        line.strip() for line in pem_bytes.splitlines() if not line.strip().startswith(b"-----")
+    )
+    return base64.b64decode(body)
+
+
+def cert_dates(pem):
+    out = run_openssl(["x509", "-noout", "-startdate", "-enddate"], pem.encode()).decode(
+        "utf-8", "replace"
+    )
+    start = re.search(r"notBefore=(.+)", out)
+    end = re.search(r"notAfter=(.+)", out)
+    if not start or not end:
+        raise RuntimeError("openssl did not report certificate dates")
+
+    def parse(value):
+        return datetime.datetime.strptime(value.strip(), "%b %d %H:%M:%S %Y %Z").replace(
+            tzinfo=datetime.timezone.utc
+        )
+
+    return parse(start.group(1)), parse(end.group(1))
+
+
+def cert_names(pem):
+    out = run_openssl(
+        ["x509", "-noout", "-subject", "-issuer", "-nameopt", "RFC2253"], pem.encode()
+    ).decode("utf-8", "replace")
+    issuer = subject = None
+    for line in out.splitlines():
+        if line.startswith("subject="):
+            subject = line.split("=", 1)[1].strip()
+        elif line.startswith("issuer="):
+            issuer = line.split("=", 1)[1].strip()
+    if issuer is None or subject is None:
+        raise RuntimeError("openssl did not report certificate names")
+    return subject, issuer
+
+
+def cert_serial(pem):
+    out = run_openssl(["x509", "-noout", "-serial"], pem.encode()).decode("utf-8", "replace")
+    match = re.search(r"serial=([0-9A-Fa-f]+)", out)
+    if not match:
+        raise RuntimeError("openssl did not report a serial number")
+    return match.group(1).lower().lstrip("0") or "0"
+
+
+def cert_public_key(pem):
+    return run_openssl(["x509", "-noout", "-pubkey"], pem.encode())
+
+
+def private_public_key(pem):
+    return run_openssl(["pkey", "-pubout"], pem.encode())
+
+
+def verify_chain(pems):
+    """Verify every signature in the chain with openssl (not just the names)."""
+    with tempfile.TemporaryDirectory(prefix="keybox-chain-") as tmp:
+        tmp = pathlib.Path(tmp)
+        for index, pem in enumerate(pems):
+            (tmp / ("c%d.pem" % index)).write_text(pem, encoding="utf-8")
+        root = tmp / ("c%d.pem" % (len(pems) - 1))
+        args = ["verify", "-CAfile", str(root)]
+        if len(pems) > 2:
+            untrusted = tmp / "untrusted.pem"
+            untrusted.write_text("".join(pems[1:-1]), encoding="utf-8")
+            args += ["-untrusted", str(untrusted)]
+        proc = subprocess.run([openssl(), *args, str(tmp / "c0.pem")], capture_output=True)
+        if proc.returncode != 0:
+            detail = (proc.stderr or proc.stdout).decode("utf-8", "replace").strip()
+            last = detail.splitlines()[-1][:160] if detail else "chain verify failed"
+            return False, last
+        proc = subprocess.run(
+            [openssl(), "verify", "-CAfile", str(root), "-check_ss_sig", str(root)],
+            capture_output=True,
+        )
+        if proc.returncode != 0:
+            return False, "root self-signature does not verify"
+    return True, ""
+
+
+def root_kind(pems):
+    """Compare the chain root's public key with the Google trust anchors."""
+    try:
+        root_pub = pem_body(run_openssl(["x509", "-noout", "-pubkey"], pems[-1].encode()))
+    except RuntimeError:
+        return "unknown"
+    for name, path in ROOT_PEMS.items():
+        if not path.is_file():
+            continue
+        try:
+            if pem_body(path.read_bytes()) == root_pub:
+                return name
+        except Exception:  # noqa: BLE001 - a broken anchor must not crash the gate
+            continue
+    return "unknown"
+
+
+def load_denylist():
+    if not DENYLIST.is_file():
+        return None
+    serials = set()
+    for line in DENYLIST.read_text(encoding="utf-8", errors="replace").splitlines():
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        serials.add(line.split()[0].lower())
+    return serials
+
+
+class Box:
+    """One <Keybox>: structural verdict plus per-key facts."""
+
+    def __init__(self, index):
+        self.index = index
+        self.algorithm = set()
+        self.days = None            # ta-style floor((notAfter - now)/86400), min over keys
+        self.valid_now = True       # every cert of every key inside its window
+        self.root = "unknown"
+        self.serials = []
+        self.revoked = []           # denylisted serials found in this box
+        self.errors = []            # structural problems (hard failures)
+
+    def usable(self, min_days):
+        return (
+            not self.errors
+            and self.valid_now
+            and self.days is not None
+            and self.days >= min_days
+            and self.root in ("google", "google_rkp")
+            and "ecdsa" in self.algorithm
+            and not self.revoked
+        )
+
+    def describe(self):
+        return (
+            "box[%d] alg=%-11s root=%-10s leaf_days_left=%-4s valid_now=%s"
+            % (
+                self.index,
+                ",".join(sorted(self.algorithm)) or "-",
+                self.root,
+                "?" if self.days is None else self.days,
+                self.valid_now,
+            )
+        )
+
+
+def inspect_box(index, box, now, denylist):
+    facts = Box(index)
+    keys = box.findall("Key")
+    if not keys:
+        facts.errors.append("box[%d] has no <Key>" % index)
+        return facts
+    for key_index, key in enumerate(keys):
+        label = "box[%d].key[%d]" % (index, key_index)
+        chain = key.find("CertificateChain")
+        if chain is None:
+            facts.errors.append("%s has no CertificateChain" % label)
+            continue
+        declared = chain.find("NumberOfCertificates")
+        cert_nodes = chain.findall("Certificate")
+        if declared is None:
+            facts.errors.append("%s has no NumberOfCertificates" % label)
+        elif (declared.text or "").strip() != str(len(cert_nodes)):
+            facts.errors.append(
+                "%s declares %s certificates but carries %d"
+                % (label, (declared.text or "").strip(), len(cert_nodes))
+            )
+        if not 2 <= len(cert_nodes) <= 8:
+            facts.errors.append(
+                "%s carries %d certificates (expected 2..8)" % (label, len(cert_nodes))
+            )
+            continue
+
+        algorithm = (key.get("algorithm") or "").strip().lower()
+        if algorithm in ("ec", "ecdsa"):
+            facts.algorithm.add("ecdsa")
+        elif algorithm:
+            facts.algorithm.add(algorithm)
+        else:
+            facts.errors.append("%s has no algorithm attribute" % label)
+
+        pems = [clean_pem(node.text) for node in cert_nodes]
+        try:
+            dates = [cert_dates(pem) for pem in pems]
+            names = [cert_names(pem) for pem in pems]
+            serials = [cert_serial(pem) for pem in pems]
+        except RuntimeError as error:
+            facts.errors.append("%s certificate cannot be parsed: %s" % (label, error))
+            continue
+
+        facts.serials.extend(serials)
+        if denylist is not None:
+            facts.revoked.extend(serial for serial in serials if serial in denylist)
+
+        for not_before, not_after in dates:
+            if now > not_after or now < not_before:
+                facts.valid_now = False
+        for cert_index in range(len(pems) - 1):
+            if names[cert_index][1] != names[cert_index + 1][0]:
+                facts.errors.append(
+                    "%s certificate[%d] issuer does not match certificate[%d] subject"
+                    % (label, cert_index, cert_index + 1)
+                )
+        if names[-1][0] != names[-1][1]:
+            facts.errors.append("%s root certificate is not self-signed" % label)
+
+        try:
+            private = key.find("PrivateKey")
+            if private is None or not (private.text or "").strip():
+                facts.errors.append("%s has no PrivateKey" % label)
+            else:
+                # ta-enhanced 的 Rust 解析器只认 PKCS#8（BEGIN PRIVATE KEY）。
+                # SEC1（BEGIN EC PRIVATE KEY / RSA PRIVATE KEY）在 Python 这侧能解析、
+                # 门禁全绿，但设备上会报 "private key present but unparseable"，
+                # key_match=mismatched → 引擎签不出证明 → 检测工具拿到真实 TEE。
+                # 31461 随包的箱子就是这个形态，2026-12-08 真机定位。
+                private_text = clean_pem(private.text)
+                if "BEGIN PRIVATE KEY" not in private_text:
+                    facts.errors.append(
+                        "%s private key is not PKCS#8 (BEGIN PRIVATE KEY); "
+                        "ta-enhanced cannot parse it" % label
+                    )
+                if private_public_key(private_text) != cert_public_key(pems[0]):
+                    facts.errors.append("%s private key does not match the leaf certificate" % label)
+        except RuntimeError as error:
+            facts.errors.append("%s private key cannot be validated: %s" % (label, error))
+
+        ok, detail = verify_chain(pems)
+        if not ok:
+            facts.errors.append("%s chain signature verify failed: %s" % (label, detail))
+        facts.root = root_kind(pems)
+        # 与 ta-enhanced 一致：叶子剩余天数按整日向下取整，>=1 才够"今天之后继续用"。
+        leaf_days = int((dates[0][1] - now).total_seconds() // 86400)
+        facts.days = leaf_days if facts.days is None else min(facts.days, leaf_days)
+    return facts
+
+
+def check_document(path, now, denylist, min_days, warn_days, require_last_usable):
+    """Return (errors, warnings, notes). Errors fail the build; warnings do not."""
+    errors, warnings, notes = [], [], []
+    if not path.is_file():
+        return ["%s is missing" % path], warnings, notes
+    try:
+        root = ET.fromstring(path.read_bytes())
+    except ET.ParseError as error:
+        return ["%s is not valid XML: %s" % (path, error)], warnings, notes
+    if root.tag != "AndroidAttestation":
+        errors.append("%s root element is %r, expected AndroidAttestation" % (path, root.tag))
+    boxes = root.findall("Keybox")
+    if not boxes:
+        return errors + ["%s carries no <Keybox>" % path], warnings, notes
+    declared = root.find("NumberOfKeyboxes")
+    if declared is None or (declared.text or "").strip() != str(len(boxes)):
+        errors.append(
+            "%s NumberOfKeyboxes does not match the %d boxes it carries" % (path, len(boxes))
+        )
+
+    facts = [inspect_box(index, box, now, denylist) for index, box in enumerate(boxes)]
+    for fact in facts:
+        notes.append("  " + fact.describe())
+        errors.extend("%s %s" % (path.name, error) for error in fact.errors)
+        if fact.revoked:
+            errors.append(
+                "%s box[%d] carries known-revoked chain serial(s) %s "
+                "(see userspace/ksud/builtin/tricky_store/keybox-denylist.txt; "
+                "Maple 3.0.0 compares against the bundled Google revocation list)"
+                % (path.name, fact.index, ",".join(fact.revoked))
+            )
+        if not fact.valid_now:
+            warnings.append(
+                "%s box[%d] is outside its validity window right now "
+                "(leaf_days_left=%s) - the selector will skip it"
+                % (path.name, fact.index, fact.days)
+            )
+
+    usable = [fact for fact in facts if fact.usable(min_days)]
+    if not usable:
+        errors.append(
+            "%s: no box is usable right now (need: currently-valid chain, Google root, "
+            "ECDSA key, leaf >= %.1f days left, not revoked); detector routing would "
+            "fall back to the real TEE" % (path.name, min_days)
+        )
+        return errors, warnings, notes
+
+    best = max(usable, key=lambda fact: fact.days)
+    notes.append(
+        "  best usable box[%d] leaf_days_left=%s root=%s" % (best.index, best.days, best.root)
+    )
+    primary = facts[0]
+    if primary.days is None or primary.days < warn_days:
+        warnings.append(
+            "%s: primary (first) box[%d] has %s day(s) left (< %.1f). Release is allowed "
+            "because the pool falls back to box[%d] (%s days) and the carrier refreshes "
+            "from the domestic mirror, but rotate the bundled generation as soon as "
+            "upstream publishes one"
+            % (path.name, primary.index, primary.days, warn_days, best.index, best.days)
+        )
+
+    if require_last_usable:
+        last = facts[-1]
+        if not last.usable(min_days):
+            errors.append(
+                "%s: the LAST box must be usable (OMY keeps the last EC/RSA block, so it "
+                "is what signs when the selector never runs): %s"
+                % (path.name, last.describe())
+            )
+        # OMY 是"按算法各取最后一块"（keybox.rs: KEY_BLOCK_RE 迭代时后一份覆盖前一份），
+        # 不是"取最后一个 <Keybox>"。若前面的箱子带 RSA、最后一份只有 EC，OMY 会把
+        # 前一份的 RSA 私钥/链和最后一份的 EC 拼在一起用——两份箱子的身份混搭。
+        # 因此最后一份必须覆盖池里出现过的每一种算法。
+        earlier = set()
+        for fact in facts[:-1]:
+            earlier.update(fact.algorithm)
+        missing = sorted(earlier - last.algorithm)
+        if missing:
+            errors.append(
+                "%s: the LAST box must also carry every algorithm present earlier in the "
+                "pool (%s) because OMY resolves EC and RSA independently; otherwise it "
+                "mixes two keybox identities" % (path.name, ",".join(missing))
+            )
+    return errors, warnings, notes
+
+
+ROTATION_WARN_DAYS = 3.0
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Bundled keybox freshness gate")
+    parser.add_argument(
+        "--min-days",
+        type=float,
+        default=ROTATION_WARN_DAYS,
+        help="rotation head-room warning threshold (default 3.0)",
+    )
+    parser.add_argument(
+        "--require-days",
+        type=float,
+        default=1.0,
+        help="minimum leaf days for a box to count as usable (default 1.0, same as the "
+        "runtime selector's KEYBOX_MIN_DAYS)",
+    )
+    parser.add_argument(
+        "--as-of",
+        default=None,
+        help="evaluate as if today were this date (YYYY-MM-DD, UTC noon) - used to rehearse "
+        "the expiry scenario",
+    )
+    parser.add_argument("--files", nargs="*", default=None)
+    args = parser.parse_args()
+
+    now = datetime.datetime.now(datetime.timezone.utc)
+    if args.as_of:
+        try:
+            day = datetime.datetime.strptime(args.as_of, "%Y-%m-%d")
+        except ValueError:
+            raise SystemExit("--as-of must be YYYY-MM-DD")
+        now = day.replace(hour=12, tzinfo=datetime.timezone.utc)
+
+    denylist = load_denylist()
+    if denylist is None:
+        print("ERROR: %s is missing (it is the anti-keybox revocation guard)" % DENYLIST)
+        return 1
+    if not denylist:
+        print("ERROR: %s lists no serial; refusing a gate that cannot catch revoked boxes" % DENYLIST)
+        return 1
+
+    if args.files:
+        targets = [(pathlib.Path(item), False) for item in args.files]
+    else:
+        # 引擎随包池：最后一份必须是可用箱（OMY 的"最后一块"语义）。
+        targets = [(BUILTIN, True), (POOL, False)]
+
+    all_errors, all_warnings = [], []
+    for path, require_last in targets:
+        errors, warnings, notes = check_document(
+            path, now, denylist, args.require_days, args.min_days, require_last
+        )
+        print("== %s (as of %s UTC)" % (path, now.strftime("%Y-%m-%d")))
+        for note in notes:
+            print(note)
+        for warning in warnings:
+            print("WARN: " + warning)
+        for error in errors:
+            print("ERROR: " + error)
+        all_errors.extend(errors)
+        all_warnings.extend(warnings)
+
+    if all_errors:
+        print(
+            "\nThe bundled keybox is not usable for a release. Refresh it first:\n"
+            "  run the daily mirror (_scratch/keybox_mirror.py all) to fetch the\n"
+            "  current yurikey generation, then decode _scratch/keybox-mirror/yurikey\n"
+            "  into userspace/ksud/builtin/tricky_store/keybox.xml (first box), keep the\n"
+            "  long-lived unrevoked fallback as the last box (never the revoked Yurikey54;\n"
+            "  see keybox-denylist.txt), and rebuild\n"
+            "  manager/app/src/main/assets/xec_keybox.xml from the merged feed.\n"
+            "See docs/tee-reliability-plan.md for the full procedure."
+        )
+        return 1
+    if all_warnings:
+        print(
+            "\nBundled keybox is usable; %d warning(s) above (rotation pending)." % len(all_warnings)
+        )
+        return 0
+    print("\nBundled keybox is fresh enough (>= %.1f leaf days)." % args.min_days)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

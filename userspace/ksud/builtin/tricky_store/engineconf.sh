@@ -137,17 +137,23 @@ _target_covers() {
 }
 
 log_target_coverage() {
-    local covered=no vvb=no route=unknown
+    local covered=no vvb=no route=unknown box=none
     _target_covers 'wu\.keyChain\.test' && covered=yes
     _target_covers 'io\.github\.vvb2060\.keyattestation' && vvb=yes
     [ -f "$RUNTIME/.detector_route" ] && route=$(cat "$RUNTIME/.detector_route" 2>/dev/null)
-    log_line "INFO target.txt: $(_target_count) entr(y/ies), bundled checker covered=$covered, vvb2060 keyattestation covered=$vvb, verifier route=${route:-unknown}"
+    # 现在生效的是哪份箱子（多箱选择的产物）：只写短 sha/角色/天数，不含密钥材料。
+    if [ -f "$RUNTIME/.keybox_selected" ]; then
+        read -r _kb_sha _kb_days _kb_root _kb_role _kb_src _kb_pool _kb_epoch \
+            < "$RUNTIME/.keybox_selected" 2>/dev/null
+        [ -n "$_kb_sha" ] && box="$(printf '%s' "$_kb_sha" | cut -c1-12)/${_kb_role:-?}/${_kb_days:-?}d/${_kb_root:-?}"
+    fi
+    log_line "INFO target.txt: $(_target_count) entr(y/ies), bundled checker covered=$covered, vvb2060 keyattestation covered=$vvb, verifier route=${route:-unknown}, keybox=$box"
 }
 
 # ---------------------------------------------------------------------------
 # 验机工具路由（2026-11-10）
 #
-# 背景：本轮把 OhMyKeymint 1.2.6 的源码读完之后，可以确定它让春秋/鸭子闭嘴的机制
+# 背景：本轮把 OhMyKeymint 1.3.0 的源码读完之后，可以确定它让春秋/鸭子闭嘴的机制
 # 不是"更强的伪造"，而是把验机工具的 keystore 调用整体改投到一套能自证的实现上；
 # 它自己的 FAQ 也写明——keybox 过期/被吊销时，工具看到的是"证书已过期"，这比让
 # 工具看到"bootloader 已解锁"更糟。
@@ -221,7 +227,16 @@ _keybox_health_line() {
 }
 
 _route_decision() {
-    local _line _ok _days _root
+    local _line _ok _days _root _pool_n _live_pool=0
+    # 2026-11-30 现场事故兜底：live 若还是"多箱池"（选箱器未就绪/失败），
+    # ta 的 health 取整份文档的 min(leaf_days_left)，主箱进入 <1 天窗口时
+    # 会把整个池误判成 expired/invalid → 检测工具被剥掉 → 拿到真实 TEE，
+    # 正是「证明与启动命令行不符 / TEE 启动状态侧信道」的现场成因。
+    # 随包池的契约是"最后一份=长期可用箱"，而 OMY 的按算法取最后一块也用它
+    # 签名，所以池在场时路由保持 on 与引擎实际行为一致。
+    _pool_n=$(grep -c '<Keybox' "$RUNTIME/keybox.xml" 2>/dev/null)
+    case "$_pool_n" in ''|*[!0-9]*) _pool_n=0 ;; esac
+    [ "$_pool_n" -ge 2 ] && _live_pool=1
     if ! _line=$(_keybox_health_line) || [ -z "$_line" ]; then
         # 2026-11-18 修：健康度取不到时**不再剥离检测工具**。
         # 之前这里输出 `off no-engine`，后果是春秋/鸭子被剔出 target.txt → 不进 OMY 的
@@ -259,6 +274,16 @@ _route_decision() {
     esac
     if [ "$_days" -lt 1 ]; then
         # 叶子已经过期/今天到期：注入只会递出过期证书，比裸奔更糟，维持剥离。
+        # 2026-11-29 补充：正常情况下走不到这里——随包的是"当期箱 + 长期回退箱"的池，
+        # select_keybox_from_pool 会在主箱剩不到 1 整天时自动切到回退箱；真走到这里
+        # 说明**池里已经没有可用箱子**（或用户自管的箱子过期了），此时"off"才是诚实的
+        # 结论，日志/门禁会同时给出 ERROR。
+        # 2026-11-30：但 live 仍是多箱池时，health 取的是 min(天数)，0 天只是主箱的
+        # 状态，最后一份长期箱仍可用——不能因此剥掉检测工具。
+        if [ "$_live_pool" = 1 ]; then
+            printf 'on pool-fallback days=%s root=%s\n' "$_days" "$_root"
+            return 0
+        fi
         printf 'off days=%s-expired\n' "$_days"
         return 0
     fi
@@ -386,20 +411,28 @@ sync_scoop() {
 }
 
 # ---------------------------------------------------------------------------
-# keybox 自愈（2026-11-18）
+# keybox 自动换箱（2026-11-29：打开自有国内镜像 + 多箱选择）
 #
-# 为什么需要：内置 Yurikey 箱子的叶子只有 14 天有效期（Yurikey70: 2026-11-11..11-25），
-# 上游一换代、叶子一过期，engineconf 的验机工具路由就会判 off，检测工具被剥出
-# target.txt → 拿到真实 TEE → 春秋/鸭子的 TEE 卡必红。而 APK 内置副本在用户手机上
-# 无法自己更新。这里在"快到期(<=10 天)"时从**我们自己的镜像**取当期箱子
-# （客户端不访问 GitHub 上游），用 ta-enhanced 完整校验通过后原子替换 live 副本，
-# 由服务端 /keybox/yurikey 的刷新节奏驱动自愈；健康时完全不联网。
+# 背景：内置 Yurikey 箱子叶子只有 12~14 天有效期（Yurikey72: 2026-11-19..12-01）。
+# 叶子一过期，本文件的验机工具路由就会判 off，检测工具被剥出 target.txt →
+# 拿到真实 TEE → Maple 的 TEE/启动状态矛盾项必红；而 APK 内置副本用户自己没法更新。
 #
-# 只换单箱文件：OMY 的解析器按 TS 语义只认一个 <Keybox>（RSA+EC 两个 Key entry），
-# 不能把"多箱子合并文档"（/d/keybox/xec）喂给引擎——那是给管理器密钥池用的。
-# 候选源按顺序试：engine（服务端挑好的单箱最新）→ yurikey（上游单箱镜像）。
-# 两者都是自家域名，客户端不访问 GitHub 上游。
-XEC_KEYBOX_FEEDS=${XEC_KEYBOX_FEEDS:-${XEC_KEYBOX_FEED:-"http://42.193.123.248:5244/d/keybox/engine http://42.193.123.248:5244/d/keybox/yurikey"}}
+# 2026-11-29 起的策略（与 keybox-feed.sh 的多箱选择配套）：
+#   1. 随包副本是一个"池"：第一份=当期上游箱，最后一份=长期回退箱。选择器每次
+#      开机/巡检按 ta-enhanced 的完整校验挑一份能用的单箱落到 live，主箱将过期时
+#      自动切回退箱——路由不再因为主箱到期就整批剥掉检测工具。
+#   2. 允许的源：https:// 一律可以；明文 HTTP **只**放行自有国内镜像白名单
+#      （XEC_KEYBOX_HTTP_HOSTS，默认 42.193.123.248）。上游 GitHub 不走明文，
+#      也不在任何默认源里。
+#   3. 候选必须通过 ta-enhanced 完整校验（全部 ok / Google 根 / key_match /
+#      叶子剩余 >= KEYBOX_FEED_MIN_DAYS），叶子序列号不在 keybox-denylist.txt，
+#      且剩余天数明显优于在用箱子（防降级）；用户自管箱子一律不动。
+#   4. 替换是事务化的：flock 串行 + 备份 + pending 日志，失败可回滚；
+#      镜像同步失败不会破坏 live 文件。
+# 要彻底关掉联网换箱：导出 XEC_KEYBOX_FEEDS="" 即可（选择器仍然工作）。
+# 注意这里用 `-` 而不是 `:-`：空字符串是"明确关闭"，不能被默认值顶掉。
+XEC_KEYBOX_FEEDS=${XEC_KEYBOX_FEEDS-${XEC_KEYBOX_FEED-http://42.193.123.248:5244/d/keybox/xec http://42.193.123.248:5244/d/keybox/yurikey}}
+XEC_KEYBOX_HTTP_HOSTS=${XEC_KEYBOX_HTTP_HOSTS:-42.193.123.248}
 
 _busybox_bin() {
     local c
@@ -411,138 +444,7 @@ _busybox_bin() {
     printf '%s\n' "$c"
 }
 
-# 本文件自带的短 sha：service.sh 里的 _kb_sha 只活在那个文件的作用域里，engineconf
-# 要能单独 source（离线单测），所以不依赖外部 helper。
-_engineconf_sha() {
-    if command -v sha256sum >/dev/null 2>&1; then
-        sha256sum "$1" 2>/dev/null | cut -c1-16
-    else
-        printf 'size-%s' "$(wc -c < "$1" 2>/dev/null | tr -d ' ')"
-    fi
-}
-
-# 当前 live 箱子的剩余天数；取不到打 -1。
-_keybox_days_left() {
-    local _line
-    _line=$(_keybox_health_line) || { printf '%s\n' -1; return 0; }
-    set -- $_line
-    printf '%s\n' "${2:--1}"
-}
-
-refresh_keybox_if_stale() {
-    local live="$RUNTIME/keybox.xml" health ok days stamp now ago raw xml bb ta
-    local live_sha ship_sha own_sha
-    [ -f "$live" ] || return 0
-
-    # 健康度一次取全：ok 决定"是不是坏了"，days 决定"是不是快过期"。
-    health=$(_keybox_health_line) || health=""
-    set -- $health
-    ok=${1:-0}
-    days=${2:--1}
-    case "$days" in
-        ''|*[!0-9-]*) days=-1 ;;
-    esac
-    # 健康（ok=1 且 >10 天）就什么都不做——这条路径默认零网络。
-    if [ "$ok" = 1 ] && [ "$days" -gt 10 ] 2>/dev/null; then
-        return 0
-    fi
-
-    # 只接管"我们自己放进去的箱子"：内置副本，或上一次由本函数安装的副本。
-    # 用户通过管理器密钥池导入的箱子不覆盖——那是他自己的密钥身份，换掉会让他已绑定
-    # 的客户端密钥全部失效（OMY 的 retire_stale_keybox_bound_keys 默认开）。
-    # 例外：当前箱子已经验不过（ok=0，多半就是过期），换掉是帮忙不是破坏。
-    live_sha=$(_engineconf_sha "$live")
-    ship_sha=$(_engineconf_sha "$MODPATH/keybox.xml")
-    own_sha=$(cat "$RUNTIME/.keybox_feed.installed" 2>/dev/null)
-    [ -n "$own_sha" ] || own_sha="__none__"
-    if [ "$ok" = 1 ] && [ "$live_sha" != "$ship_sha" ] && [ "$live_sha" != "$own_sha" ]; then
-        log_line "INFO keybox feed: live keybox is not ours (sha=$live_sha); keeping the user's box"
-        return 0
-    fi
-
-    stamp="$RUNTIME/.keybox_feed.stamp"
-    now=$(date +%s 2>/dev/null || echo 0)
-    ago=$(( now - $(cat "$stamp" 2>/dev/null || echo 0) ))
-    [ "$ago" -ge 3600 ] || return 0
-    printf '%s\n' "$now" > "$stamp" 2>/dev/null
-    # 这里**不能**用 service.sh 的 worker_lock：它用 `exec 8>`，在 15s 对账循环里
-    # 会把循环自己持有的 sync 锁挤掉。刷新是低频幂等操作，靠 stamp 节流就够；
-    # 两个 worker 同时写也只会各自 mv 一份合法箱子。
-
-    raw="$RUNTIME/.keybox_feed.raw"
-    xml="$RUNTIME/.keybox_feed.xml"
-    bb=$(_busybox_bin)
-    got=0
-    for _url in $XEC_KEYBOX_FEEDS; do
-        rm -f "$raw" "$xml"
-        if [ -n "$bb" ]; then
-            "$bb" wget -q -T 20 -O "$raw" "$_url" 2>/dev/null || rm -f "$raw"
-        fi
-        if [ ! -s "$raw" ] && command -v curl >/dev/null 2>&1; then
-            curl -fsSL --max-time 20 -o "$raw" "$_url" 2>/dev/null || rm -f "$raw"
-        fi
-        [ -s "$raw" ] || continue
-        if grep -q '<AndroidAttestation' "$raw" 2>/dev/null; then
-            cp -f "$raw" "$xml" 2>/dev/null
-        else
-            [ -n "$bb" ] && "$bb" base64 -d "$raw" > "$xml" 2>/dev/null
-            if [ ! -s "$xml" ] && command -v base64 >/dev/null 2>&1; then
-                base64 -d "$raw" > "$xml" 2>/dev/null
-            fi
-        fi
-        if grep -q '<AndroidAttestation' "$xml" 2>/dev/null; then
-            got=1
-            break
-        fi
-    done
-    if [ "$got" != 1 ]; then
-        log_line "WARN keybox feed: fetch failed from [${XEC_KEYBOX_FEEDS}] (days_left=$days); keeping the live copy"
-        rm -f "$raw" "$xml"
-        return 1
-    fi
-    if cmp -s "$xml" "$live" 2>/dev/null; then
-        log_line "INFO keybox feed: feed copy identical to live copy (days_left=$days)"
-        rm -f "$raw" "$xml"
-        return 0
-    fi
-    ta=$(_ta_enhanced_bin)
-    if [ -n "$ta" ]; then
-        local _vj _vdays _vroot
-        if command -v timeout >/dev/null 2>&1; then
-            _vj=$(timeout 30 "$ta" keybox validate "$xml" 2>/dev/null)
-        else
-            _vj=$("$ta" keybox validate "$xml" 2>/dev/null)
-        fi
-        # 候选必须同时满足：链验证通过、根是 Google/Google-RKP、叶子剩余 >=1 天。
-        # 只发"能自证"的箱子：AOSP/测试根顶上去只会把"证书过期"换成"AOSP密钥/未知根证书"。
-        if ! printf '%s' "$_vj" | grep -qE '"root_type"[[:space:]]*:[[:space:]]*"google'; then
-            _vroot=$(printf '%s' "$_vj" | sed -n 's/.*"root_type"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n 1)
-            log_line "WARN keybox feed: candidate root is '${_vroot:-unparsed}' (not Google); keeping the live copy"
-            rm -f "$raw" "$xml"
-            return 1
-        fi
-        _vdays=$(printf '%s' "$_vj" | sed -n 's/.*"leaf_days_left"[[:space:]]*:[[:space:]]*\(-\{0,1\}[0-9]\{1,\}\).*/\1/p' | head -n 1)
-        case "$_vdays" in
-            ''|*[!0-9-]*) _vdays=-1 ;;
-        esac
-        if [ "$_vdays" -lt 1 ]; then
-            log_line "WARN keybox feed: candidate expires in ${_vdays}d (not usable); keeping the live copy"
-            rm -f "$raw" "$xml"
-            return 1
-        fi
-    fi
-    cp -f "$live" "$RUNTIME/keybox.xml.bak" 2>/dev/null
-    chmod 644 "$xml" 2>/dev/null
-    if mv -f "$xml" "$live" 2>/dev/null; then
-        printf '%s\n' "$(_engineconf_sha "$live")" > "$RUNTIME/.keybox_feed.installed" 2>/dev/null
-        log_line "INFO keybox feed: installed fresh keybox (was ok=$ok days_left=$days, now days_left=$(_keybox_days_left), DeviceID=$(sed -n 's/.*DeviceID="\([^"]*\)".*/\1/p' "$live" 2>/dev/null | head -n 1))"
-        rm -f "$raw"
-        return 0
-    fi
-    log_line "ERROR keybox feed: failed to install candidate"
-    rm -f "$raw" "$xml"
-    return 1
-}
+. "$MODPATH/keybox-feed.sh"
 
 # 只读诊断：把「证明里会写什么」与「运行时属性实际是什么」并排写进 .engine.log，
 # 供真机排查 2.3.0「检测到TEE伪装模块」的子项（补丁级别 / vbmeta 摘要 / 应用身份）。

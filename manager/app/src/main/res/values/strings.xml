@@ -15,6 +15,8 @@
     <string name="home_device_model">Device model</string>
     <string name="home_tee_engine">TEE implementation</string>
     <string name="home_tee_engine_value">Built-in · TEESimulator</string>
+    <string name="home_tee_engine_inactive">Built-in · TEESimulator (not injected)</string>
+    <string name="home_tee_engine_unknown">Not detected</string>
     <string name="home_kernel">Kernel version</string>
     <string name="home_manager_version">Manager version</string>
     <string name="home_download_count">Downloads</string>
@@ -24,6 +26,11 @@
     <string name="selinux_status_enforcing">Enforcing</string>
     <string name="selinux_status_permissive">Permissive</string>
     <string name="selinux_status_unknown">Unknown</string>
+    <string name="selinux_guard_title">SELinux is not enforcing</string>
+    <string name="selinux_guard_message">SELinux is currently permissive, so system security protection is off and some apps can detect root through it. Confirm to switch it back to enforcing. It returns to the system default after a reboot.</string>
+    <string name="selinux_guard_confirm">Switch to enforcing</string>
+    <string name="selinux_guard_done">Switched to enforcing</string>
+    <string name="selinux_guard_failed">Couldn\'t switch, check root access</string>
     <string name="home_seccomp_status">Seccomp status</string>
     <string name="seccomp_status_not_supported">Not supported</string>
     <string name="seccomp_status_disabled">Disabled</string>
@@ -122,6 +129,7 @@ Aborted — the device was NOT rebooted.</string>
     <string name="safe_mode">Safe mode</string>
     <string name="jailbreak_mode">Jailbreak mode</string>
     <string name="home_jailbreak">Jailbreak</string>
+    <string name="home_jailbreak_entry_summary">Use Magica to regain root on this boot</string>
     <string name="jailbreak_timeout">Jailbreak may have failed, please check logs</string>
     <string name="jailbreak_reboot_warning">You are in Jailbreak mode. Rebooting will lose root access, and you will have to jailbreak again after the device starts up. Reboot anyway?</string>
     <string name="safe_mode_module_disabled">Module installation is disabled in safe mode</string>
@@ -132,6 +140,15 @@ Aborted — the device was NOT rebooted.</string>
     <string name="home_click_to_learn_kernelsu">Learn how to install XECKernel Ultra and use modules.</string>
     <string name="home_support_title">Developers</string>
     <string name="home_support_content">Project developers and contributors (official)</string>
+    <string name="developers_group_authors">Project developers / authors</string>
+    <string name="developers_group_icon">APK icon</string>
+    <string name="developers_group_ui">UI aesthetic design</string>
+    <string name="developers_group_testing">Bug testing and quality feedback</string>
+    <string name="developers_group_modules">Module support</string>
+    <string name="developers_group_ak3">AK3 build</string>
+    <string name="developers_group_api">API support</string>
+    <string name="developers_acknowledgements">Based on tiann/KernelSU. Thanks to HMA-OSS, TEESimulator-RS, Tricky Addon, susfs4ksu, LSPosed, GhostLock and KPatch-Next for their upstream work.</string>
+    <string name="developers_footer">Announced with thanks. Official group: 941895988</string>
     <string name="home_developers_list"><![CDATA[
 Project developers and contributors (official)
 
@@ -247,11 +264,13 @@ XEC Project Team
     <string name="grant_root_failed">Failed to grant Root!</string>
     <string name="home_daemon_missing">Daemon missing (/data/adb/xudc): built-in modules will not work. Reinstall the full package and reboot</string>
     <string name="home_susfs_status">SUSFS</string>
-    <string name="home_susfs_unsupported">Not enabled (kernel lacks SUSFS patches)</string>
+    <string name="home_susfs_unsupported">SUSFS did not respond</string>
+    <string name="home_susfs_not_detected">Not detected</string>
     <string name="home_pr_build_warning">This is a PR debug build. Do NOT use it in production!</string>
     <string name="home_pr_kernel_warning">The kernel was built with PR signature support. This is not a production kernel!</string>
     <string name="action">Action</string>
     <string name="close">Close</string>
+    <string name="external_link_open_failed">Unable to open link</string>
     <string name="enable_web_debugging">WebView debugging</string>
     <string name="enable_web_debugging_summary">Can be used to debug WebUI. Please enable only when needed.</string>
     <string name="direct_install">Direct install (Recommended)</string>
@@ -317,6 +336,9 @@ XEC Project Team
     <string name="module_undo_uninstall_success">Successfully canceled uninstall of %s</string>
     <string name="module_undo_uninstall_failed">Failed to undo uninstall: %s</string>
     <string name="group_contains_apps">Contains %d apps</string>
+    <string name="settings_ui_mode">Interface style</string>
+    <string name="settings_miuix" translatable="false">MiuiX</string>
+    <string name="settings_suki" translatable="false">SukiSU Nova</string>
     <string name="settings_theme">Theme</string>
     <string name="settings_theme_summary">Choose the app theme mode.</string>
     <string name="settings_theme_mode_system">Follow system</string>
@@ -392,6 +414,16 @@ XEC Project Team
     <string name="download_install">Install</string>
     <string name="settings_adb_root">ADB Root</string>
     <string name="settings_adb_root_summary">Run adbd daemon with Root privileges</string>
+    <string name="settings_partition_guard">Full partition protection</string>
+    <string name="settings_partition_guard_summary">Protects boot, init_boot, vendor_boot, vendor_kernel_boot, dtbo, recovery, all vbmeta, system, vendor, data/userdata and dev block aliases, including A/B slots and mapper aliases. While armed, raw block nodes and writable mappings are frozen and the read-only system/vendor filesystems are fully protected; the userdata directory stays writable so the phone keeps working. Recovery: hold volume down for two seconds within two minutes of arming, or boot into volume-down safe mode. Resolved %1$d/%2$d paths; missing or RO errors: %3$d.</string>
+    <string name="settings_partition_guard_strict">Strict mode</string>
+    <string name="settings_partition_guard_strict_summary">Strict mode also refuses to arm when existing writable mappings cannot be revoked and applies no per-UID exemptions on the protected system filesystems. The userdata directory is never frozen in either mode.</string>
+    <string name="settings_partition_guard_strict_failed">Could not change the strict-mode setting</string>
+    <string name="settings_partition_guard_failed">Could not change boot partition protection</string>
+    <string name="settings_partition_guard_persist_failed">Protection changed for this boot, but the reboot setting could not be saved. It may return after reboot.</string>
+    <string name="settings_partition_guard_pending_enable">Protection is not active, but the saved enable request may remain (or could not be cleared). A reboot may try to enable it; turn it off and verify.</string>
+    <string name="settings_partition_guard_bypassed">Volume-down safe mode skipped protection for this boot. The saved intent is unchanged; reboot normally to restore it.</string>
+    <string name="settings_partition_guard_bypassed_summary">Protection skipped for this boot by volume-down safe mode. The saved intent is unchanged; reboot normally to arm it.</string>
     <string name="settings_tee_engine">Built-in TEE/TS engine</string>
     <string name="settings_tee_engine_summary">Emulates the key attestation chain in keystore2. Turning it off only drops the emulation - root, modules and hiding keep working. The device reboots immediately and the engine is not injected on the next boot.</string>
     <string name="settings_tee_engine_failed">Could not change the built-in TEE/TS engine switch</string>
@@ -512,8 +544,8 @@ See the log below for details.</string>
          certificate — while the chain still verifies, so "bootloader locked" and
          "unknown root certificate" show up together. -->
     <!-- Privilege (GhostLock elevate) console -->
-    <string name="privilege_title">Elevate</string>
-    <string name="privilege_entry_subtitle">GhostLock one-tap elevate, with a manual path for unmatched devices</string>
+    <string name="privilege_title">Jailbreak (temporary root)</string>
+    <string name="privilege_entry_subtitle">Get root on supported kernels without flashing boot. Temporary root ends after a reboot.</string>
     <string name="privilege_update_title">Privilege update</string>
     <string name="privilege_device">Device</string>
     <string name="privilege_model">Model</string>
@@ -526,7 +558,7 @@ See the log below for details.</string>
     <string name="privilege_root_missing_note">No root detected: the GhostLock exploit will be used.</string>
     <string name="privilege_risk_warning">This drives a local kernel exploit (CVE-2026-43499) to load the KernelSU module without flashing boot. A failed attempt can crash or reboot the device; close your work and use it at your own risk. SELinux is temporarily relaxed during the run and restored right after.</string>
     <string name="privilege_cpu_pair">CPU pair</string>
-    <string name="privilege_run">Elevate now</string>
+    <string name="privilege_run">Start jailbreak</string>
     <string name="privilege_run_update">Start update</string>
     <string name="privilege_running">Running…</string>
     <string name="privilege_success">Success! The manager will restart automatically.</string>
@@ -536,7 +568,7 @@ See the log below for details.</string>
     <string name="privilege_manual_title">Manual setup</string>
     <string name="privilege_manual_step1">Check your exact kernel version (shown above, same as uname -r).</string>
     <string name="privilege_manual_step2">Grab the kernel profile zip from GhostLock releases and find the .conf whose file name matches your kernel exactly.</string>
-    <string name="privilege_manual_step3">Import that .conf below, then tap Elevate again.</string>
+    <string name="privilege_manual_step3">Import that .conf below, then tap Start jailbreak again.</string>
     <string name="privilege_import_profile">Import profile (.conf)</string>
     <string name="privilege_imported">%1$d profile(s) imported</string>
     <string name="privilege_delete">Delete</string>
@@ -760,10 +792,40 @@ See the log below for details.</string>
     <string name="theme_editor_summary">One-line summary</string>
     <string name="theme_editor_description">Description</string>
     <string name="theme_editor_hint_tokens">Tap a colour to change it. Only the tokens you touch are written into the package — everything else follows the built-in defaults.</string>
+    <string name="theme_token_backdrop">Page background</string>
+    <string name="theme_token_backdropScrim">Background scrim</string>
+    <string name="theme_token_surface">Card surface</string>
+    <string name="theme_token_surfaceMuted">Secondary card</string>
+    <string name="theme_token_glassTint">Glass tint</string>
+    <string name="theme_token_clearGlassTint">Clear glass</string>
+    <string name="theme_token_glassRim">Rim / divider</string>
+    <string name="theme_token_text">Primary text</string>
+    <string name="theme_token_textSecondary">Secondary text</string>
+    <string name="theme_token_textMuted">Muted text</string>
+    <string name="theme_token_accent">Accent</string>
+    <string name="theme_token_accentSoft">Accent soft</string>
+    <string name="theme_token_water">Water</string>
+    <string name="theme_token_danger">Danger</string>
+    <string name="theme_token_warning">Warning</string>
+    <string name="theme_token_success">Success</string>
     <string name="theme_editor_colors_dark">Dark colours</string>
     <string name="theme_editor_colors_light">Light colours</string>
     <string name="theme_editor_shapes">Corner radius</string>
+    <string name="theme_shape_xs">Small radius</string>
+    <string name="theme_shape_sm">Small+ radius</string>
+    <string name="theme_shape_md">Medium radius</string>
+    <string name="theme_shape_lg">Large radius</string>
+    <string name="theme_shape_xl">Extra-large radius</string>
+    <string name="theme_shape_bar">Bar radius</string>
+    <string name="theme_shape_pressRadius">Press radius</string>
     <string name="theme_editor_glass">Glass</string>
+    <string name="theme_glass_blurRadius">Blur radius</string>
+    <string name="theme_glass_refraction">Refraction</string>
+    <string name="theme_glass_tintAlpha">Tint strength</string>
+    <string name="theme_glass_rimAlpha">Rim strength</string>
+    <string name="theme_glass_specular">Specular</string>
+    <string name="theme_glass_shadeAlpha">Shade</string>
+    <string name="theme_glass_sheenAlpha">Sheen</string>
     <string name="theme_editor_glass_hint">1.0 is the current look. Smaller = clearer, larger = deeper.</string>
     <string name="theme_editor_neon">Module page (neon)</string>
     <string name="theme_editor_neon_hint">The module page keeps its own palette unless you override it here.</string>
@@ -926,6 +988,7 @@ See the log below for details.</string>
     <string name="hma_oss_summary">Manage app list privacy with HMA-OSS</string>
     <string name="hma_oss_app">Management app</string>
     <string name="hma_oss_module">Zygisk module</string>
+    <string name="hma_oss_rezygisk_module">ReZygisk module</string>
     <string name="hma_oss_open">Open HMA-OSS</string>
     <string name="hma_oss_releases">Official releases</string>
     <string name="hma_oss_install_zip">Install module ZIP</string>
@@ -968,9 +1031,8 @@ See the log below for details.</string>
     <string name="theme_editor_badge_preview">Preview: %1$sGKI%2$s</string>
     <string name="theme_editor_badge_hint">The mode word itself (LKM/GKI/KernelPatch) is always generated by the system and cannot be edited. Leave everything empty to drop the element.</string>
     <string name="stealth_title">Stealth entrance</string>
-    <string name="stealth_summary">Hide the icon; open the manager by tapping the build number in Settings 10 times (the 5-tap developer options behavior is untouched)</string>
-    <string name="stealth_confirm_body">The launcher icon will be hidden. To open the manager: Settings → About phone → tap the build number 10 times in a row. The native 5-tap developer options unlock keeps working. Note: after enabling, the manager closes to the desktop once — that is it hiding its own icon. Fallback at any time:
-%1$s</string>
+    <string name="stealth_summary">Hide the icon; tap the build number 10 times within 5 seconds to open. Rebooting or updating the app restores the icon.</string>
+    <string name="stealth_confirm_body">The icon is hidden only after touch recovery is ready. Open Settings → About phone, then tap the build number 10 times within 5 seconds. Rebooting or updating the app restores the icon. Some devices cannot use this gesture and will keep the icon visible. Recovery command:\n%1$s</string>
     <string name="superkey_auth_required">Security lock is on: verification failed, unlock the screen and try again</string>
     <string name="superkey_status">Lock password: %1$s · Protection: %2$s</string>
     <string name="superkey_state_set">set</string>
@@ -1078,6 +1140,23 @@ See the log below for details.</string>
     <string name="store_source_reset">Use built-in</string>
     <string name="store_notice_source_saved">Catalog source saved</string>
     <string name="store_notice_source_reset">Back to the built-in catalog</string>
+    <string name="store_more">More</string>
+    <string name="store_home_rank">Top charts</string>
+    <string name="store_offline_notice">Offline copy · updated %1$s</string>
+    <string name="store_search_hint_full">Search themes, wallpapers, fonts</string>
+    <string name="store_bell_desc">Downloads &amp; updates</string>
+    <string name="store_search_cancel">Cancel</string>
+    <string name="store_rank_subtitle">Ranked by real downloads, new releases and ratings</string>
+    <string name="store_current_theme">Current theme</string>
+    <string name="store_current_theme_none">System default</string>
+    <string name="store_current_theme_hint">Install a theme from the store and it shows up here.</string>
+    <string name="store_installed_count">%1$d installed</string>
+    <string name="store_library_empty_installed">No store themes installed</string>
+    <string name="store_library_empty_installed_hint">Themes you install from the store show up here.</string>
+    <string name="store_action_update">Update</string>
+    <string name="store_stat_downloads">Downloads</string>
+    <string name="store_stat_rating">Rating</string>
+    <string name="store_rating_count">%1$d ratings</string>
     <string name="flash_boot_txn_clear">Clear stuck boot transaction</string>
     <string name="flash_boot_txn_cleared">Boot transaction cleared</string>
     <string name="flash_boot_txn_clear_failed">Failed to clear the boot transaction</string>
@@ -1142,6 +1221,9 @@ See the log below for details.</string>
     <string name="home8_tag_on">Enabled</string>
     <string name="home8_tag_off">Disabled</string>
     <string name="home8_tag_stable">Stable</string>
+    <string name="home8_tag_unknown">Unknown</string>
+    <string name="home8_tag_undetected">Not detected</string>
+    <string name="home8_tag_no_root">No root</string>
     <string name="home8_root_count">Root grants</string>
     <string name="home8_root_count_sub">Apps you enabled by hand</string>
     <string name="home8_auth_records">Authorization log</string>
@@ -1204,4 +1286,33 @@ See the log below for details.</string>
     <string name="home_hero_ready_install">Ready to install</string>
     <string name="home_hero_ready_title">Ready to go</string>
     <string name="home_hero_ready_subtitle">System environment is healthy — installation can start</string>
+    <string name="module_repo_download_url_blocked">Download blocked: only GitHub release downloads are allowed</string>
+    <string name="module_repo_download_verify_failed">%s failed the integrity check (size or SHA-256 mismatch) and was deleted</string>
+    <string name="open">Open</string>
+    <string name="theme_editor_font_title">Custom font</string>
+    <string name="theme_editor_font_default">Use the default font</string>
+    <string name="theme_editor_font_hint">Choose a TTF or OTF font up to 12 MB. It will be included when you export or upload this theme.</string>
+    <string name="theme_editor_font_pick">Choose font</string>
+    <string name="theme_editor_font_clear">Remove custom font</string>
+    <string name="theme_editor_font_custom_selected">Theme font: %1$s</string>
+    <string name="theme_editor_font_presets">Device font presets</string>
+    <string name="theme_editor_font_preset_note">Presets only affect this device. A custom TTF/OTF font is included in the exported theme and takes priority when applied.</string>
+    <string name="theme_editor_color_invalid">Use #RGB, #RRGGBB or #AARRGGBB</string>
+    <string name="theme_editor_badge_image">Badge image</string>
+    <string name="theme_editor_badge_choose_image">Choose image</string>
+    <string name="theme_editor_badge_font">Badge font (TTF / OTF)</string>
+    <string name="theme_editor_badge_clear">Clear</string>
+    <string name="theme_editor_badge_not_set">Not set</string>
+    <string name="theme_editor_badge_dim">Image dimming</string>
+    <string name="theme_editor_badge_blur">Image blur</string>
+    <string name="theme_editor_text_title">Interface text</string>
+    <string name="theme_editor_text_hint">Replace app labels and buttons. Device values, system dialogs and module WebUI content keep their original text.</string>
+    <string name="theme_editor_text_edit">Edit text (%1$d changed)</string>
+    <string name="theme_editor_text_search">Search text or name</string>
+    <string name="theme_editor_text_reset">Reset</string>
+    <string name="theme_editor_text_reset_all">Reset all text</string>
+    <string name="theme_editor_text_replacement">Replacement text</string>
+    <string name="theme_editor_text_invalid" formatted="false">Enter text and keep the original placeholders, such as %1$s.</string>
+    <string name="stealth_change_failed">The entrance could not be changed. Check whether the icon is visible; reboot to recover it if necessary.</string>
+    <string name="home_brand_title">XECKernel</string>
 </resources>

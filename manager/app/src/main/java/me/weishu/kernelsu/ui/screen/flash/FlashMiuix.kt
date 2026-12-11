@@ -24,6 +24,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.runtime.Composable
@@ -48,6 +49,7 @@ import me.weishu.kernelsu.ui.util.BlurredBar
 import me.weishu.kernelsu.ui.util.rememberBlurBackdrop
 import top.yukonga.miuix.kmp.basic.FloatingActionButton
 import top.yukonga.miuix.kmp.basic.Icon
+import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.SmallTopAppBar
@@ -76,7 +78,7 @@ fun FlashScreenMiuix(
     val scrollState = rememberScrollState()
     val backdrop = rememberBlurBackdrop(enableBlur)
     val blurActive = backdrop != null
-    val barColor = if (blurActive) Color.Transparent else colorScheme.surface.copy(alpha = 1f)
+    val barColor = Color.Transparent
 
     // 对话框是同窗口玻璃浮层，必须叠在 Scaffold 之上，所以整体包一层 Box
     Box(modifier = Modifier.fillMaxSize()) {
@@ -112,8 +114,8 @@ fun FlashScreenMiuix(
                             )
                         },
                     )
-                } else if (state.showRebootAction) {
-                    val reboot = stringResource(id = state.rebootLabelRes)
+                } else if (state.flashingStatus == FlashingStatus.SUCCESS) {
+                    val isRebootAction = state.showRebootAction
                     FloatingActionButton(
                         modifier = Modifier
                             .padding(
@@ -122,15 +124,23 @@ fun FlashScreenMiuix(
                                 end = 20.dp
                             )
                             .border(0.05.dp, colorScheme.outline.copy(alpha = 0.5f), CircleShape),
-                        onClick = actions.onReboot,
+                        onClick = {
+                            if (!state.actionInProgress) {
+                                if (isRebootAction) actions.onReboot() else actions.onClose()
+                            }
+                        },
                         shadowElevation = 0.dp,
                         content = {
-                            Icon(
-                                Icons.Rounded.Refresh,
-                                reboot,
-                                Modifier.size(40.dp),
-                                tint = colorScheme.onPrimary
-                            )
+                            if (state.actionInProgress) {
+                                InfiniteProgressIndicator(color = colorScheme.onPrimary)
+                            } else {
+                                Icon(
+                                    if (isRebootAction) Icons.Rounded.Refresh else Icons.Rounded.Close,
+                                    stringResource(if (isRebootAction) state.rebootLabelRes else R.string.close),
+                                    Modifier.size(40.dp),
+                                    tint = colorScheme.onPrimary
+                                )
+                            }
                         },
                     )
                 }

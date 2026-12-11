@@ -3,6 +3,7 @@ package me.weishu.kernelsu.ui.screen.settings
 import androidx.compose.runtime.Immutable
 import com.materialkolor.PaletteStyle
 import com.materialkolor.dynamiccolor.ColorSpec
+import me.weishu.kernelsu.Natives
 
 @Immutable
 data class SettingsUiState(
@@ -46,6 +47,9 @@ data class SettingsUiState(
     val selinuxHideStatus: String = "",
     val isSelinuxHideEnabled: Boolean = false,
 
+    // Boot-partition guard; null means the new kernel ioctl is unavailable.
+    val partitionGuard: Natives.PartitionGuardState? = null,
+
     // SU Log
     val sulogStatus: String = "",
     val isSulogEnabled: Boolean = false,
@@ -79,12 +83,16 @@ data class SettingsScreenActions(
     /** 背景板透明度 0..100。 */
     val onSetPanelOpacity: (Int) -> Unit,
     val onSetCheckModuleUpdate: (Boolean) -> Unit,
+    val onOpenMiuiX: () -> Unit,
     val onOpenTheme: () -> Unit,
     /** 主题商城 / 我的主题 / 编辑器（换肤与分享）。 */
     val onOpenThemes: () -> Unit,
     val onOpenWallpaper: () -> Unit,
+    val onOpenHomeCanvas: () -> Unit,
     val onOpenProfileTemplate: () -> Unit,
     val onOpenRemoteAssistant: () -> Unit,
+    /** GhostLock 提权 / 越狱控制台。 */
+    val onOpenPrivilege: () -> Unit,
     val onOpenTools: () -> Unit,
     val onOpenHmaOss: () -> Unit,
     /** 打开 SUSFS 管理页。 */
@@ -92,6 +100,8 @@ data class SettingsScreenActions(
     val onSetSuCompatMode: (Int) -> Unit,
     val onSetKernelUmountEnabled: (Boolean) -> Unit,
     val onSetSelinuxHideEnabled: (Boolean) -> Unit,
+    val onSetPartitionGuardEnabled: (Boolean) -> Unit,
+    val onSetPartitionGuardStrict: (Boolean) -> Unit,
     val onSetSulogEnabled: (Boolean) -> Unit,
     val onSetAdbRootEnabled: (Boolean) -> Unit,
     val onSetDefaultUmountModules: (Boolean) -> Unit,

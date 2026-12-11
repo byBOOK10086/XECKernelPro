@@ -21,6 +21,9 @@ on:
 jobs:
   build-lkm:
     strategy:
+      # One KMI failing (today: the account's artifact storage quota rejects the
+      # upload step) must not cancel the compiler result of the other seven.
+      fail-fast: false
       matrix:
         kmi:
           - android12-5.10

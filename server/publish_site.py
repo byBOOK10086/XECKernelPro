@@ -18,6 +18,7 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 import time
 import urllib.error
 import urllib.parse
@@ -86,17 +87,14 @@ def ol_put(token, remote_path, blob):
             "Content-Length": str(len(blob)),
         })
     with urllib.request.urlopen(req, timeout=300) as resp:
-        return resp.status, resp.read().decode("utf-8", "replace")[:300]
-
-
-def ol_stat(token, remote_path):
-    body = json.dumps({"path": remote_path, "password": ""}).encode()
-    try:
-        with http(OPENLIST + "/api/fs/get", data=body, headers={
-                "Content-Type": "application/json", "Authorization": token}) as resp:
-            return json.load(resp)
-    except urllib.error.HTTPError as exc:
-        return {"http": exc.code, "body": exc.read()[:200]}
+        try:
+            result = json.load(resp)
+        except ValueError as exc:
+            raise SystemExit(f"OpenList upload {remote_path} returned invalid JSON") from exc
+        code = result.get("code") if isinstance(result, dict) else None
+        if not 200 <= resp.status < 300 or code != 200:
+            raise SystemExit(f"OpenList upload {remote_path} failed: HTTP {resp.status}, code {code}")
+        return resp.status
 
 
 def latest_release():
@@ -144,8 +142,8 @@ def publish_version_json(token, release, asset, name):
         "size": asset["size"],
     }
     blob = json.dumps(payload, ensure_ascii=False, indent=2).encode("utf-8")
-    status, body = ol_put(token, "/apk/version.json", blob)
-    print("upload /apk/version.json -> %s %s" % (status, body))
+    status = ol_put(token, "/apk/version.json", blob)
+    print("upload /apk/version.json ->", status)
     return payload
 
 
@@ -208,35 +206,61 @@ def asset_stream(asset):
     return urllib.request.urlopen(location, timeout=300)
 
 
+def release_sha256(asset):
+    digest = asset.get("digest")
+    if not isinstance(digest, str) or not re.fullmatch(r"sha256:[0-9a-fA-F]{64}", digest):
+        raise SystemExit(f"Missing or invalid release SHA-256 for {asset['name']}")
+    return digest.removeprefix("sha256:").lower()
+
+
+def verify_apk(blob, asset, expected_digest, source):
+    if len(blob) != asset["size"]:
+        raise SystemExit(f"{source} APK size mismatch: got {len(blob)}, want {asset['size']}")
+    if hashlib.sha256(blob).hexdigest() != expected_digest:
+        raise SystemExit(f"{source} APK SHA-256 mismatch for {asset['name']}")
+
+
+def verify_mirrored_apk(asset, expected_digest):
+    url = OPENLIST + "/d/apk/" + urllib.parse.quote(asset["name"])
+    with http(url, timeout=300) as response:
+        blob = response.read(asset["size"] + 1)
+    verify_apk(blob, asset, expected_digest, "Mirrored")
+    print("mirror verified:", asset["name"], expected_digest)
+
+
 def step_apk():
     release = latest_release()
     asset = apk_asset(release)
     if not asset:
         raise SystemExit("latest release has no APK")
     name, size = asset["name"], asset["size"]
+    digest = release_sha256(asset)
     APK_DIR.mkdir(parents=True, exist_ok=True)
     local = APK_DIR / name
-    if local.exists() and local.stat().st_size == size:
+    blob = None
+    try:
+        with local.open("rb") as cached:
+            candidate = cached.read(size + 1)
+    except FileNotFoundError:
+        pass
+    else:
+        if len(candidate) == size and hashlib.sha256(candidate).hexdigest() == digest:
+            blob = candidate
+    if blob is not None:
         print("cached:", local, size, "bytes")
     else:
-        tmp = local.with_suffix(".part")
-        digest = hashlib.sha256()
-        with asset_stream(asset) as resp, open(tmp, "wb") as fh:
-            while True:
-                chunk = resp.read(1 << 20)
-                if not chunk:
-                    break
-                fh.write(chunk)
-                digest.update(chunk)
-        if tmp.stat().st_size != size:
-            raise SystemExit("size mismatch: got %d want %d" % (tmp.stat().st_size, size))
-        tmp.replace(local)
-        print("downloaded:", local, size, "bytes sha256:", digest.hexdigest())
+        with asset_stream(asset) as response:
+            blob = response.read(size + 1)
+        verify_apk(blob, asset, digest, "Downloaded")
+        with tempfile.TemporaryDirectory(dir=APK_DIR) as temp_dir:
+            tmp = Path(temp_dir) / "download.part"
+            tmp.write_bytes(blob)
+            tmp.replace(local)
+        print("downloaded:", local, size, "bytes sha256:", digest)
     token = ol_token()
-    status, body = ol_put(token, "/apk/" + name, local.read_bytes())
-    print("upload /apk/%s -> %s %s" % (name, status, body))
-    info = ol_stat(token, "/apk/" + name)
-    print("stat:", json.dumps(info, ensure_ascii=False)[:300])
+    status = ol_put(token, "/apk/" + name, blob)
+    print("upload /apk/%s -> %s" % (name, status))
+    verify_mirrored_apk(asset, digest)
     publish_version_json(token, release, asset, name)
     return name
 
@@ -274,8 +298,8 @@ def step_preview():
 def step_deploy():
     token = ol_token()
     blob = PAGE.read_bytes()
-    status, body = ol_put(token, "/www/index.html", blob)
-    print("upload index ->", status, body)
+    status = ol_put(token, "/www/index.html", blob)
+    print("upload index ->", status)
     time.sleep(1)
     tag, apk = expected()
     with http(SITE + "/?v=%d" % int(time.time())) as resp:

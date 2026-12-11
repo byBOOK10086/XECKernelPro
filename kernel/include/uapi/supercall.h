@@ -11,7 +11,8 @@
 // 4: add KSU_GET_INFO_FLAG_BUNDLED
 // 5: add EVENT_SERVICES with a start/skip result
 // 6: add KSU_IOCTL_LOOKUP_SYMBOLS and KSU_GET_INFO_FLAG_PREINIT; modules.rc and preinit may live under /metadata/vold/ksu
-static const __u32 KERNEL_SU_UAPI_VERSION = 6;
+// 7: add configurable boot-partition guard configuration and by-name statistics
+static const __u32 KERNEL_SU_UAPI_VERSION = 7;
 
 /*
  * Version reported to *non-manager* callers through the root-detection
@@ -347,5 +348,75 @@ struct ksu_uts_spoof_cmd {
 
 static const __u32 KSU_IOCTL_SET_UTS_SPOOF = _IOW('K', 115, struct ksu_uts_spoof_cmd);
 static const __u32 KSU_IOCTL_GET_UTS_SPOOF = _IOWR('K', 116, struct ksu_uts_spoof_cmd);
+
+/*
+ * XECKernelPro extension (ioctl 117/118): manager-owned full partition guard
+ * configuration and by-name discovery statistics. All supported classes are
+ * selected by default. Each selected bit protects the unslotted name and its
+ * exact _a/_b variants. Discovery is performed by the kernel below /dev/block;
+ * duplicate aliases are counted only once.
+ *
+ * Activation resolves selected aliases and installs raw-write protection.
+ * Immutable boot-chain devices are also set read-only. ALL_RAW includes every
+ * discovered by-name/mapper block alias. FILES additionally denies mutation of
+ * the current mounted filesystems, including data and dev directory contents.
+ * Character-device data I/O remains available. The default is disabled; once
+ * enabled only the manager or the physical boot rescue can disable it.
+ */
+#define KSU_PARTITION_GUARD_VERSION 1
+#define KSU_PARTITION_GUARD_BOOT (1ULL << 0)
+#define KSU_PARTITION_GUARD_INIT_BOOT (1ULL << 1)
+#define KSU_PARTITION_GUARD_VENDOR_BOOT (1ULL << 2)
+#define KSU_PARTITION_GUARD_VENDOR_KERNEL_BOOT (1ULL << 3)
+#define KSU_PARTITION_GUARD_DTBO (1ULL << 4)
+#define KSU_PARTITION_GUARD_RECOVERY (1ULL << 5)
+#define KSU_PARTITION_GUARD_VBMETA (1ULL << 6)
+#define KSU_PARTITION_GUARD_VBMETA_SYSTEM (1ULL << 7)
+#define KSU_PARTITION_GUARD_VBMETA_VENDOR (1ULL << 8)
+#define KSU_PARTITION_GUARD_SYSTEM (1ULL << 9)
+#define KSU_PARTITION_GUARD_VENDOR (1ULL << 10)
+#define KSU_PARTITION_GUARD_DATA (1ULL << 11)
+#define KSU_PARTITION_GUARD_DEV (1ULL << 12)
+#define KSU_PARTITION_GUARD_ALL_RAW (1ULL << 13)
+#define KSU_PARTITION_GUARD_FILES (1ULL << 14)
+/* Baseband/boot-chain preset: modem, modemst1/2, fsg, fsc, mdm1m9kefs*,
+ * apdp, devcfg, devinfo, persist, misc. Raw writes are denied; the devices are
+ * never forced read-only because the modem legitimately writes fsg/fsc. */
+#define KSU_PARTITION_GUARD_BASEBAND (1ULL << 15)
+#define KSU_PARTITION_GUARD_KNOWN_MASK                                                                        \
+    (KSU_PARTITION_GUARD_BOOT | KSU_PARTITION_GUARD_INIT_BOOT | KSU_PARTITION_GUARD_VENDOR_BOOT |            \
+     KSU_PARTITION_GUARD_VENDOR_KERNEL_BOOT | KSU_PARTITION_GUARD_DTBO | KSU_PARTITION_GUARD_RECOVERY |       \
+     KSU_PARTITION_GUARD_VBMETA | KSU_PARTITION_GUARD_VBMETA_SYSTEM | KSU_PARTITION_GUARD_VBMETA_VENDOR |     \
+     KSU_PARTITION_GUARD_SYSTEM | KSU_PARTITION_GUARD_VENDOR | KSU_PARTITION_GUARD_DATA |                     \
+     KSU_PARTITION_GUARD_DEV | KSU_PARTITION_GUARD_ALL_RAW | KSU_PARTITION_GUARD_FILES |            \
+     KSU_PARTITION_GUARD_BASEBAND)
+#define KSU_PARTITION_GUARD_DEFAULT_MASK KSU_PARTITION_GUARD_KNOWN_MASK
+
+/* reserved[0] carries mode flags on SET; reserved[1] must stay zero.
+ * STRICT: refuse to arm when existing writable mappings cannot be revoked and
+ * deny every caller (including root) while armed. Without it the guard runs in
+ * compatible mode: existing mappings are tolerated, only new ones are refused,
+ * and root/manager/inode-owner writes stay allowed. */
+#define KSU_PARTITION_GUARD_FLAG_STRICT (1ULL << 0)
+#define KSU_PARTITION_GUARD_KNOWN_FLAGS KSU_PARTITION_GUARD_FLAG_STRICT
+
+struct ksu_partition_guard_cmd {
+    __u32 version; /* Input: KSU_PARTITION_GUARD_VERSION */
+    __u32 enabled; /* Input/output: 0 or 1 */
+    __u64 protected_mask; /* Input/output: KSU_PARTITION_GUARD_* bits */
+    __u32 protected_count; /* Output: selected partition classes */
+    __u32 partition_count; /* Output: unique by-name entries discovered */
+    __u32 matched_count; /* Output: unique selected aliases discovered */
+    __u32 scan_errors; /* Output: inaccessible/oversized scan items */
+    __u32 resolved_count; /* Output: selected aliases resolved during activation */
+    __u32 missing_count; /* Output: selected aliases that failed resolution */
+    __u32 ro_failures; /* Output: block-device read-only updates that failed */
+    __u32 bypassed; /* Output: physical safe-mode bypass for this boot */
+    __u64 matched_mask; /* Output: selected classes with at least one alias */
+    __u64 reserved[2]; /* Must be zero on input */
+};
+
+static const __u32 KSU_IOCTL_GET_PARTITION_GUARD = _IOWR('K', 117, struct ksu_partition_guard_cmd);
+static const __u32 KSU_IOCTL_SET_PARTITION_GUARD = _IOW('K', 118, struct ksu_partition_guard_cmd);
 
 #endif // __KSU_H_SUPERCALL_UAPI

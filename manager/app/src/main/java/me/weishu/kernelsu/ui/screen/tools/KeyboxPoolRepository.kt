@@ -8,6 +8,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+import me.weishu.kernelsu.data.cloud.CloudLinks
 import me.weishu.kernelsu.ksuApp
 import me.weishu.kernelsu.ui.util.awaitRootShell
 import me.weishu.kernelsu.ui.util.shQuote
@@ -30,7 +31,8 @@ import java.util.concurrent.TimeUnit
 
 /** No network response, XML, PEM, or command output is included in diagnostics. */
 internal object KeyboxPoolRepository {
-    private const val MAX_BYTES = 1_048_576
+    /** 用户从本地文件导入时同样按这个上限截断，避免把任意大文件读进内存。 */
+    internal const val MAX_BYTES = 1_048_576
     private const val LIMIT = 10
     private const val CLI = "/data/adb/.xudc_secure/ta-enhanced/bin/ta-enhanced"
     // 2026-11-18 用户要求：密钥池不再走任何上游 keybox 地址（Yurikey/Tricky 的
@@ -38,14 +40,7 @@ internal object KeyboxPoolRepository {
     // 把当期 RKP 箱与一份长期有效的旧箱合并后上传到 `/keybox/xec`，客户端不再
     // 接触上游；断网时还有 APK 内置副本和设备上已装的 keybox 兜底。
     private val sources = listOf(
-        Source(
-            "XECKernel Ultra 密钥箱",
-            listOf(
-                "http://42.193.123.248:5244/d/keybox/xec",
-                "http://42.193.123.248:5244/d/keybox/yurikey",
-            ),
-            false,
-        ),
+        Source("XECKernel Ultra 密钥箱", CloudLinks.KEYBOX_URLS, false),
     )
     private val client = OkHttpClient.Builder()
         .connectTimeout(10, TimeUnit.SECONDS).readTimeout(12, TimeUnit.SECONDS)
@@ -56,7 +51,7 @@ internal object KeyboxPoolRepository {
     /** 校验失败的原因码。只放固定文案，绝不带密钥、证书或响应正文。 */
     private class Rejected(val reason: String) : Exception(reason)
 
-    private fun reasonText(error: Throwable): String =
+    internal fun reasonText(error: Throwable): String =
         if (error is Rejected) error.reason else "结构、私钥或证书链不符"
 
     /** One feed's outcome, so the UI can say *why* nothing came back. */
@@ -179,6 +174,34 @@ internal object KeyboxPoolRepository {
         return found to notices
     }
 
+    /**
+     * 用户自带 keybox：把文件选择器读到的字节走**同一条**本地校验，只取第一份合格
+     * 箱子。字节点必须是 `<AndroidAttestation>` 根——CLI 的 `keybox set-custom`
+     * 用 quick-xml 反序列化同一个根，裸 `<Keybox>` 会被它整份拒绝，这里先拦下来，
+     * 免得用户选完文件才看到失败。
+     *
+     * 失败抛 [Rejected]（[reasonText] 给出固定文案），成功返回可交给 [apply] 的候选。
+     */
+    suspend fun importLocal(raw: ByteArray, displayName: String): Candidate = withContext(Dispatchers.IO) {
+        check(raw.isNotEmpty() && raw.size <= MAX_BYTES)
+        val root = parse(raw)
+        check(root.name == "AndroidAttestation")
+        val boxes = root.children.filter { it.name == "Keybox" }
+        check(boxes.isNotEmpty())
+        var lastReason: String? = null
+        for (box in boxes.take(LIMIT)) {
+            currentCoroutineContext().ensureActive()
+            try {
+                return@withContext validate(box, "本地文件", displayName, null)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                lastReason = reasonText(error)
+            }
+        }
+        throw Rejected(lastReason ?: "结构、私钥或证书链不符")
+    }
+
     suspend fun fetch(): Pool = withContext(Dispatchers.IO) {
         val candidates = linkedMapOf<String, Candidate>()
         val notices = mutableListOf<String>()
@@ -233,6 +256,27 @@ internal object KeyboxPoolRepository {
             }
         }
         Pool(candidates.values.toList(), notices)
+    }
+
+    /**
+     * 只拉云端地址（跳过 APK 内置副本和设备本地 keybox），供启动时的自动更新使用。
+     * 每个地址都会尝试并合并去重；单个地址解析失败直接跳过，不抛给调用方。
+     */
+    internal suspend fun fetchCloudCandidates(): List<Candidate> = withContext(Dispatchers.IO) {
+        val found = LinkedHashMap<String, Candidate>()
+        val source = Source("XECKernel Ultra 云端密钥箱", CloudLinks.KEYBOX_URLS, false)
+        for (url in CloudLinks.KEYBOX_URLS) {
+            currentCoroutineContext().ensureActive()
+            val result = try {
+                fetchOne(source, url)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                null
+            } ?: continue
+            result.candidates.forEach { found.putIfAbsent(it.id, it) }
+        }
+        found.values.toList()
     }
 
     /** Human-readable reason for a failed source, without echoing any response bytes. */
@@ -466,6 +510,39 @@ internal object KeyboxPoolRepository {
         return byteArrayOf(tag.toByte()) + header + body
     }
 
+    data class LiveKeyboxState(val userManaged: Boolean, val sha256: String?)
+
+    /**
+     * Read-only state of the live carrier keybox. Used only to decide whether an
+     * automatic update may replace a bundled/auto-managed box; a user-managed
+     * marker or a different hash always wins and is left alone.
+     */
+    internal suspend fun liveKeyboxState(): LiveKeyboxState? = withContext(Dispatchers.IO) {
+        val shell = runCatching { awaitRootShell() }.getOrNull() ?: return@withContext null
+        if (!shell.isRoot) return@withContext null
+        val out = runCatching {
+            shell.newJob().add(
+                """
+                    if [ -f /data/adb/tricky_store/.keybox-user-managed ]; then echo managed=1; else echo managed=0; fi
+                    if [ -f /data/adb/tricky_store/keybox.xml ]; then
+                        sha=${'$'}(sha256sum /data/adb/tricky_store/keybox.xml 2>/dev/null | cut -d' ' -f1)
+                        echo "sha=${'$'}sha"
+                    else
+                        echo sha=
+                    fi
+                """.trimIndent(),
+            ).exec().out
+        }.getOrNull() ?: return@withContext null
+        var managed = false
+        var sha: String? = null
+        for (line in out) {
+            val text = line.trim()
+            if (text == "managed=1") managed = true
+            if (text.startsWith("sha=")) sha = text.removePrefix("sha=").takeIf { it.length == 64 }
+        }
+        LiveKeyboxState(managed, sha)
+    }
+
     /** Only the explicit Apply action calls this; fetching never obtains root or writes live files. */
     suspend fun apply(context: Context, candidate: Candidate): Boolean = withContext(Dispatchers.IO) {
         check(candidate.isCurrent())
@@ -486,6 +563,8 @@ internal object KeyboxPoolRepository {
                         case "${'$'}previous" in true|false) ;; *) exit 1;; esac
                         timeout 15 "${'$'}tool" config set keybox.enabled false >/dev/null 2>&1 || exit 1
                         if timeout 60 "${'$'}tool" keybox set-custom ${shQuote(file.absolutePath)} >/dev/null 2>&1; then
+                            mkdir -p /data/adb/tricky_store 2>/dev/null
+                            : > /data/adb/tricky_store/.keybox-user-managed
                             exit 0
                         fi
                         timeout 15 "${'$'}tool" config set keybox.enabled "${'$'}previous" >/dev/null 2>&1

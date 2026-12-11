@@ -34,14 +34,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.MenuOpen
 import androidx.compose.material.icons.rounded.AspectRatio
-import androidx.compose.material.icons.rounded.BlurOn
 import androidx.compose.material.icons.rounded.CallToAction
 import androidx.compose.material.icons.rounded.Colorize
 import androidx.compose.material.icons.rounded.DesignServices
 import androidx.compose.material.icons.rounded.Pin
 import androidx.compose.material.icons.rounded.Style
 import androidx.compose.material.icons.rounded.Wallpaper
-import androidx.compose.material.icons.rounded.WaterDrop
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -73,6 +71,7 @@ import me.weishu.kernelsu.ui.design.panel.Xc8Dropdown
 import me.weishu.kernelsu.ui.design.panel.Xc8Panel
 import me.weishu.kernelsu.ui.design.panel.Xc8Row
 import me.weishu.kernelsu.ui.design.panel.Xc8Seekbar
+import me.weishu.kernelsu.ui.design.panel.Xc8Segmented
 import me.weishu.kernelsu.ui.design.panel.Xc8Switch
 import me.weishu.kernelsu.ui.design.panel.Xc8Value
 import me.weishu.kernelsu.ui.design.token.Xc
@@ -86,7 +85,6 @@ import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
-import top.yukonga.miuix.kmp.basic.TabRow
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TopAppBar
 import top.yukonga.miuix.kmp.blur.layerBackdrop
@@ -105,7 +103,7 @@ fun ColorPaletteScreenMiuix(
     val enableBlurState = LocalEnableBlur.current
     val backdrop = rememberBlurBackdrop(enableBlurState)
     val blurActive = backdrop != null
-    val barColor = if (blurActive) Color.Transparent else colorScheme.surface.copy(alpha = 1f)
+    val barColor = Color.Transparent
     val uiState = state.uiState
     val currentColorMode = state.currentColorMode
     val isDark = currentColorMode.isDark || currentColorMode.isSystem && isSystemInDarkTheme()
@@ -153,7 +151,7 @@ fun ColorPaletteScreenMiuix(
                 overscrollEffect = null,
             ) {
                 item {
-                    Spacer(modifier = Modifier.height(32.dp))
+                    Spacer(modifier = Modifier.height(16.dp))
                     ThemePreviewCardMiuix(
                         keyColor = uiState.keyColor,
                         isDark = isDark,
@@ -163,19 +161,21 @@ fun ColorPaletteScreenMiuix(
                         paletteStyle = state.currentPaletteStyle,
                         colorSpec = state.currentColorSpec,
                     )
-                    Spacer(modifier = Modifier.height(72.dp))
+                    Spacer(modifier = Modifier.height(32.dp))
 
                     val themeItems = listOf(
                         stringResource(id = R.string.settings_theme_mode_system),
                         stringResource(id = R.string.settings_theme_mode_light),
                         stringResource(id = R.string.settings_theme_mode_dark),
                     )
-                    TabRow(
-                        tabs = themeItems,
-                        selectedTabIndex = (if (uiState.themeMode >= 3) uiState.themeMode - 3 else uiState.themeMode).coerceIn(0, 2),
-                        onTabSelected = { index ->
-                            actions.onSetThemeMode(index)
-                        },
+                    Xc8Segmented(
+                        options = themeItems,
+                        selectedIndex = (if (uiState.themeMode >= 3) uiState.themeMode - 3 else uiState.themeMode).coerceIn(0, 2),
+                        onSelect = { index -> actions.onSetThemeMode(index) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp),
+                        stretch = true,
                     )
 
                     // 配色卡：开关是面板行，下面三个下拉（配色/风格/规范）用 Xc8Dropdown，
@@ -260,23 +260,10 @@ fun ColorPaletteScreenMiuix(
                         }
                     }
 
-                    // 四个开关整卡换成一块面板；玻璃开关仍由 AnimatedVisibility 控制显隐，
-                    // 只是把它的内容从 miuix 开关换成了面板行。
+                    // 悬浮底栏两态：开启是药丸，关闭是贴底整宽栏；导航角标接在
+                    // Xc8Dock 的模块/超级用户徽标上。模糊/液态玻璃仍不展示，
+                    // 因为当前渲染链固定关闭 blur。
                     Xc8Panel(modifier = Modifier.padding(top = 12.dp)) {
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                            Xc8Row(
-                                title = stringResource(id = R.string.settings_enable_blur),
-                                subtitle = stringResource(id = R.string.settings_enable_blur_summary),
-                                leading = Icons.Rounded.BlurOn,
-                                onClick = { actions.onSetEnableBlur(!uiState.enableBlur) },
-                                trailing = {
-                                    Xc8Switch(
-                                        checked = uiState.enableBlur,
-                                        onCheckedChange = actions.onSetEnableBlur,
-                                    )
-                                },
-                            )
-                        }
                         Xc8Row(
                             title = stringResource(id = R.string.settings_floating_bottom_bar),
                             subtitle = stringResource(id = R.string.settings_floating_bottom_bar_summary),
@@ -291,22 +278,6 @@ fun ColorPaletteScreenMiuix(
                                 )
                             },
                         )
-                        AnimatedVisibility(visible = uiState.enableFloatingBottomBar && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                            Xc8Row(
-                                title = stringResource(id = R.string.settings_enable_glass),
-                                subtitle = stringResource(id = R.string.settings_enable_glass_summary),
-                                leading = Icons.Rounded.WaterDrop,
-                                onClick = {
-                                    actions.onSetEnableFloatingBottomBarBlur(!uiState.enableFloatingBottomBarBlur)
-                                },
-                                trailing = {
-                                    Xc8Switch(
-                                        checked = uiState.enableFloatingBottomBarBlur,
-                                        onCheckedChange = actions.onSetEnableFloatingBottomBarBlur,
-                                    )
-                                },
-                            )
-                        }
                         Xc8Row(
                             title = stringResource(id = R.string.settings_navigation_badge),
                             subtitle = stringResource(id = R.string.settings_navigation_badge_summary),
@@ -441,15 +412,18 @@ private fun ThemePreviewCardMiuix(
     val navSelectedColor = colorScheme.onSurfaceContainer
     val navUnselectedColor = colorScheme.onSurfaceContainer.copy(alpha = 0.5f)
 
-    Box(
+    BoxWithConstraints(
         modifier = Modifier
             .fillMaxWidth()
             .padding(top = 12.dp),
         contentAlignment = Alignment.TopCenter
     ) {
+        // 0.4×屏宽 + 整机长宽比会在长屏上变成一张近半屏高的“大手机”，
+        // 把下面的主题模式开关推到很下面。这里换算成绝对宽度并封顶。
+        val previewWidth = minOf(maxWidth * 0.34f, 210.dp)
         Box(
             modifier = Modifier
-                .fillMaxWidth(0.4f)
+                .width(previewWidth)
                 .aspectRatio(screenRatio)
                 .clip(Xc.shapes.lg)
                 .background(bgColor)

@@ -30,8 +30,8 @@ sealed interface StoreRoute {
         get() = this is Home || this is Browse || this is Rank || this is Library
 }
 
-/** 我的页面里的两个 Tab。 */
-enum class LibraryTab { DOWNLOADS, FAVORITES }
+/** 我的页面里的三个 Tab：已安装 / 下载 / 收藏。 */
+enum class LibraryTab { INSTALLED, DOWNLOADS, FAVORITES }
 
 /**
  * 一次性提示的**类型**（文案在 UI 层翻译）。
@@ -83,7 +83,7 @@ data class StoreState(
     val element: String = "",
     val tag: String = "",
     val rankBoard: RankBoard = RankBoard.HOT,
-    val libraryTab: LibraryTab = LibraryTab.DOWNLOADS,
+    val libraryTab: LibraryTab = LibraryTab.INSTALLED,
     // ---- 本地状态 ----
     /** 最近收藏在前。 */
     val favorites: List<String> = emptyList(),
@@ -149,6 +149,14 @@ data class StoreState(
 
     val favoriteThemes: List<StoreTheme>
         get() = favorites.mapNotNull { catalog.byId(it) }
+
+    /** 索引里标记为已安装的主题（「我的」页第一段用它）。 */
+    val installedThemes: List<StoreTheme>
+        get() = catalog.themes.filter { it.installed }
+
+    /** 正在使用的那套主题（索引里能找到才有；找不到时界面写"系统默认"）。 */
+    val currentTheme: StoreTheme?
+        get() = currentThemeId?.let { catalog.byId(it) }
 
     /** 下载管理：按队列里的状态过滤（成功的也在，方便"查看已装"）。 */
     val downloadEntries: List<Pair<StoreTheme, StoreDownloadState>>

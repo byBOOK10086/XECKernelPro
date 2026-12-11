@@ -52,15 +52,28 @@ add_denylist_to_target() {
 # a hung boot delays maintenance but never the engine itself.
 wait_for_boot_completed() {
     local waited=0
-    if timeout 120 getprop -w sys.boot_completed 2>/dev/null; then
-        return 0
-    fi
+    [ "$(getprop sys.boot_completed)" = "1" ] && return 0
+    timeout 120 getprop -w sys.boot_completed >/dev/null 2>&1 || true
+    [ "$(getprop sys.boot_completed)" = "1" ] && return 0
     while [ "$waited" -lt 60 ]; do
-        [ "$(getprop sys.boot_completed)" = "1" ] && return 0
         sleep 5
         waited=$((waited + 5))
+        [ "$(getprop sys.boot_completed)" = "1" ] && return 0
     done
     return 1
+}
+
+refresh_system_package_cache() {
+    local cache="$1" packages staged
+    packages=$(pm list packages -s 2>/dev/null) || return 1
+    staged=$(mktemp "${cache}.XXXXXX") || return 1
+    if ! printf '%s\n' "$packages" | sed -n 's/^package:\(..*\)$/\1/p' > "$staged" ||
+       [ ! -s "$staged" ] ||
+       ! sort -o "$staged" "$staged" ||
+       ! mv -fT "$staged" "$cache"; then
+        rm -f "$staged"
+        return 1
+    fi
 }
 
 # TSupport-A Interop
@@ -235,7 +248,9 @@ _log "INFO" "安全补丁自动更新：enabled=$(read_config security_patch.aut
         sh "$MODPATH/pif.sh" apply
     fi
 
-    pm list packages -s 2>/dev/null | sed 's/^package://' | sort > "/data/adb/.xudc_secure/ta-enhanced/system_packages.txt"
+    if ! refresh_system_package_cache "/data/adb/.xudc_secure/ta-enhanced/system_packages.txt"; then
+        _log "WARN" "System package cache refresh failed"
+    fi
 
     # VBHash Extraction (config-gated)
     vbhash_enabled=$(read_config vbhash.enabled true)

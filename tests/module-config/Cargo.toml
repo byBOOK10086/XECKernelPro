@@ -1,0 +1,16 @@
+[package]
+name = "xec-module-config-tests"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+path = "lib.rs"
+
+[dev-dependencies]
+anyhow = "1"
+log = "0.4"
+regex-lite = "0.1"
+tempfile = "3"
+
+[workspace]

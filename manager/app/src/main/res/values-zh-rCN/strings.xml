@@ -15,6 +15,8 @@
     <string name="home_device_model">设备型号</string>
     <string name="home_tee_engine">TEE 实现</string>
     <string name="home_tee_engine_value">内置 · TEESimulator</string>
+    <string name="home_tee_engine_inactive">内置 · TEESimulator（未注入）</string>
+    <string name="home_tee_engine_unknown">未检测到</string>
     <string name="home_kernel">内核版本</string>
     <string name="home_manager_version">管理器版本</string>
     <string name="home_download_count">下载量</string>
@@ -24,6 +26,11 @@
     <string name="selinux_status_enforcing">强制执行</string>
     <string name="selinux_status_permissive">宽容模式</string>
     <string name="selinux_status_unknown">未知</string>
+    <string name="selinux_guard_title">SELinux 未处于强制模式</string>
+    <string name="selinux_guard_message">当前 SELinux 处于宽容模式（Permissive），系统的安全保护是关着的，部分应用也能借此发现 Root。点击确认会把它切换回强制模式（Enforcing）。重启后会恢复为系统原本的设置。</string>
+    <string name="selinux_guard_confirm">确认，切换为强制模式</string>
+    <string name="selinux_guard_done">已切换为强制模式</string>
+    <string name="selinux_guard_failed">切换失败，请检查 Root 权限</string>
     <string name="home_seccomp_status">Seccomp 状态</string>
     <string name="seccomp_status_not_supported">内核未开启</string>
     <string name="seccomp_status_disabled">未启用</string>
@@ -111,6 +118,7 @@
     <string name="safe_mode">安全模式</string>
     <string name="jailbreak_mode">越狱模式</string>
     <string name="home_jailbreak">越狱</string>
+    <string name="home_jailbreak_entry_summary">使用 Magica 在当前开机重新获取 Root</string>
     <string name="jailbreak_timeout">越狱可能失败，请检查日志</string>
     <string name="jailbreak_reboot_warning">当前处于越狱模式，重启后将失去 Root 权限，开机后需要重新越狱。确定要重启吗？</string>
     <string name="safe_mode_module_disabled">处于安全模式下，禁止安装模块</string>
@@ -121,6 +129,15 @@
     <string name="home_click_to_learn_kernelsu">了解如何安装 XECKernel Ultra 以及如何开发模块</string>
     <string name="home_support_title">开发者名单</string>
     <string name="home_support_content">项目开发者及贡献者名单（官方公示）</string>
+    <string name="developers_group_authors">项目开发者 / 作者</string>
+    <string name="developers_group_icon">APK 图标</string>
+    <string name="developers_group_ui">UI 美学设计</string>
+    <string name="developers_group_testing">BUG 测试与质量反馈</string>
+    <string name="developers_group_modules">模块支持</string>
+    <string name="developers_group_ak3">AK3 构建</string>
+    <string name="developers_group_api">API 支持</string>
+    <string name="developers_acknowledgements">本项目基于 tiann/KernelSU 修改开发；感谢 HMA-OSS、TEESimulator-RS、Tricky Addon、susfs4ksu、LSPosed、GhostLock 与 KPatch-Next 等上游项目的贡献。</string>
+    <string name="developers_footer">特此公示，并致谢忱。官方交流群：941895988</string>
     <string name="home_developers_list"><![CDATA[
 项目开发者及贡献者名单（官方公示）
 
@@ -237,11 +254,13 @@ XEC 项目组
     <string name="grant_root_failed">获取 Root 失败！</string>
     <string name="home_daemon_missing">守护组件缺失（/data/adb/xudc）：内置模块不会生效，请重新安装完整包并重启</string>
     <string name="home_susfs_status">SUSFS</string>
-    <string name="home_susfs_unsupported">未启用（内核未打 SUSFS 补丁）</string>
+    <string name="home_susfs_unsupported">内核未响应 SUSFS 检测</string>
+    <string name="home_susfs_not_detected">未检测到</string>
     <string name="home_pr_build_warning">当前为 PR 调试构建，请勿在生产环境中使用！</string>
     <string name="home_pr_kernel_warning">当前内核包含 PR 签名支持，这不是一个生产内核！</string>
     <string name="action">执行</string>
     <string name="close">关闭</string>
+    <string name="external_link_open_failed">无法打开链接</string>
     <string name="enable_web_debugging">WebView 调试</string>
     <string name="enable_web_debugging_summary">可用于调试 WebUI，请仅在需要时启用</string>
     <string name="direct_install">直接安装（推荐）</string>
@@ -299,6 +318,7 @@ XEC 项目组
     <string name="module_undo_uninstall_success">成功撤销卸载 %s</string>
     <string name="module_undo_uninstall_failed">撤销卸载 %s 失败</string>
     <string name="group_contains_apps">包含 %d 个应用</string>
+    <string name="settings_ui_mode">界面风格</string>
     <string name="settings_theme">主题设置</string>
     <string name="settings_theme_summary">自定义更多主题选项</string>
     <string name="settings_theme_mode_system">跟随系统</string>
@@ -377,6 +397,16 @@ XEC 项目组
     <string name="download_install">安装</string>
     <string name="settings_adb_root">ADB Root 权限</string>
     <string name="settings_adb_root_summary">以 Root 权限运行 adbd 守护进程</string>
+    <string name="settings_partition_guard">全分区保护</string>
+    <string name="settings_partition_guard_summary">保护 boot、init_boot、vendor_boot、vendor_kernel_boot、dtbo、recovery、全部 vbmeta、system、vendor、data/userdata 和 dev 块设备别名，含 A/B 槽位与 mapper 别名。开启期间冻结原始块节点与可写映射，并对只读的 system/vendor 做完整保护；userdata 目录保持可写，手机可以正常使用。恢复方式：武装后两分钟内按住音量下 2 秒，或开机进入音量下安全模式。已解析 %1$d/%2$d 个路径；缺失或只读错误：%3$d。</string>
+    <string name="settings_partition_guard_strict">严格模式</string>
+    <string name="settings_partition_guard_strict_summary">严格模式在存在无法撤销的既有可写映射时拒绝武装，并对受保护的 system 文件系统不做任何 UID 豁免；userdata 目录在两种模式下都不冻结。</string>
+    <string name="settings_partition_guard_strict_failed">严格模式设置修改失败</string>
+    <string name="settings_partition_guard_failed">启动分区保护设置修改失败</string>
+    <string name="settings_partition_guard_persist_failed">本次启动的保护状态已切换，但重启设置保存失败，重启后可能恢复旧状态。</string>
+    <string name="settings_partition_guard_pending_enable">保护未启用，但已保存的启用意图可能仍在（或未能清除）；重启后可能尝试启用，请先关闭并确认。</string>
+    <string name="settings_partition_guard_bypassed">本次启动已被音量下安全模式跳过；保存的启用意图未改变，正常重启后恢复。</string>
+    <string name="settings_partition_guard_bypassed_summary">本次启动由音量下安全模式跳过保护；保存的启用意图未改变，正常重启后启用。</string>
     <string name="settings_tee_engine">内置 TEE/TS 引擎</string>
     <string name="settings_tee_engine_summary">在 keystore2 里模拟密钥证明链。关掉只取消这层模拟——root、模块、隐藏全部照常；关掉后会立即重启，下一轮开机不再注入。</string>
     <string name="settings_tee_engine_failed">内置 TEE/TS 引擎开关修改失败</string>
@@ -515,8 +545,8 @@ XEC 项目组
          的公钥与硬编码的 Google/AOSP/Knox 根公钥比对，对不上就报"未知根证书"——
          而链照样签得出来，于是界面会同时出现"已锁定 + 未知根证书"。 -->
     <!-- 提权（GhostLock）控制台 -->
-    <string name="privilege_title">提权</string>
-    <string name="privilege_entry_subtitle">GhostLock 一键提权，识别不了的机型给手动操作空间</string>
+    <string name="privilege_title">越狱（临时 Root）</string>
+    <string name="privilege_entry_subtitle">支持的内核可免刷 boot 获取 Root，临时权限在重启后失效</string>
     <string name="privilege_update_title">提权更新</string>
     <string name="privilege_device">设备信息</string>
     <string name="privilege_model">机型</string>
@@ -529,7 +559,7 @@ XEC 项目组
     <string name="privilege_root_missing_note">未检测到 root：将使用 GhostLock 漏洞提权。</string>
     <string name="privilege_risk_warning">这里驱动一个本地内核漏洞（CVE-2026-43499），在不刷写 boot 的情况下载入 KernelSU 内核模块。失败的尝试可能导致设备崩溃或重启；请先保存手头的工作，风险自担。运行期间 SELinux 会短暂放宽，结束后立即恢复。</string>
     <string name="privilege_cpu_pair">CPU 对</string>
-    <string name="privilege_run">一键提权</string>
+    <string name="privilege_run">开始越狱</string>
     <string name="privilege_run_update">开始更新</string>
     <string name="privilege_running">正在运行…</string>
     <string name="privilege_success">提权成功！管理器将自动重启。</string>
@@ -539,7 +569,7 @@ XEC 项目组
     <string name="privilege_manual_title">手动操作</string>
     <string name="privilege_manual_step1">确认你的内核版本（上方设备信息里有，等同 uname -r）。</string>
     <string name="privilege_manual_step2">到 GhostLock 的 Releases 下载内核 profile 压缩包，找到文件名与你内核完全一致的 .conf。</string>
-    <string name="privilege_manual_step3">在下方导入该 .conf，然后重新点「一键提权」。</string>
+    <string name="privilege_manual_step3">在下方导入该 .conf，然后重新点「开始越狱」。</string>
     <string name="privilege_import_profile">导入 profile (.conf)</string>
     <string name="privilege_imported">已导入 %1$d 个 profile</string>
     <string name="privilege_delete">删除</string>
@@ -762,10 +792,40 @@ XEC 项目组
     <string name="theme_editor_summary">一句话简介</string>
     <string name="theme_editor_description">详细说明</string>
     <string name="theme_editor_hint_tokens">点颜色即可修改。只有你改过的令牌会写进主题包，其余沿用内置默认值。</string>
+    <string name="theme_token_backdrop">页面背景</string>
+    <string name="theme_token_backdropScrim">背景遮罩</string>
+    <string name="theme_token_surface">卡片底色</string>
+    <string name="theme_token_surfaceMuted">次级卡片</string>
+    <string name="theme_token_glassTint">玻璃染色</string>
+    <string name="theme_token_clearGlassTint">透明玻璃</string>
+    <string name="theme_token_glassRim">描边 / 分隔线</string>
+    <string name="theme_token_text">主文字</string>
+    <string name="theme_token_textSecondary">次级文字</string>
+    <string name="theme_token_textMuted">弱文字</string>
+    <string name="theme_token_accent">强调色</string>
+    <string name="theme_token_accentSoft">强调色软底</string>
+    <string name="theme_token_water">水色</string>
+    <string name="theme_token_danger">危险色</string>
+    <string name="theme_token_warning">警告色</string>
+    <string name="theme_token_success">成功色</string>
     <string name="theme_editor_colors_dark">深色配色</string>
     <string name="theme_editor_colors_light">浅色配色</string>
     <string name="theme_editor_shapes">圆角</string>
+    <string name="theme_shape_xs">小号圆角</string>
+    <string name="theme_shape_sm">次小圆角</string>
+    <string name="theme_shape_md">中号圆角</string>
+    <string name="theme_shape_lg">大号圆角</string>
+    <string name="theme_shape_xl">特大圆角</string>
+    <string name="theme_shape_bar">栏 / 顶栏圆角</string>
+    <string name="theme_shape_pressRadius">按压反馈半径</string>
     <string name="theme_editor_glass">玻璃</string>
+    <string name="theme_glass_blurRadius">模糊半径</string>
+    <string name="theme_glass_refraction">折射强度</string>
+    <string name="theme_glass_tintAlpha">染色浓度</string>
+    <string name="theme_glass_rimAlpha">描边浓度</string>
+    <string name="theme_glass_specular">高光强度</string>
+    <string name="theme_glass_shadeAlpha">阴影浓度</string>
+    <string name="theme_glass_sheenAlpha">光泽强度</string>
     <string name="theme_editor_glass_hint">1.0 就是现在的样子；越小越透，越大越深。</string>
     <string name="theme_editor_neon">模块页（霓虹板）</string>
     <string name="theme_editor_neon_hint">模块页有自己的一套配色；不在这里改，它就保持原样。</string>
@@ -927,6 +987,7 @@ XEC 项目组
     <string name="hma_oss_summary">通过 HMA-OSS 管理应用列表隐私</string>
     <string name="hma_oss_app">管理应用</string>
     <string name="hma_oss_module">Zygisk 模块</string>
+    <string name="hma_oss_rezygisk_module">ReZygisk 模块</string>
     <string name="hma_oss_open">打开 HMA-OSS</string>
     <string name="hma_oss_releases">官方发行版</string>
     <string name="hma_oss_install_zip">安装模块 ZIP</string>
@@ -969,9 +1030,8 @@ XEC 项目组
     <string name="theme_editor_badge_preview">预览：%1$sGKI%2$s</string>
     <string name="theme_editor_badge_hint">模式词本身（LKM/GKI/KernelPatch）由系统生成、不可编辑；全部留空即移除该元素。</string>
     <string name="stealth_title">隐身入口</string>
-    <string name="stealth_summary">隐藏图标；设置 → 关于手机 → 连点版本号 10 下打开管理器（连点 5 下的开发者选项行为不受影响）</string>
-    <string name="stealth_confirm_body">开启后将隐藏桌面图标。打开管理器的方式：设置 → 关于手机 → 连点版本号 10 下（连点 5 下解锁开发者选项的原生行为不受影响）。注意：开启后管理器会退回桌面一次——那是它在隐藏自己的图标，属预期。随时可用的兜底命令：
-%1$s</string>
+    <string name="stealth_summary">隐藏图标；在设置里 5 秒内连点版本号 10 下打开。重启或更新管理器后会恢复图标。</string>
+    <string name="stealth_confirm_body">确认触摸监听正常后才会隐藏图标。打开设置 → 关于手机，在 5 秒内连点版本号 10 下即可进入。重启手机或更新管理器后会自动恢复图标。不支持该手势的设备会保留图标。备用打开命令：\n%1$s</string>
     <string name="superkey_auth_required">安全锁已开启：验证失败，请先解锁屏幕再试</string>
     <string name="superkey_status">锁密码：%1$s · 保护：%2$s</string>
     <string name="superkey_state_set">已设置</string>
@@ -1079,6 +1139,23 @@ XEC 项目组
     <string name="store_source_reset">恢复内置</string>
     <string name="store_notice_source_saved">数据源已保存</string>
     <string name="store_notice_source_reset">已恢复内置数据源</string>
+    <string name="store_more">更多</string>
+    <string name="store_home_rank">热门榜单</string>
+    <string name="store_offline_notice">离线缓存 · 更新于 %1$s</string>
+    <string name="store_search_hint_full">搜索主题、壁纸、字体</string>
+    <string name="store_bell_desc">下载与更新</string>
+    <string name="store_search_cancel">取消</string>
+    <string name="store_rank_subtitle">按真实下载量、上新时间与评分排序</string>
+    <string name="store_current_theme">当前主题</string>
+    <string name="store_current_theme_none">系统默认主题</string>
+    <string name="store_current_theme_hint">从商店安装主题后会显示在这里。</string>
+    <string name="store_installed_count">已安装 %1$d 个</string>
+    <string name="store_library_empty_installed">还没有已安装的商店主题</string>
+    <string name="store_library_empty_installed_hint">从商店安装过的主题会出现在这里。</string>
+    <string name="store_action_update">更新</string>
+    <string name="store_stat_downloads">下载</string>
+    <string name="store_stat_rating">评分</string>
+    <string name="store_rating_count">%1$d 人评分</string>
     <string name="flash_boot_txn_clear">清除卡住的引导事务</string>
     <string name="flash_boot_txn_cleared">引导事务已清除</string>
     <string name="flash_boot_txn_clear_failed">清除引导事务失败</string>
@@ -1143,6 +1220,9 @@ XEC 项目组
     <string name="home8_tag_on">已启用</string>
     <string name="home8_tag_off">未启用</string>
     <string name="home8_tag_stable">稳定</string>
+    <string name="home8_tag_unknown">未知</string>
+    <string name="home8_tag_undetected">未检测到</string>
+    <string name="home8_tag_no_root">未获取 Root</string>
     <string name="home8_root_count">Root 授权数量</string>
     <string name="home8_root_count_sub">已手动开启权限的应用</string>
     <string name="home8_auth_records">授权记录</string>
@@ -1205,4 +1285,33 @@ XEC 项目组
     <string name="home_hero_ready_install">已准备就绪，可以直接安装</string>
     <string name="home_hero_ready_title">已准备就绪</string>
     <string name="home_hero_ready_subtitle">系统环境正常，可以开始安装</string>
+    <string name="module_repo_download_url_blocked">已阻止下载：仅允许从 GitHub Release 下载</string>
+    <string name="module_repo_download_verify_failed">%s 未通过完整性校验（大小或 SHA-256 不一致），已删除</string>
+    <string name="open">打开</string>
+    <string name="theme_editor_font_title">自定义字体</string>
+    <string name="theme_editor_font_default">使用默认字体</string>
+    <string name="theme_editor_font_hint">选择 TTF 或 OTF 字体，最大 12 MB。导出和上传主题时会一起打包。</string>
+    <string name="theme_editor_font_pick">选择字体</string>
+    <string name="theme_editor_font_clear">移除自定义字体</string>
+    <string name="theme_editor_font_custom_selected">主题字体：%1$s</string>
+    <string name="theme_editor_font_presets">本机字体预设</string>
+    <string name="theme_editor_font_preset_note">预设只影响本机显示。自定义 TTF/OTF 会随主题导出，应用主题时优先于预设。</string>
+    <string name="theme_editor_color_invalid">请输入 #RGB、#RRGGBB 或 #AARRGGBB 颜色</string>
+    <string name="theme_editor_badge_image">模式牌底图</string>
+    <string name="theme_editor_badge_choose_image">选择图片</string>
+    <string name="theme_editor_badge_font">模式牌字体（TTF / OTF）</string>
+    <string name="theme_editor_badge_clear">清除</string>
+    <string name="theme_editor_badge_not_set">未设置</string>
+    <string name="theme_editor_badge_dim">底图压暗</string>
+    <string name="theme_editor_badge_blur">底图模糊</string>
+    <string name="theme_editor_text_title">自定义界面文字</string>
+    <string name="theme_editor_text_hint">替换管理器里的标题、按钮等文案。设备实际数值、系统弹窗和模块 WebUI 的文字保持原样。</string>
+    <string name="theme_editor_text_edit">编辑文字（已修改 %1$d 项）</string>
+    <string name="theme_editor_text_search">搜索原文或名称</string>
+    <string name="theme_editor_text_reset">恢复默认</string>
+    <string name="theme_editor_text_reset_all">恢复全部默认文字</string>
+    <string name="theme_editor_text_replacement">替换为</string>
+    <string name="theme_editor_text_invalid" formatted="false">请输入文字，并保留原文中的占位符，例如 %1$s。</string>
+    <string name="stealth_change_failed">入口设置没有完成，请检查图标是否可见；必要时重启手机恢复图标。</string>
+    <string name="home_brand_title">XECKernel</string>
 </resources>

@@ -16,4 +16,11 @@
     <string name="keybox_pool_applied">导入成功。命令已校验 keybox，原文件存在时已备份。这不代表硬件证明服务会接受此 keybox。</string>
     <string name="keybox_pool_apply_failed">导入失败或证书日期已变化。请检查 root 授权、已安装的 ta-enhanced 命令、校验所需的网络和设备时间。这里不会展示命令原始输出或私钥。</string>
     <string name="keybox_pool_fetch_failed">获取密钥池失败，请检查网络和设备时间。</string>
+    <string name="keybox_pool_import">从文件导入 keybox…</string>
+    <string name="keybox_pool_importing">正在读取 keybox 文件…</string>
+    <string name="keybox_pool_import_hint">选择本机或你信任来源导出的 AndroidAttestation 格式 keybox（XML）。先做本地校验，只有点「应用所选」才会替换当前 keybox；替换后自动换箱保持暂停，这份自定义 keybox 因此会一直生效。</string>
+    <string name="keybox_pool_import_source">本地导入：%1$s</string>
+    <string name="keybox_pool_import_failed">导入失败：%1$s</string>
+    <string name="keybox_pool_import_unavailable">当前系统镜像没有文件选择器，无法在这里选 keybox 文件。可以把文件放到 /data/adb/tricky_store/keybox.xml，并在同目录新建 .keybox-user-managed。</string>
+    <string name="keybox_pool_import_applied">自定义 keybox 已安装并钉住。自动换箱保持暂停，在你于此再应用另一份之前只有这份 keybox 生效。这仍不代表硬件证明服务会接受它。</string>
 </resources>

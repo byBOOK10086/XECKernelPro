@@ -1,0 +1,44 @@
+# XECKernelPro 后端安全审计
+
+审计日期 2026-12-10。基线 `codex/next-31455` 的 `ff509fbac15b83e7c60a3995b2aab14ca5ba2422`，`versionCode=31461`。结论基于现有实现、仓库许可材料及本机测试。
+
+## 信任模型
+
+| 边界 | 必须验证的属性 | 当前证据 |
+| --- | --- | --- |
+| 非特权进程 → 内核控制面 | 调用授权、结构体大小、用户缓冲区范围和失败语义 | UAPI 三份镜像一致。M9 的复制长度在分发器中受调用方容量约束。实机权限和兼容性矩阵待跑。 [分发器](kernel/supercall/dispatch.c) |
+| 外部包 → 特权安装器 | 来源真实性、受限归档解包、安装失败后可恢复 | 模块 ID、安装锁和恢复日志已有实现。所有归档入口的路径、链接及签名拒绝用例尚未汇总。 [模块安装](userspace/ksud/src/module.rs) · [安装脚本](userspace/ksud/src/installer.sh) |
+| 镜像写入 → 设备重启 | 备份完整、回读一致、回滚限定目标、独立救援 | 静态确认了写后回读及目标约束。纯决策测试覆盖后续合法刷写、A/B 槽回退、失败恢复和重试。早于 `/data` 可用的故障需独立救援。 [事务 I/O](userspace/ksud/src/boot_txn.rs) · [决策测试](TEST_REPORT.md) |
+| 模块脚本 → 系统服务及持久化 | 最小权限、完整文件替换、锁覆盖、可审计状态 | 发现 Tricky Store 的通配 SELinux 授权。部分写入路径已有锁及替换机制，完整写入者清单和设备并发证据有缺口。 [SELinux 规则](userspace/ksud/builtin/tricky_store/sepolicy.rule) |
+| 远程源 → CI → 发布端 → 设备 | 固定来源、隔离发布密钥、校验分发资产、客户端拒绝无效来源 | CI 对部分下载及包内条目实施 SHA-256 检查。工作流中存在浮动 tag。服务器脚本凭据扫描通过，运行中的入口和最终客户端验签尚未验收。 [发布工作流](.github/workflows/build-xecpro.yml) · [服务端脚本](server/publish_site.py) |
+
+## 原报告重点复核
+
+| 项目 | 本轮结论 | 余项与依据 |
+| --- | --- | --- |
+| S1、S10、M18 远程安装来源与授权 | 静态证据不足以确认原报告的端到端描述适用于当前版本。已定位部分供应链哈希检查。 | 逐项核对实际发布包、签名者、权限授予策略及请求拒绝行为。 [发布工作流](.github/workflows/build-xecpro.yml) |
+| S2、S4、S9 证书信任及配置并发 | 证书校验 Host 套件有 32 项通过。资产新鲜度仅有离线脚本结果。脚本可见部分锁保护。 | 设备端真实证书信任、撤销、失败处理和全写入者覆盖待验证。仓库内随包材料须确认来源与分发依据。 [校验测试入口](tests/keybox-validation/lib.rs) · [测试报告](TEST_REPORT.md) |
+| S3、S7、S12 内置模块生命周期 | 当前源码可见禁用状态处理和运行树移除路径。旧 XOR store 机制已从当前内置安装路径移除。stamp 依赖格式版、构建版和文件数，同版同文件数变化仍可能逃过重写。 | 禁用跨重启、失败恢复、降级范围及内容识别待闭环。 [内置安装](userspace/ksud/src/builtin.rs) |
+| S5、M9 分区安全和复制边界 | 当前加载器残留检查退出 0。保留的启动镜像安装路径有事务处理。`list_try_umount` 在复制前比较调用方容量，空间不足返回 `-ENOSPC`，`buf_size=0` 保持默认 4096 字节的兼容语义。 | 旧 KPM 入口、当前镜像写入、原报告的分区保护卡启动症状分别验收。 [加载器守卫](scripts/check_no_kpm.py) · [分发器](kernel/supercall/dispatch.c) |
+| M2、TEE-13 最小权限 | 现行规则包含 `file *`、`dir *`、`sock_file *`、`process *`。 | 按具体操作核对权限和目标域，覆盖拒绝行为。 [SELinux 规则](userspace/ksud/builtin/tricky_store/sepolicy.rule) |
+| M6 ZIP 与符号链接 | 当前实现包含模块 ID、安装事务、部分链接检查。原归档条目的目录边界问题未建立回归证据。 | 按外部安装入口逐项确认归档限制，记录越界输入被拒绝的结果。 [模块安装](userspace/ksud/src/module.rs) |
+| M8、L11、L12 质量门禁 | CI 已包含 Host C、Rust、UAPI 及许可证守卫，原报告的“仅格式检查”已过时。当前可见浮动 Action tag 和 ShellCheck 对 TA_enhanced 的目录排除。 | 核对受影响发布提交的 CI 运行记录，补本地改动脚本的覆盖。 [后端构建](.github/workflows/build-xecpro.yml) · [ShellCheck](.github/workflows/shellcheck.yml) |
+
+## P0-B 供应链与对应源码
+
+`PARTIAL` 表示已有部分仓库证据。是否可正式分发，以实际发布产物的组件清单、源码对应关系、上游材料和适用许可为准。
+
+| 组件或义务 | 状态 | 已有证据 | 缺口 |
+| --- | --- | --- | --- |
+| 项目原创代码、KernelSU 派生代码与内核 | PARTIAL | 许可证矩阵分别记录项目原创 AGPL-3.0-or-later、用户态上游 GPL-3.0 和内核 GPL-2.0。本地矩阵检查退出 0。 | 未按具体发布资产核对许可证随包和对应源码可获得性。 [许可证矩阵](LICENSE-MATRIX.md) |
+| Oh My Keymint 独立载荷 | PARTIAL | 仓库记录上游版本、独立聚合、原许可证及维护者授权陈述。 | 待核对选定发布包的实际字节、许可、署名及再分发范围。超出当前陈述的用途需适用授权。 [授权记录](third_party/OhMyKeymint/AUTHORIZATION.md) · [第三方声明](THIRD_PARTY_NOTICES.md) |
+| TEESimulator-RS、`classes.dex`、`libTEESimulator.so` 和 LSPlt | PARTIAL | 存在 TEESimulator-RS 源码快照及 LSPlt 来源记录。当前声明将部分条目标为历史实现，实际构建还存在独立模块包。 | 按各发布渠道确认是否携带，逐一建立载荷、构建配方、许可文本和对应源码关系。 [第三方声明](THIRD_PARTY_NOTICES.md) · [发布工作流](.github/workflows/build-xecpro.yml) |
+| TA_enhanced 与 `resetprop-rs` | PARTIAL | 存在上游代码快照与第三方声明。仓库内有生命周期脚本。 | 核对发出字节、准确源码、构建配方和本地变更。 [第三方声明](THIRD_PARTY_NOTICES.md) |
+| 其他第三方载荷及发布资产 | PARTIAL | 工作流对部分下载、缓存及打包条目设置 SHA-256。 | 汇总所有标记为发布的包，列出组件、摘要、固定上游、许可和授权。存在适用签名的组件还需上游签名或可信发布证明。 [发布工作流](.github/workflows/build-xecpro.yml) |
+| 独立签名、可复现构建与再分发授权 | WAITING_EXTERNAL | 仓库已有来源与部分授权陈述。 | 发布字节对应的上游证据与独立重建结果尚未提交。本轮未读取私人授权材料。 [未决问题](UNRESOLVED_ISSUES.md) |
+
+## 发布判断
+
+按工程提示词的 P0-B 口径，缺少对应源码、适用许可或必要授权的第三方资产，其正式发布为 `RELEASE BLOCKER`。当前缺口是各发布渠道的产物级证据，许可证静态守卫已通过。第三方资产能否随某一发布包分发应逐项裁定。
+
+现有工作流明确要求版本单调、UAPI 对齐、若干 Host 回归和随包证书新鲜度检查。当前报告中的 Windows 工具限制和真机空白分别记录在 [测试报告](TEST_REPORT.md)。

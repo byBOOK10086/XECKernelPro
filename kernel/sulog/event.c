@@ -329,6 +329,78 @@ int ksu_sulog_emit_grant_root(int retval, __u32 uid, __u32 euid, gfp_t gfp)
     return 0;
 }
 
+/* LSM denial paths have kernel pointers rather than userspace execve args. */
+int ksu_sulog_emit_kernel_event(int retval, const char *object, const char *operation, gfp_t gfp)
+{
+    struct ksu_sulog_pending_event *pending;
+    struct ksu_sulog_event *event;
+    char *filename_buf;
+    char *argv_buf;
+    __u32 filename_len;
+    __u32 argv_len;
+    __u32 payload_len;
+    __u32 remaining;
+    int filename_space;
+    int argv_space;
+    int copied;
+
+    if (!ksu_sulog_is_enabled())
+        return 0;
+
+    pending = kzalloc(sizeof(*pending), gfp);
+    if (!pending) {
+        ksu_event_queue_drop(&sulog_queue);
+        return -ENOMEM;
+    }
+    pending->payload = kzalloc(KSU_SULOG_MAX_PAYLOAD_LEN, gfp);
+    if (!pending->payload) {
+        kfree(pending);
+        ksu_event_queue_drop(&sulog_queue);
+        return -ENOMEM;
+    }
+
+    event = pending->payload;
+    ksu_sulog_fill_task_info(event, KSU_SULOG_EVENT_PARTITION_GUARD, retval);
+    remaining = KSU_SULOG_MAX_PAYLOAD_LEN - sizeof(*event);
+    filename_buf = (char *)pending->payload + sizeof(*event);
+    /* Every length below comes from a bounded copy and the NUL that copy wrote.
+     * strscpy cannot leave the destination unterminated: it either NUL-terminates
+     * or writes nothing and returns -E2BIG (a zero-sized copy), which is then
+     * turned into an explicit empty string instead of a strlen() over garbage. */
+    filename_space = (int)min(remaining, KSU_SULOG_MAX_FILENAME_LEN);
+    copied = filename_space > 0 ? strscpy(filename_buf, object ?: "", (size_t)filename_space) : -E2BIG;
+    if (copied < 0) {
+        filename_buf[0] = '\0';
+        copied = 0;
+    }
+    filename_len = (__u32)copied + 1; /* include the NUL strscpy wrote */
+    remaining -= filename_len;
+
+    argv_buf = filename_buf + filename_len;
+    argv_space = (int)remaining;
+    copied = argv_space > 0 ? strscpy(argv_buf, operation ?: "", (size_t)argv_space) : -E2BIG;
+    if (copied < 0) {
+        argv_buf[0] = '\0';
+        copied = 0;
+    }
+    argv_len = (__u32)copied + 1;
+
+    if (check_add_overflow((__u32)sizeof(*event), filename_len, &payload_len) ||
+        check_add_overflow(payload_len, argv_len, &payload_len) || payload_len > KSU_SULOG_MAX_PAYLOAD_LEN) {
+        kfree(pending->payload);
+        kfree(pending);
+        ksu_event_queue_drop(&sulog_queue);
+        return -EOVERFLOW;
+    }
+
+    event->filename_len = filename_len;
+    event->argv_len = argv_len;
+    pending->event_type = KSU_SULOG_EVENT_PARTITION_GUARD;
+    pending->payload_len = payload_len;
+    ksu_sulog_emit_pending(pending, retval, gfp);
+    return 0;
+}
+
 struct ksu_event_queue *ksu_sulog_get_queue(void)
 {
     return &sulog_queue;

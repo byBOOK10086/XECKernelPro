@@ -1,0 +1,57 @@
+# XECKernelPro 后端测试报告
+
+执行日期 2026-12-10。工作树 `codex/next-31455`，源码 `ff509fbac15b83e7c60a3995b2aab14ca5ba2422`，仓库版本号 31461。命令从工作树根目录执行。测试覆盖源码和本机独立 harness。
+
+## 环境
+
+Windows x64，PowerShell 7.6.9，Python 3.11.0，Git for Windows 2.55.0.windows.5，MinGW-w64 GCC 16.2.0。默认 Rust 为 nightly 1.100.0 MSVC。两个可移植 Rust 套件成功使用本机 GNU stable 1.99.1 和离线依赖缓存复跑，`CARGO_TARGET_DIR` 指向系统临时目录。Windows 环境缺 MSVC `link.exe` 和 GNU ASan/UBSan 链接库。
+
+## 静态检查
+
+| 命令 | 观测结果 | 证据来源 |
+| --- | --- | --- |
+| `python scripts/check_no_kpm.py` | 退出 0，当前检查范围内未发现已退役加载器残留 | [脚本](scripts/check_no_kpm.py) |
+| `python scripts/check_uapi_mirror.py` | 退出 0，内核、公共 UAPI、JNI 三份镜像逐字节一致，各 19,094 字节 | [脚本](scripts/check_uapi_mirror.py) |
+| `python scripts/check_license_matrix.py` | 退出 0，许可证矩阵静态检查通过 | [脚本](scripts/check_license_matrix.py) |
+| `python scripts/check_server_secrets.py` | 退出 0，扫描规则未发现服务端明文凭据 | [脚本](scripts/check_server_secrets.py) |
+| `python scripts/check_keybox_freshness.py` | 退出 0，两份内置资产均报告 `root=google`、`valid_now=True`、`leaf_days_left=1386`。结果属于该脚本的离线检查口径 | [脚本](scripts/check_keybox_freshness.py) |
+| `python scripts/check_package_identity.py` | 退出 0，包标识的静态交叉检查通过 | [脚本](scripts/check_package_identity.py) |
+| `python scripts/check_ghostlock_profiles.py` | 退出 0，profile 索引和资产引用一致 | [脚本](scripts/check_ghostlock_profiles.py) |
+| `python scripts/check_workflows.py` | 退出 0，18 个工作流通过 YAML 与作业结构检查 | [脚本](scripts/check_workflows.py) |
+| `python scripts/check_detection_strings.py` | 退出 0，已有静态守卫通过，检查包含 Android Manifest | [脚本](scripts/check_detection_strings.py) |
+| `python tests/kernel/check_kernel_sources.py` | 退出 0，扫描 177 个内核 C/H 文件 | [脚本](tests/kernel/check_kernel_sources.py) |
+
+## Host 与 Simulation
+
+| 层级 | 执行命令 | 观测结果与边界 |
+| --- | --- | --- |
+| Host C | `python tests/kernel/run_host_tests.py` | 退出 0，`partition_guard_uapi_test`、`partition_guard_key_test` 通过。 [Host 入口](tests/kernel/run_host_tests.py) |
+| Host C | `python scripts/test_kernel_regressions.py` | 退出 0，抽取的内核相关函数在本机测试入口通过。 [回归入口](scripts/test_kernel_regressions.py) |
+| Host C，带 sanitizer | `python scripts/test_kernel_regressions.py --sanitize` | 链接中止，缺少 `-lasan` 和 `-lubsan`。Linux CI 有对应步骤。 [CI 步骤](.github/workflows/build-xecpro.yml) |
+| Simulation，启动顺序 | `python -m unittest discover -s userspace/ksud/tests -p 'test_*.py'` | 退出 0，4 项通过。覆盖启动阶段的源码顺序断言。 [测试](userspace/ksud/tests/test_boot_stage_order.py) |
+| Simulation，TEE 模块载体 | `python scripts/test_tee_reliability.py` | 退出 0，16 项中通过 15 项，因 `native flock unavailable` 跳过 1 项。 [测试](scripts/test_tee_reliability.py) |
+| Host Rust，启动事务纯决策 | 见下方命令 | 退出 0，`15 passed; 0 failed`。使用工作区已有 harness 直接包含当前源码。 [断言](userspace/ksud/src/boot_txn_decide.rs) |
+| Host Rust，证书校验 | `cargo +stable-x86_64-pc-windows-gnu test --manifest-path tests/keybox-validation/Cargo.toml --locked --offline` | 退出 0，`32 passed; 0 failed`，覆盖链完整性、失效和撤销等校验。测试使用合成输入，默认 MSVC 尝试缺 `link.exe`。 [测试入口](tests/keybox-validation/lib.rs) |
+| Host Rust，私有启动日志 | `cargo +stable-x86_64-pc-windows-gnu test --manifest-path tests/private-bootlog/Cargo.toml --locked --offline` | 退出 101，`std::os::unix`、`std::os::fd` 和 `openat` 等接口在 Windows 目标不可用。默认 MSVC 尝试缺 `link.exe`。 [测试入口](tests/private-bootlog/lib.rs) |
+| Host Rust，现有手势回归 | `python scripts/test_stealth_gesture.py` | 测试编译因缺 `link.exe` 中止，未取得断言结果。 [CI 步骤](.github/workflows/build-xecpro.yml) |
+
+启动事务测试命令。harness 位于主工作区的 `_scratch`，使用 `include!` 引入本次工作树的决策源码。
+
+```powershell
+$env:CARGO_TARGET_DIR = Join-Path ([System.IO.Path]::GetTempPath()) ('xec-phase0-boottest-' + [guid]::NewGuid().ToString('N'))
+cargo +stable-x86_64-pc-windows-gnu test --manifest-path 'C:/Users/Lenovo/Desktop/kernelSU/_scratch/next-31455/boottest/Cargo.toml' --locked --offline
+```
+
+## Device 与产物矩阵
+
+| 场景 | 本轮状态 | 需留存的证据 |
+| --- | --- | --- |
+| 启动镜像写入与恢复 | 未执行 | KMI/GKI、A/B 槽、预期目标分区、备份与回读摘要、启动成功和受控回退结果。 |
+| 分区保护与冷启动 | 未执行 | 设备和 ROM、开关状态、正常启动及异常路径的日志、恢复是否成功。 |
+| 内置模块开关与故障恢复 | 未执行 | 多次冷启动结果、禁用状态持久化及失败原因、Android 侧锁覆盖。 |
+| M11、M12 启动等待 | 未执行 | Android 版本及 ROM、工具可用性、等待耗时、达到预算时的日志和后续阶段状态。 |
+| TEE-12 与证书信任 | 未执行 | 可信采集的系统补丁级别、实际安全状态、设备端证书链及校验日志，留存脱敏证据。 |
+| Android/内核构建、Linux CI 与实发包 | 本轮未执行 | 源码 SHA、作业结果、产物摘要、构建环境、发布包的组件及对应源码。 |
+| 性能 | 未测量 | 固定设备、ROM、工作负载及冷启动采样次数的原始结果。 |
+
+Linux 的下一条回归命令为 `cargo test --manifest-path tests/private-bootlog/Cargo.toml --locked` 和 `python scripts/test_kernel_regressions.py --sanitize`。要取得原生锁证据，另需在具备 `flock` 的环境执行 `python scripts/test_tee_reliability.py`。这些命令分别验证文件系统行为、C 内存安全回归和锁用例。

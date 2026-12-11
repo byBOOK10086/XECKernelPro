@@ -159,6 +159,39 @@ Java_me_weishu_kernelsu_Natives_getUtsSpoof(JNIEnv *env, jobject, jint uid) {
 }
 
 extern "C"
+JNIEXPORT jlongArray JNICALL
+Java_me_weishu_kernelsu_Natives_getPartitionGuard(JNIEnv *env, jobject) {
+    struct ksu_partition_guard_cmd cmd;
+    bool enabled = false;
+    bool supported = false;
+    if (!get_partition_guard(&cmd, &enabled, &supported) || !supported) {
+        return nullptr;
+    }
+    // enabled, configured paths, resolved paths, missing paths, RO failures,
+    // boot bypass, strict mode.
+    jlong values[7] = {
+        static_cast<jlong>(enabled),
+        static_cast<jlong>(cmd.matched_count),
+        static_cast<jlong>(cmd.resolved_count),
+        static_cast<jlong>(cmd.missing_count),
+        static_cast<jlong>(cmd.ro_failures),
+        static_cast<jlong>(cmd.bypassed),
+        static_cast<jlong>((cmd.reserved[0] & KSU_PARTITION_GUARD_FLAG_STRICT) != 0),
+    };
+    jlongArray out = env->NewLongArray(7);
+    if (out) {
+        env->SetLongArrayRegion(out, 0, 7, values);
+    }
+    return out;
+}
+
+extern "C"
+JNIEXPORT jboolean JNICALL
+Java_me_weishu_kernelsu_Natives_setPartitionGuardEnabled(JNIEnv *env, jobject, jboolean enabled, jboolean strict) {
+    return set_partition_guard_enabled(enabled == JNI_TRUE, strict == JNI_TRUE);
+}
+
+extern "C"
 JNIEXPORT jint JNICALL
 Java_me_weishu_kernelsu_Natives_getVersion(JNIEnv *env, jobject) {
     // Generic KernelSU prctl replies do not establish XEC driver identity.

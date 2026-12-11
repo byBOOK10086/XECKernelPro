@@ -27,6 +27,8 @@ mod android {
     // Switch for the boot-state consistency pass (see bootstate.rs): the file
     // is absent on a fresh install, which means "enabled".
     pub const BOOTSTATE_FLAG_PATH: &str = concatcp!(WORKING_DIR, ".bootstate");
+    // Presence/"1" selects the strict partition-guard mode; missing means compatible.
+    pub const PARTITION_GUARD_STRICT_PATH: &str = concatcp!(WORKING_DIR, ".partition_guard_strict");
     pub const LIBADBROOT_PATH: &str = concatcp!(LIBRARY_DIR, "libadbroot.so");
 
     pub const DAEMON_LINK_PATH: &str = concatcp!(BINARY_DIR, "xudc");

@@ -271,7 +271,7 @@ fun ModulePagerMiuix(
 
     val backdrop = rememberBlurBackdrop(enableBlur)
     val blurActive = backdrop != null
-    val barColor = if (blurActive) Color.Transparent else colorScheme.surface.copy(alpha = 1f)
+    val barColor = Color.Transparent
 
     val loadingDialog = rememberLoadingDialog()
 
@@ -324,7 +324,7 @@ fun ModulePagerMiuix(
                     uiState.moduleList.size,
                     uiState.moduleList.count { it.enabled },
                 ),
-                statusActive = me.weishu.kernelsu.Natives.isFullFeatured(),
+                statusActive = me.weishu.kernelsu.Natives.isFullFeatured() || me.weishu.kernelsu.BuildConfig.PREVIEW_UNLOCK_ALL,
             ) {
                 searchStatus.TopAppBarAnim(backgroundColor = Color.Transparent) {
                     TopAppBar(
@@ -345,6 +345,7 @@ fun ModulePagerMiuix(
                                 }
                                 OverlayListPopup(
                                     show = showTopPopup.value,
+                                    enableWindowDim = false,
                                     popupPositionProvider = ListPopupDefaults.MenuPositionProvider,
                                     alignment = PopupPositionProvider.Align.TopEnd,
                                     onDismissRequest = {
@@ -500,7 +501,27 @@ fun ModulePagerMiuix(
         popupHost = {
             searchStatus.SearchPager(
                 onSearchStatusChange = actions.onSearchStatusChange,
-                defaultResult = {},
+                // 搜索框刚展开、还没输入时不能是一张空白纸；默认先展示当前
+                // 全部模块，输入后再换成过滤结果。
+                defaultResult = {
+                    val imeBottomPadding = WindowInsets.ime.asPaddingValues().calculateBottomPadding()
+                    ModuleList(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .overScrollVertical(),
+                        modules = uiState.moduleList,
+                        updateInfoMap = uiState.updateInfo,
+                        actions = actions,
+                        onModuleAddShortcut = ::onModuleAddShortcut,
+                        onLongPressModule = { module -> showModuleSheet(module) },
+                        contentPadding = PaddingValues(
+                            top = 6.dp,
+                            start = 0.dp,
+                            end = 0.dp,
+                            bottom = maxOf(bottomInnerPadding, imeBottomPadding),
+                        ),
+                    )
+                },
                 searchBarTopPadding = dynamicTopPadding,
             ) {
                 val imeBottomPadding = WindowInsets.ime.asPaddingValues().calculateBottomPadding()
@@ -584,7 +605,7 @@ fun ModulePagerMiuix(
                             Text(
                                 stringResource(R.string.module_empty),
                                 textAlign = TextAlign.Center,
-                                color = Color.Gray,
+                                color = Xc.colors.textMuted,
                             )
                         }
                     }

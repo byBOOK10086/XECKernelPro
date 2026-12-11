@@ -295,6 +295,46 @@ int get_uts_spoof(uid_t uid, std::string &release, std::string &version) {
     return 1;
 }
 
+bool get_partition_guard(struct ksu_partition_guard_cmd *cmd, bool *enabled, bool *supported) {
+    *cmd = {};
+    cmd->version = KSU_PARTITION_GUARD_VERSION;
+    // A successful GET_PARTITION_GUARD already proves the kernel implements the
+    // feature, and the reply carries the live enabled flag. The extra
+    // GET_FEATURE round-trip only added a failure mode (a transient ioctl error
+    // used to report the whole feature as unsupported).
+    if (ksuctl(KSU_IOCTL_GET_PARTITION_GUARD, cmd) != 0)
+        return false;
+    *enabled = cmd->enabled != 0;
+    *supported = true;
+    return true;
+}
+
+bool set_partition_guard_enabled(bool enabled, bool strict) {
+    struct ksu_partition_guard_cmd cmd = {};
+    struct ksu_partition_guard_cmd current = {};
+    bool current_enabled = false;
+    bool supported = false;
+    uint64_t mask = KSU_PARTITION_GUARD_DEFAULT_MASK;
+
+    cmd.version = KSU_PARTITION_GUARD_VERSION;
+    cmd.enabled = enabled ? 1 : 0;
+
+    // When the guard is already armed, reuse the live mask: a strict-mode
+    // switch must not trip the kernel's EBUSY mask-change guard, and a custom
+    // mask selected through the CLI must survive a manager-side re-set.
+    // Disabling reports the active mask for consistency; the kernel's disable
+    // path does not require it.
+    if (get_partition_guard(&current, &current_enabled, &supported) && supported &&
+        current.protected_mask != 0 && (!enabled || current_enabled)) {
+        mask = current.protected_mask;
+    }
+    cmd.protected_mask = mask;
+    if (enabled && strict) {
+        cmd.reserved[0] = KSU_PARTITION_GUARD_FLAG_STRICT;
+    }
+    return ksuctl(KSU_IOCTL_SET_PARTITION_GUARD, &cmd) == 0;
+}
+
 bool set_su_enabled(bool enabled) {
     struct ksu_set_feature_cmd cmd = {};
     cmd.feature_id = KSU_FEATURE_SU_COMPAT;

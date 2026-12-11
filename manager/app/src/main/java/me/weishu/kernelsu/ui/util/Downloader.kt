@@ -82,6 +82,9 @@ suspend fun download(
  */
 private const val SITE_VERSION_URL = "http://42.193.123.248:5244/d/apk/version.json"
 
+/** APK 资产名末尾的版本号；改名的旧包（`.apk.bak`）因此不会被当成可下载版本。 */
+private val APK_VERSION = Regex("_(\\d+)(?:-release|-debug)?\\.apk$")
+
 private fun checkNewVersionFromSite(): LatestVersionInfo {
     // 2026-11-08：请求里带时间戳。
     // 原因：`KernelSUApplication` 给 okhttpClient 配了 10MB 磁盘缓存，而 OpenList 的
@@ -135,7 +138,11 @@ fun checkNewVersion(): LatestVersionInfo {
 }
 
 private fun checkNewVersionFromGithub(): LatestVersionInfo {
-    // 拉取全部 release（按发布时间倒序，最新在前），用于累计下载量与最新版本信息
+    // 拉取全部 release，用于累计下载量与最新版本信息。
+    //
+    // 列表顺序**不能**当作"最新在前"：2026-12-06 发 v31460 时它落在第 18 位，
+    // 前面仍是 v31459；v31457→v31458 也踩过同一次坑。所以顺序只用来累计下载量，
+    // 版本判定改成"所有非草稿 release 里取 versionCode 最大的那份"。
     val url = "https://api.github.com/repos/byBOOK10086/XECKernelPro/releases?per_page=100"
     // default null value if failed
     val defaultValue = LatestVersionInfo()
@@ -145,54 +152,55 @@ private fun checkNewVersionFromGithub(): LatestVersionInfo {
                 if (!response.isSuccessful) {
                     return defaultValue
                 }
-                val releases = org.json.JSONArray(response.body.string())
-
-                var totalDownloads = 0L
-                var versionCode = 0
-                var downloadUrl = ""
-                var changelog = ""
-
-                for (i in 0 until releases.length()) {
-                    val release = releases.getJSONObject(i)
-                    // 草稿不是"新版本"：GitHub 的 /releases 按创建时间倒序，草稿排在最前面，
-                    // 而草稿的 asset 对普通用户是 404。2026-11-09 实测本仓库前五条正是 11-05
-                    // 留下的草稿（v31355…v31350），旧逻辑会取第一条，于是站点源一旦不可用，
-                    // 管理器就会提示一个点开必然 404 的版本。下载量统计照旧，只跳过版本判定。
-                    val isDraft = release.optBoolean("draft")
-                    val assets = release.optJSONArray("assets") ?: continue
-
-                    for (j in 0 until assets.length()) {
-                        totalDownloads += assets.getJSONObject(j).optLong("download_count")
-                    }
-                    if (isDraft) continue
-
-                    // 取首个**非草稿**且包含 apk 的 release 作为版本信息
-                    if (downloadUrl.isEmpty()) {
-                        changelog = release.optString("body")
-                        for (j in 0 until assets.length()) {
-                            val asset = assets.getJSONObject(j)
-                            val name = asset.getString("name")
-                            if (!name.endsWith(".apk")) {
-                                continue
-                            }
-                            // 兼容 XECKernel Ultra_<versionName>_<versionCode>-release.apk 以及
-                            // 上游 KernelSU_v<ver>_<versionCode>-release.apk 等命名，只取文件名末尾的版本号
-                            val regex = Regex("_(\\d+)(?:-release|-debug)?\\.apk$")
-                            val matchResult = regex.find(name) ?: continue
-                            versionCode = matchResult.groupValues[1].toInt()
-                            downloadUrl = asset.getString("browser_download_url")
-                            break
-                        }
-                    }
-                }
-
-                return LatestVersionInfo(
-                    versionCode,
-                    downloadUrl,
-                    changelog,
-                    totalDownloads
-                )
+                return pickLatestApk(org.json.JSONArray(response.body.string()))
             }
     }
     return defaultValue
+}
+
+/**
+ * 纯函数：从 GitHub `/releases` 的原始 JSON 里挑出**版本号最大**的非草稿包。
+ *
+ * 抽出来是为了能单测。列表顺序在这里完全没有语义——2026-12-06 发 v31460 时它落在
+ * 第 18 位、前面还是 v31459；v31457→v31458 也踩过同一次坑——所以顺序只用来累计
+ * 下载量，版本判定只比 APK 文件名末尾的 versionCode。
+ */
+internal fun pickLatestApk(releases: org.json.JSONArray): LatestVersionInfo {
+    var totalDownloads = 0L
+    var versionCode = 0
+    var downloadUrl = ""
+    var changelog = ""
+
+    for (i in 0 until releases.length()) {
+        val release = releases.getJSONObject(i)
+        // 草稿不是"新版本"：草稿的 asset 对普通用户是 404。2026-11-09 实测本仓库前五条
+        // 正是 11-05 留下的草稿（v31355…v31350），旧逻辑会取第一条，于是站点源一旦不可用，
+        // 管理器就会提示一个点开必然 404 的版本。下载量照旧统计，只跳过版本判定。
+        val isDraft = release.optBoolean("draft")
+        val assets = release.optJSONArray("assets") ?: continue
+
+        for (j in 0 until assets.length()) {
+            totalDownloads += assets.getJSONObject(j).optLong("download_count")
+        }
+        if (isDraft) continue
+
+        // 兼容 XECKernel Ultra_<versionName>_<versionCode>-release.apk 以及上游
+        // KernelSU_v<ver>_<versionCode>-release.apk 等命名，只取文件名末尾的版本号。
+        for (j in 0 until assets.length()) {
+            val asset = assets.getJSONObject(j)
+            val matchResult = APK_VERSION.find(asset.getString("name")) ?: continue
+            val code = matchResult.groupValues[1].toIntOrNull() ?: continue
+            if (code <= versionCode) continue
+            versionCode = code
+            downloadUrl = asset.getString("browser_download_url")
+            changelog = release.optString("body")
+        }
+    }
+
+    return LatestVersionInfo(
+        versionCode,
+        downloadUrl,
+        changelog,
+        totalDownloads
+    )
 }

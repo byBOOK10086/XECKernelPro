@@ -5,9 +5,9 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-    <!-- 不再声明 RECEIVE_BOOT_COMPLETED / REQUEST_INSTALL_PACKAGES：
-         两者都会被春秋 4.6.2 的 risk_app_components 当作 [gpi,receiver] 特征。
-         安装 APK 走 root pm install；开机自举改用 USER_UNLOCKED（不需要该权限）。 -->
+    <!-- Do not declare RECEIVE_BOOT_COMPLETED: a BOOT_COMPLETED receiver is a
+         known risk_app_components [gpi,receiver] signature. USER_UNLOCKED below
+         restores the hidden launcher without that permission. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
 
@@ -51,9 +51,10 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
 
-                <data
-                    android:mimeType="application/zip"
-                    android:scheme="content" />
+                <data android:scheme="content" />
+                <data android:mimeType="application/zip" />
+                <data android:mimeType="application/x-zip-compressed" />
+                <data android:mimeType="application/x-zip" />
             </intent-filter>
             <!-- ksu:// 深链 filter 已摘除（2026-10-26）：春秋检测按 manifest 里的 root 管理器
                  指纹（root_manager_intents）扫描 ksux 系 scheme；深链解析有独立 token 门禁，
@@ -105,20 +106,19 @@
             android:exported="false"
             android:foregroundServiceType="dataSync" />
 
-        <!-- 开机自举不再挂 BOOT_COMPLETED / RECEIVE_BOOT_COMPLETED（春秋会把
-             「声明了开机广播的 receiver」当作风险特征 receiver）。USER_UNLOCKED
-             在用户解锁后由系统直接投递，时序上比 BOOT_COMPLETED 更适合自动重放
-             （此时 zygote 与 /data 都已就绪），也无需任何权限。 -->
         <receiver
             android:name="com.xecpro.kernel.XecBootReceiver"
             android:exported="false"
             android:process=":magica_boot">
             <intent-filter>
                 <action android:name="android.intent.action.USER_UNLOCKED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
-            <intent-filter>
-                <action android:name="me.weishu.kernelsu.magica.LAUNCH" />
-            </intent-filter>
+            <!-- 不再声明 me.weishu.kernelsu.magica.LAUNCH：这是 Maple 3.0.0
+                 root_manager_identity 已知动作表里的第 4 项，而且本仓库没有任何
+                 发送方（ksud late-load 走 force-stop/重启，不广播这个 action）。
+                 开机恢复由 USER_UNLOCKED 覆盖；MY_PACKAGE_REPLACED 在管理器更新
+                 后恢复图标。两者都不需要 RECEIVE_BOOT_COMPLETED。 -->
         </receiver>
 
         <receiver

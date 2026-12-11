@@ -27,6 +27,13 @@ fun XcTheme(
     isAmoled: Boolean = false,
     theme: XcThemeData? = null,
     /**
+     * 运行期强调色覆盖（keyColor / Monet / 系统动态色）。
+     *
+     * 只对"默认外观"生效：用户装了自定义主题时，主题里的 accent 才是它自己的
+     * 设计语言，不能被系统取色悄悄改掉。
+     */
+    accentOverride: Color? = null,
+    /**
      * 组件不透明度的**额外**乘数（默认 1 = 不叠加）。
      *
      * 设置里那个「组件透明」开关走这一条，而不是去改主题包：主题是用户自己导入的资产，
@@ -36,14 +43,25 @@ fun XcTheme(
     content: @Composable () -> Unit,
 ) {
     val baseColors = remember(isDark, isAmoled, theme) {
-        theme?.colorsFor(isDark, isAmoled) ?: xcColorsFor(isDark, isAmoled)
+        // 自定义主题永远优先；没有主题时才落到内置外观。
+        // 内置外观走 MIUI 橙：这是 2026-11-18 定稿的 MIUI X 设计稿口径，
+        // 与墨绿那套（useMiuixOrange = false）的差别只有强调色一族。
+        theme?.colorsFor(isDark, isAmoled)
+            ?: xcColorsFor(isDark, isAmoled, useMiuixOrange = true)
+    }
+    val themedColors = remember(baseColors, theme, accentOverride) {
+        if (accentOverride != null && (theme == null || theme.isDefault)) {
+            baseColors.withAccent(accentOverride)
+        } else {
+            baseColors
+        }
     }
     // 2026-11-18 用户要求「所有底框变透明，也不要描边」：描边/分隔线统一用 glassRim，
     // 这里把它按同一个组件透明度乘数缩放 —— 滑杆到底（0）时 1px 边线和分隔线一起消失，
     // 半透明时边线跟着一起淡，不再出现"底色没了、框还在"的残影。
-    val colors = remember(baseColors, componentAlpha) {
+    val colors = remember(themedColors, componentAlpha) {
         val alpha = componentAlpha.coerceIn(0f, 1f)
-        if (alpha >= 1f) baseColors else baseColors.copy(glassRim = baseColors.glassRim.scaleAlpha(alpha))
+        if (alpha >= 1f) themedColors else themedColors.copy(glassRim = themedColors.glassRim.scaleAlpha(alpha))
     }
     // 形状/玻璃/动效是全局的：主题给什么用什么，不给就用默认。
     val shapes = theme?.shapes ?: XcShapesDefault
@@ -55,7 +73,12 @@ fun XcTheme(
             themeGlass.copy(surfaceAlpha = (themeGlass.surfaceAlpha * componentAlpha.coerceIn(0f, 1f)).coerceIn(0f, 1f))
         }
     }
+    val baseResources = me.weishu.kernelsu.data.theme.ThemeText.originalResources(androidx.compose.ui.platform.LocalResources.current)
+    val resources = remember(baseResources, theme?.textOverrides) {
+        me.weishu.kernelsu.data.theme.ThemeTextResources(baseResources, theme?.textOverrides.orEmpty())
+    }
     CompositionLocalProvider(
+        androidx.compose.ui.platform.LocalResources provides resources,
         LocalXcColors provides colors,
         LocalXcShapes provides shapes,
         LocalXcGlass provides glass,
@@ -71,7 +94,10 @@ fun XcTheme(
         // 之后所有 `xcDuration()` / `xcSpec()` 读 local —— 避免每个调用点各注册一个观察者。
         LocalXcReducedMotion provides rememberReducedMotion(),
         LocalXcElevations provides XcElevationsDefault,
-        LocalXcTypography provides XcTypographyDefault,
+        // 主题内嵌字体优先；未指定时才使用本机字体预设。
+        LocalXcTypography provides XcTypographyDefault.withFont(
+            theme?.fontFamily ?: me.weishu.kernelsu.ui.theme.ThemeFonts.current,
+        ),
         content = content,
     )
 }

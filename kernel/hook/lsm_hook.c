@@ -73,6 +73,35 @@ static int ksu_lsm_hook_patch_slot(void **slot, void *value)
     return ret;
 }
 
+/* Walk a slot's current replacement back through every tracked KernelSU hook
+ * until the real LSM handler is reached. One level is not enough once two
+ * features share a target (A -> B -> SELinux), and the install path needs the
+ * real handler to match its target symbol. Caller holds ksu_lsm_hook_lock. */
+static void *ksu_lsm_hook_resolve_origin(void *fn)
+{
+    int depth;
+
+    if (!fn)
+        return NULL;
+
+    for (depth = 0; depth <= ksu_lsm_hook_count; depth++) {
+        bool found = false;
+        int i;
+
+        for (i = 0; i < ksu_lsm_hook_count; i++) {
+            if (ksu_lsm_hook_entries[i].hook->replacement == fn) {
+                fn = ksu_lsm_hook_entries[i].hook->original;
+                found = true;
+                break;
+            }
+        }
+        if (!found)
+            break;
+    }
+
+    return fn;
+}
+
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 12, 0)
 typedef void (*ksu_static_call_update_t)(struct static_call_key *key, void *tramp, void *func);
 
@@ -180,6 +209,7 @@ int ksu_lsm_hook(struct ksu_lsm_hook *hook)
     for (i = 0; i < scalls_count; i++) {
         struct lsm_static_call *scall = &scalls[i];
         void **slot;
+        void *actual_origin;
         void *current_origin;
 
         entry = READ_ONCE(scall->hl);
@@ -187,17 +217,10 @@ int ksu_lsm_hook(struct ksu_lsm_hook *hook)
             continue;
 
         slot = (void **)((char *)entry + hook->hook_offset);
-        current_origin = READ_ONCE(*slot);
+        actual_origin = READ_ONCE(*slot);
+        current_origin = ksu_lsm_hook_resolve_origin(actual_origin);
 
-        int j;
-        for (j = 0; j < ksu_lsm_hook_count; j++) {
-            if (ksu_lsm_hook_entries[j].hook->replacement == current_origin) {
-                current_origin = ksu_lsm_hook_entries[j].hook->original;
-                break;
-            }
-        }
-
-        if (current_origin == hook->replacement) {
+        if (actual_origin == hook->replacement) {
             ret = -EALREADY;
             goto out_unlock;
         }
@@ -206,13 +229,16 @@ int ksu_lsm_hook(struct ksu_lsm_hook *hook)
             continue;
         }
 
-        pr_info("found slot %ld orig %pSb\n", i, current_origin);
+        pr_info("found slot %ld orig %pSb\n", i, actual_origin);
 
         if (!hook->offset) {
             selected_entry = entry;
             selected_scall = scall;
             selected_slot = slot;
-            selected_origin = current_origin;
+            /* Stack on the function currently occupying the slot, which may
+             * already be another KernelSU replacement. The replacement calls
+             * this previous handler through hook->original. */
+            selected_origin = actual_origin;
         } else {
             size_t hook_idx = (i / lsm_max_cnt + hook->offset) * lsm_max_cnt;
             if (hook_idx >= scalls_count) {
@@ -224,20 +250,20 @@ int ksu_lsm_hook(struct ksu_lsm_hook *hook)
             entry = READ_ONCE(scall->hl);
             if (entry) {
                 slot = (void **)((char *)entry + hook->hook_offset);
-                current_origin = READ_ONCE(*slot);
+                actual_origin = READ_ONCE(*slot);
             } else {
-                current_origin = NULL;
+                actual_origin = NULL;
             }
-            pr_info("found real slot %ld orig %pSb\n", i, current_origin);
+            pr_info("found real slot %ld orig %pSb\n", i, actual_origin);
 
-            if (current_origin == hook->replacement) {
+            if (actual_origin == hook->replacement) {
                 ret = -EALREADY;
                 goto out_unlock;
             }
             selected_entry = entry;
             selected_scall = scall;
             selected_slot = slot;
-            selected_origin = current_origin;
+            selected_origin = actual_origin;
         }
         break;
     }
@@ -296,15 +322,9 @@ int ksu_lsm_hook(struct ksu_lsm_hook *hook)
     for (; head < head_end; head++) {
         hlist_for_each_entry (entry, head, list) {
             void **slot = (void **)((char *)entry + hook->hook_offset);
-            void *current_origin = READ_ONCE(*slot);
-            int j;
-            for (j = 0; j < ksu_lsm_hook_count; j++) {
-                if (ksu_lsm_hook_entries[j].hook->replacement == current_origin) {
-                    current_origin = ksu_lsm_hook_entries[j].hook->original;
-                    break;
-                }
-            }
-            if (current_origin == hook->replacement) {
+            void *actual_origin = READ_ONCE(*slot);
+            void *current_origin = ksu_lsm_hook_resolve_origin(actual_origin);
+            if (actual_origin == hook->replacement) {
                 ret = -EALREADY;
                 goto out_unlock;
             }
@@ -313,7 +333,9 @@ int ksu_lsm_hook(struct ksu_lsm_hook *hook)
                         (unsigned long)head - heads_addr, hook->head_offset);
                 selected_entry = entry;
                 selected_slot = slot;
-                selected_origin = current_origin;
+                /* Keep the current handler as the predecessor instead of
+                 * flattening the chain back to SELinux's original. */
+                selected_origin = actual_origin;
                 break;
             }
         }
@@ -396,6 +418,10 @@ out_unlock:
 void ksu_lsm_unhook(struct ksu_lsm_hook *hook)
 {
     void **slot;
+    void *slot_value;
+    bool on_top;
+    int i;
+
     mutex_lock(&ksu_lsm_hook_lock);
 
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 12, 0)
@@ -418,25 +444,47 @@ void ksu_lsm_unhook(struct ksu_lsm_hook *hook)
         pr_info("unhook patch slot\n");
     }
 #endif
-    if (ksu_lsm_hook_patch_slot(slot, hook->original)) {
-        pr_err("lsm_hook: failed to restore %s\n", hook->head_name ?: "unknown");
-        mutex_unlock(&ksu_lsm_hook_lock);
-        return;
-    }
+    slot_value = READ_ONCE(*slot);
+    on_top = slot_value == hook->replacement;
+
+    if (on_top) {
+        if (ksu_lsm_hook_patch_slot(slot, hook->original)) {
+            pr_err("lsm_hook: failed to restore %s\n", hook->head_name ?: "unknown");
+            mutex_unlock(&ksu_lsm_hook_lock);
+            return;
+        }
 
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 12, 0)
-    if (ksu_lsm_hook_update_scall(hook->scall, hook->original)) {
-        if (ksu_lsm_hook_patch_slot(slot, hook->replacement))
-            pr_err("lsm_hook: failed to reapply %s after static call restore failure\n", hook->head_name ?: "unknown");
-        mutex_unlock(&ksu_lsm_hook_lock);
-        return;
-    }
+        if (ksu_lsm_hook_update_scall(hook->scall, hook->original)) {
+            if (ksu_lsm_hook_patch_slot(slot, hook->replacement))
+                pr_err("lsm_hook: failed to reapply %s after static call restore failure\n", hook->head_name ?: "unknown");
+            mutex_unlock(&ksu_lsm_hook_lock);
+            return;
+        }
 #endif
+    }
+
+    /* If another replacement was stacked above us, splice us out of its call
+     * chain instead of restoring the slot underneath it. This is what makes
+     * disabling one feature safe while a later feature remains armed. */
+    for (i = 0; i < ksu_lsm_hook_count; i++) {
+        struct ksu_lsm_hook *other = ksu_lsm_hook_entries[i].hook;
+
+        if (other == hook)
+            continue;
+        if (other->original == hook->replacement)
+            other->original = hook->original;
+    }
 
     synchronize_rcu();
-    pr_info("lsm_hook: restored %s hook slot %px to %px\n", hook->head_name ?: "unknown", slot, hook->original);
+    pr_info("lsm_hook: %s %s (slot %px, on_top=%d)\n", on_top ? "restored" : "unlinked",
+            hook->head_name ?: "unknown", slot, on_top ? 1 : 0);
     ksu_lsm_hook_untrack(hook);
     hook->entry = NULL;
+    /* The predecessor is only meaningful for this installation. Leaving it set
+     * would make a later ksu_lsm_hook() treat a stale replacement as its target
+     * symbol instead of resolving the real handler afresh. */
+    hook->original = NULL;
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 12, 0)
     hook->scall = NULL;
 #endif

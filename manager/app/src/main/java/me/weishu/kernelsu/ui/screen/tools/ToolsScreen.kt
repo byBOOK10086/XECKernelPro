@@ -16,17 +16,28 @@ package me.weishu.kernelsu.ui.screen.tools
  * 不再一组一张卡；评分卡从雷达改成"大数字 + 九格"。
  */
 import android.content.Intent
+import android.widget.Toast
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.add
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.runtime.Composable
@@ -49,7 +60,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import me.weishu.kernelsu.R
 import me.weishu.kernelsu.privilege.StealthEntrance
-import me.weishu.kernelsu.ui.MainPagerBus
 import me.weishu.kernelsu.ui.component.dialog.rememberConfirmDialog
 import me.weishu.kernelsu.ui.design.panel.Xc8Chevron
 import me.weishu.kernelsu.ui.design.panel.Xc8Panel
@@ -57,6 +67,7 @@ import me.weishu.kernelsu.ui.design.panel.Xc8Row
 import me.weishu.kernelsu.ui.design.panel.Xc8SectionLabel
 import me.weishu.kernelsu.ui.design.panel.Xc8Switch
 import me.weishu.kernelsu.ui.navigation3.LocalNavigator
+import me.weishu.kernelsu.ui.navigation3.Route
 import me.weishu.kernelsu.ui.screen.settings.PifSection
 import me.weishu.kernelsu.ui.viewmodel.HomeViewModel
 import me.weishu.kernelsu.ui.webui.OmyWebUIActivity
@@ -84,23 +95,29 @@ fun ToolsScreen() {
     val homeState by homeViewModel.uiState.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { homeViewModel.refresh() }
 
+    var showVendorKeys by rememberSaveable { mutableStateOf(false) }
     var showKeyboxPool by rememberSaveable { mutableStateOf(false) }
     var stealthOn by rememberSaveable { mutableStateOf(false) }
-    var stealthBusy by rememberSaveable { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    var stealthBusy by remember { mutableStateOf(false) }
     val showStealthConfirm = rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         stealthOn = StealthEntrance.isIconHidden(context)
     }
-    val stealthConfirm = rememberConfirmDialog(
-        onConfirm = {
-            stealthBusy = true
-            Thread {
-                val ok = StealthEntrance.enable(context)
-                stealthOn = ok
-                stealthBusy = false
-            }.start()
+    fun changeStealth(enable: Boolean) {
+        if (stealthBusy) return
+        stealthBusy = true
+        scope.launch {
+            try {
+                val ok = withContext(Dispatchers.IO) {
+                    runCatching { if (enable) StealthEntrance.enable(context) else StealthEntrance.disable(context) }.getOrDefault(false)
+                }
+                stealthOn = StealthEntrance.isIconHidden(context)
+                if (!ok) Toast.makeText(context, R.string.stealth_change_failed, Toast.LENGTH_LONG).show()
+            } finally { stealthBusy = false }
         }
-    )
+    }
+    val stealthConfirm = rememberConfirmDialog(onConfirm = { changeStealth(true) })
     if (showStealthConfirm.value) {
         stealthConfirm.showConfirm(
             title = stringResource(id = R.string.stealth_title),
@@ -116,12 +133,7 @@ fun ToolsScreen() {
         if (want) {
             showStealthConfirm.value = true
         } else if (!stealthBusy) {
-            stealthBusy = true
-            Thread {
-                StealthEntrance.disable(context)
-                stealthOn = false
-                stealthBusy = false
-            }.start()
+            changeStealth(false)
         }
     }
 
@@ -157,7 +169,12 @@ fun ToolsScreen() {
                 .overScrollVertical()
                 .nestedScroll(scrollBehavior.nestedScrollConnection)
                 .padding(horizontal = 22.dp),
-            contentPadding = innerPadding,
+            contentPadding = PaddingValues(
+                top = innerPadding.calculateTopPadding(),
+                start = innerPadding.calculateStartPadding(LocalLayoutDirection.current),
+                end = innerPadding.calculateEndPadding(LocalLayoutDirection.current),
+                bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 12.dp,
+            ),
             overscrollEffect = null,
         ) {
             item {
@@ -165,11 +182,9 @@ fun ToolsScreen() {
                     modifier = Modifier.padding(top = 4.dp, bottom = 16.dp),
                 ) {
                     // 结论先于工具：评分是"该修哪一项"的诊断入口，点它直接去检测页看九项明细。
-                    // 2026-11-09：底栏不再常驻「检测」，这里是它唯一的入口。跨路由切页
-                    // 走 MainPagerBus（有界事件通道），不再读 LocalMainPagerState（P0 源）。
+                    // 检测页已降级为二级页面：点评分卡直接压栈进入，不再切主 pager。
                     XecScoreCard(state = homeState) {
-                        MainPagerBus.jumpTo(3)
-                        navigator.pop()
+                        navigator.push(Route.Detect)
                     }
 
                     Xc8SectionLabel(
@@ -178,10 +193,25 @@ fun ToolsScreen() {
                     )
                     Xc8Panel {
                         Xc8Row(
+                            title = stringResource(R.string.vendor_keys_title),
+                            subtitle = stringResource(R.string.vendor_keys_summary),
+                            leading = Icons.Rounded.Key,
+                            onClick = { showVendorKeys = true },
+                            trailing = { Xc8Chevron() },
+                        )
+                        Xc8Row(
                             title = "收集密钥池",
                             subtitle = "获取上游密钥、查看时间并选择应用",
                             leading = Icons.Rounded.Key,
                             onClick = { showKeyboxPool = true },
+                            trailing = { Xc8Chevron() },
+                        )
+                        // HMA-OSS 是模块侧工具，归工具箱；设置页不再重复放一份。
+                        Xc8Row(
+                            title = stringResource(R.string.hma_oss_title),
+                            subtitle = stringResource(R.string.hma_oss_summary),
+                            leading = Icons.Rounded.Apps,
+                            onClick = { navigator.push(Route.HmaOss) },
                             trailing = { Xc8Chevron() },
                         )
                         Xc8Row(
@@ -220,5 +250,6 @@ fun ToolsScreen() {
         }
     }
 
+    if (showVendorKeys) VendorKeyDialog(onDismiss = { showVendorKeys = false })
     if (showKeyboxPool) KeyboxPoolDialog(onDismiss = { showKeyboxPool = false })
 }

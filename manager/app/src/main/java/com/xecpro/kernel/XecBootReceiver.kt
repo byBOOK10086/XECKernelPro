@@ -2,24 +2,28 @@ package com.xecpro.kernel
 
 import android.content.Context
 import android.content.Intent
-import com.topjohnwu.superuser.Shell
+import android.util.Log
 import me.weishu.kernelsu.magica.BootCompletedReceiver
 import me.weishu.kernelsu.privilege.StealthEntrance
-import me.weishu.kernelsu.ui.util.getKsuDaemonPath
 
+/**
+ * Restores the hidden launcher without requiring RECEIVE_BOOT_COMPLETED.
+ *
+ * USER_UNLOCKED is delivered after CE storage is ready and does not need the
+ * boot permission; MY_PACKAGE_REPLACED covers manager updates. Declaring a
+ * BOOT_COMPLETED receiver here used to be a detector signature
+ * (risk_app_components [gpi,receiver]) that this project had deliberately
+ * removed, so do not add it back.
+ */
 class XecBootReceiver : BootCompletedReceiver() {
-
     override fun onReceive(context: Context, intent: Intent) {
-        super.onReceive(context, intent)
-        // ksud 在 boot-completed 里 spawn 的 stealth watcher 会被 init 的
-        // cgroup 清理带走（真机复验：日志有 device(s) 但随后进程消失）。
-        // 管理器进程由系统广播稳定唤起，USER_UNLOCKED 时补拉一次守卫。
-        if (intent.action == Intent.ACTION_USER_UNLOCKED && StealthEntrance.isIconHidden(context)) {
-            Thread {
-                runCatching {
-                    Shell.cmd("${getKsuDaemonPath()} stealth ensure").exec()
+        when (intent.action) {
+            Intent.ACTION_USER_UNLOCKED,
+            Intent.ACTION_MY_PACKAGE_REPLACED ->
+                if (!StealthEntrance.restoreIcon(context)) {
+                    Log.e("StealthRecovery", "Could not restore launcher")
                 }
-            }.start()
         }
+        super.onReceive(context, intent)
     }
 }

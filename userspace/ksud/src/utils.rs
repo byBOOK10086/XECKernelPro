@@ -163,15 +163,6 @@ pub fn is_safe_mode() -> bool {
     safemode
 }
 
-pub fn get_zip_uncompressed_size(zip_path: &str) -> Result<u64> {
-    let mut zip = zip::ZipArchive::new(std::fs::File::open(zip_path)?)?;
-    let mut total: u64 = 0;
-    for i in 0..zip.len() {
-        total += zip.by_index(i)?.size();
-    }
-    Ok(total)
-}
-
 pub fn switch_mnt_ns(pid: i32) -> Result<()> {
     use rustix::{
         fd::AsFd,
@@ -457,6 +448,8 @@ pub fn install(libadbroot: Option<PathBuf>, data_path: Option<PathBuf>) -> Resul
 
 pub fn uninstall(package_name: &str) -> Result<()> {
     if Path::new(defs::MODULE_DIR).exists() {
+        let _mutation_lock = module::lock_install_mutations()?;
+        module::recover_install_guards()?;
         println!("- Uninstall modules..");
         module::uninstall_all_modules()?;
         module::prune_modules()?;

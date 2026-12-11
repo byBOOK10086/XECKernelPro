@@ -1,0 +1,27 @@
+name: Keybox validation regressions
+
+on:
+  push:
+    paths:
+      - 'third_party/tricky-addon-enhanced/rust/src/keybox/validate.rs'
+      - 'third_party/tricky-addon-enhanced/rust/src/keybox/roots/**'
+      - 'tests/keybox-validation/**'
+      - '.github/workflows/keybox-validation.yml'
+  pull_request:
+    paths:
+      - 'third_party/tricky-addon-enhanced/rust/src/keybox/validate.rs'
+      - 'third_party/tricky-addon-enhanced/rust/src/keybox/roots/**'
+      - 'tests/keybox-validation/**'
+      - '.github/workflows/keybox-validation.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  regression:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo test --manifest-path tests/keybox-validation/Cargo.toml --locked
