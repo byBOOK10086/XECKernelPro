@@ -68,7 +68,7 @@ fn check_run_script(staged_dir: &Path, script: &str) -> Result<Option<PathBuf>> 
     Ok(Some(relative))
 }
 
-fn check(module_id: &str, is_metamodule: bool, request: &Request) -> Result<Option<PathBuf>> {
+pub fn check(module_id: &str, is_metamodule: bool, request: &Request) -> Result<Option<PathBuf>> {
     if is_metamodule {
         bail!("metamodules are always applied at boot");
     }
@@ -83,54 +83,17 @@ fn check(module_id: &str, is_metamodule: bool, request: &Request) -> Result<Opti
 
 /// Move the live module dir out of the way. Running processes and existing mounts may still
 /// reference it, so it is only deleted on the next boot.
-fn stash(live_dir: &Path, module_id: &str) -> Result<PathBuf> {
+pub fn stash(live_dir: &Path, module_id: &str) -> Result<()> {
     ensure_dir_exists(defs::HOT_INSTALL_TRASH_DIR)?;
     let nanos = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| d.as_nanos());
     let target = Path::new(defs::HOT_INSTALL_TRASH_DIR).join(format!("{module_id}.{nanos}"));
-    // Never delete the live dir here: on failure the regular update path still needs it
-    rename(live_dir, &target).with_context(|| format!("Failed to move {}", live_dir.display()))?;
-    Ok(target)
+    rename(live_dir, &target).with_context(|| format!("Failed to move {}", live_dir.display()))
 }
 
-fn swap(module_id: &str) -> Result<()> {
-    let staged_dir = Path::new(defs::MODULE_UPDATE_DIR).join(module_id);
-    let live_dir = Path::new(defs::MODULE_DIR).join(module_id);
-
-    let stashed = if live_dir.exists() {
-        Some(stash(&live_dir, module_id)?)
-    } else {
-        None
-    };
-
-    if let Err(e) = rename(&staged_dir, &live_dir) {
-        // Put the old dir back so the regular update-on-reboot path still works
-        if let Some(old) = stashed
-            && let Err(e) = rename(&old, &live_dir)
-        {
-            warn!("Failed to restore {}: {e}", live_dir.display());
-        }
-        return Err(e).with_context(|| format!("Failed to move {}", staged_dir.display()));
-    }
-    Ok(())
-}
-
-/// Try to apply the staged module right away. Returns false if the caller should fall back to
-/// the regular update-on-reboot path.
-pub fn apply(module_id: &str, is_metamodule: bool, request: &Request) -> bool {
-    println!("- Hot install requested");
-
-    let run_script = match check(module_id, is_metamodule, request)
-        .and_then(|script| swap(module_id).map(|()| script))
-    {
-        Ok(script) => script,
-        Err(e) => {
-            println!("- Hot install skipped: {e:#}");
-            println!("- Reboot to apply the module");
-            return false;
-        }
-    };
+/// Run the optional actions after the new live directory has been committed.
+pub fn finish(module_id: &str, run_script: Option<PathBuf>) {
     info!("Module {module_id} hot installed");
 
     let live_dir = Path::new(defs::MODULE_DIR).join(module_id);
@@ -180,8 +143,6 @@ pub fn apply(module_id: &str, is_metamodule: bool, request: &Request) -> bool {
             println!("! {e:#}");
         }
     }
-
-    true
 }
 
 /// Drop module dirs replaced by hot installs during the previous boot. The trash is renamed

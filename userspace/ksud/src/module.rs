@@ -726,6 +726,12 @@ pub fn regenerate_preinit() -> Result<()> {
     rc.and(preinit)
 }
 
+pub fn refresh_preinit() -> Result<()> {
+    let _mutation_lock = lock_install_mutations()?;
+    recover_install_guards()?;
+    regenerate_preinit()
+}
+
 // External to MODPATH, which installer.sh deletes. Caller serializes mutations.
 const INSTALL_GUARD_ROOT: &str = "/data/adb/ksu/install_guard";
 pub struct InstallMutationLock(std::fs::File);
@@ -756,6 +762,8 @@ impl Drop for InstallMutationLock {
     }
 }
 const INSTALL_META: [&str; 4] = ["module.prop", "disable", "remove", "update"];
+const HOT_SWAP: &str = "hot-swap";
+const HOT_LIVE: &str = "hot-live";
 fn guard_exists(path: &Path) -> Result<bool> {
     match std::fs::symlink_metadata(path) {
         Ok(_) => Ok(true),
@@ -764,6 +772,11 @@ fn guard_exists(path: &Path) -> Result<bool> {
     }
 }
 fn retire_guard(dir: &Path) -> Result<()> {
+    let old_live = dir.join(HOT_LIVE);
+    if guard_exists(&old_live)? {
+        let id = dir.file_name().and_then(std::ffi::OsStr::to_str);
+        hot_install::stash(&old_live, id.context("invalid hot install journal name")?)?;
+    }
     let gc = dir.with_file_name(format!(
         ".gc-{}",
         dir.file_name().unwrap().to_string_lossy()
@@ -777,14 +790,47 @@ fn retire_guard(dir: &Path) -> Result<()> {
     remove_dir_all(gc)?;
     Ok(())
 }
+fn restore_hot_swap(dir: &Path, stage: &Path, live: &Path) -> Result<()> {
+    let marker = dir.join(HOT_SWAP);
+    if !guard_exists(&marker)? {
+        return Ok(());
+    }
+    let old_live = dir.join(HOT_LIVE);
+    // A missing stage means the new tree already moved into the live path.
+    // Undo that rename before putting the old live tree back.
+    if !guard_exists(stage)? {
+        rename(live, stage).context("return interrupted hot install to staging")?;
+    }
+    if guard_exists(&old_live)? {
+        ensure!(
+            !guard_exists(live)?,
+            "unexpected live tree during hot install recovery"
+        );
+        rename(old_live, live).context("restore old hot install tree")?;
+    }
+    sync_hot_swap_dirs(dir, stage, live)?;
+    std::fs::remove_file(marker)?;
+    File::open(dir)?.sync_all()?;
+    Ok(())
+}
+
+fn sync_hot_swap_dirs(dir: &Path, stage: &Path, live: &Path) -> Result<()> {
+    File::open(dir)?.sync_all()?;
+    File::open(stage.parent().context("missing module staging parent")?)?.sync_all()?;
+    File::open(live.parent().context("missing live module parent")?)?.sync_all()?;
+    Ok(())
+}
+
 fn restore_install_guard(dir: &Path, stage: &Path, live: &Path) -> Result<()> {
     if guard_exists(&dir.join("done"))? || !guard_exists(&dir.join("prepared"))? {
         return retire_guard(dir);
     }
+    // Older versions did not record the location of a displaced live tree.
     ensure!(
         !guard_exists(&dir.join("hot"))? || guard_exists(stage)?,
         "interrupted hot install; preserving live, backup and journal for manual recovery"
     );
+    restore_hot_swap(dir, stage, live)?;
     let pending = dir.join("pending");
     if guard_exists(&pending)? {
         if guard_exists(stage)? {
@@ -865,13 +911,33 @@ impl InstallGuard {
         Ok(guard)
     }
     fn commit(&mut self) -> Result<()> {
+        let hot_swap = guard_exists(&self.dir.join(HOT_SWAP))?;
         ensure_file_exists(self.dir.join("done"))?;
         self.done = true;
+        if hot_swap {
+            File::open(&self.dir)?.sync_all()?;
+        }
         // Failure here leaves a done journal, safe for later cleanup.
         if let Err(e) = retire_guard(&self.dir) {
             warn!("installed successfully; guard cleanup deferred: {e:#}");
         }
         Ok(())
+    }
+
+    fn swap_hot(&self) -> Result<()> {
+        ensure!(
+            self.stage.is_dir(),
+            "staged hot install directory disappeared"
+        );
+        let marker = self.dir.join(HOT_SWAP);
+        ensure_file_exists(&marker)?;
+        File::open(&self.dir)?.sync_all()?;
+        if guard_exists(&self.live)? {
+            rename(&self.live, self.dir.join(HOT_LIVE)).context("save old hot install tree")?;
+            sync_hot_swap_dirs(&self.dir, &self.stage, &self.live)?;
+        }
+        rename(&self.stage, &self.live).context("activate staged hot install")?;
+        sync_hot_swap_dirs(&self.dir, &self.stage, &self.live)
     }
 }
 impl Drop for InstallGuard {
@@ -883,6 +949,7 @@ impl Drop for InstallGuard {
         }
     }
 }
+
 fn staged_install_incomplete(id: &std::ffi::OsStr) -> bool {
     let dir = Path::new(INSTALL_GUARD_ROOT).join(id);
     guard_exists(&dir).unwrap_or(true) && !guard_exists(&dir.join("done")).unwrap_or(false)
@@ -1204,17 +1271,31 @@ fn install_module_to_system(zip: &str) -> Result<String> {
     println!("- Running module installer");
     exec_install_script(zip, is_metamodule, module_id)?;
 
-    ensure_file_exists(install_guard.dir.join("hot"))?;
-    if let Some(request) = hot_install::take_request(&updated_dir)
-        && hot_install::apply(module_id, is_metamodule, &request)
-    {
-        install_guard.commit()?;
-        println!("- Module installed successfully, no reboot required!");
-        info!("Module {module_id} installed successfully!");
-        return Ok(module_id.to_owned());
+    if let Some(request) = hot_install::take_request(&updated_dir) {
+        println!("- Hot install requested");
+        match hot_install::check(module_id, is_metamodule, &request)
+            .and_then(|script| install_guard.swap_hot().map(|()| script))
+        {
+            Ok(script) => {
+                install_guard.commit()?;
+                hot_install::finish(module_id, script);
+                println!("- Module installed successfully, no reboot required!");
+                info!("Module {module_id} installed successfully!");
+                return Ok(module_id.to_owned());
+            }
+            Err(error) => {
+                restore_hot_swap(
+                    &install_guard.dir,
+                    &install_guard.stage,
+                    &install_guard.live,
+                )
+                .with_context(|| format!("recover failed hot install ({error:#})"))?;
+                println!("- Hot install skipped: {error:#}");
+                println!("- Reboot to apply the module");
+            }
+        }
     }
 
-    std::fs::remove_file(install_guard.dir.join("hot"))?;
     let module_dir = Path::new(MODULE_DIR).join(module_id);
     // A metamodule doing its own hot install may have moved the marker into the live dir
     std::fs::remove_file(module_dir.join(defs::HOT_INSTALL_MARKER)).ok();
@@ -1662,4 +1743,83 @@ pub fn get_managed_features() -> Result<HashMap<String, Vec<String>>> {
     })?;
 
     Ok(managed_features_map)
+}
+
+#[cfg(test)]
+mod install_guard_tests {
+    use super::*;
+
+    fn interrupted_hot_install(moves: u8, had_live: bool, had_pending: bool) -> Result<()> {
+        let fixture = tempfile::tempdir()?;
+        let stage_parent = fixture.path().join("staging");
+        let live_parent = fixture.path().join("modules");
+        let dir = fixture.path().join("journal");
+        let live = live_parent.join("sample");
+        let stage = stage_parent.join("sample");
+        for path in [&dir, &stage, &live] {
+            std::fs::create_dir_all(path)?;
+        }
+        ensure_file_exists(dir.join("prepared"))?;
+        ensure_file_exists(dir.join(HOT_SWAP))?;
+        std::fs::write(stage.join("payload"), "new")?;
+        std::fs::write(live.join("module.prop"), "new metadata")?;
+        if had_live {
+            ensure_file_exists(dir.join("had-live"))?;
+            std::fs::write(dir.join("module.prop"), "old metadata")?;
+            std::fs::write(live.join("payload"), "old live")?;
+        }
+        if had_pending {
+            ensure_file_exists(dir.join("had-pending"))?;
+            let pending = dir.join("pending");
+            std::fs::create_dir(&pending)?;
+            std::fs::write(pending.join("payload"), "old pending")?;
+        }
+        if moves >= 1 {
+            rename(&live, dir.join(HOT_LIVE))?;
+        }
+        if moves == 2 {
+            rename(&stage, &live)?;
+        }
+
+        restore_install_guard(&dir, &stage, &live)?;
+        assert!(!dir.exists());
+        if had_live {
+            assert_eq!(std::fs::read_to_string(live.join("payload"))?, "old live");
+            assert_eq!(
+                std::fs::read_to_string(live.join("module.prop"))?,
+                "old metadata"
+            );
+        } else {
+            assert!(!live.exists());
+        }
+        if had_pending {
+            assert_eq!(
+                std::fs::read_to_string(stage.join("payload"))?,
+                "old pending"
+            );
+        } else {
+            assert!(!stage.exists());
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn hot_install_recovery_before_first_rename() -> Result<()> {
+        interrupted_hot_install(0, true, true)
+    }
+
+    #[test]
+    fn hot_install_recovery_between_renames() -> Result<()> {
+        interrupted_hot_install(1, true, true)
+    }
+
+    #[test]
+    fn hot_install_recovery_after_activation() -> Result<()> {
+        interrupted_hot_install(2, true, true)
+    }
+
+    #[test]
+    fn hot_install_recovery_after_first_install() -> Result<()> {
+        interrupted_hot_install(2, false, false)
+    }
 }

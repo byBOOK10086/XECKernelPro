@@ -7,7 +7,6 @@ use log::{LevelFilter, error, info};
 
 use crate::boot_patch::{BootPatchArgs, BootRestoreArgs};
 use crate::lkm_image::BootPatchV2Args;
-use crate::module::regenerate_preinit;
 #[cfg(target_arch = "aarch64")]
 use crate::susfs;
 use crate::{
@@ -1358,7 +1357,7 @@ pub fn run() -> Result<()> {
             }),
         },
         Commands::Initrc { command } => match command {
-            Initrc::Refresh => regenerate_preinit(),
+            Initrc::Refresh => module::refresh_preinit(),
         },
         #[cfg(target_os = "android")]
         Commands::Stealth { command } => crate::stealth::handle(command),
