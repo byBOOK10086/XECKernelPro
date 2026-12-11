@@ -107,7 +107,7 @@ pub struct BootFacts<'a> {
     pub current_boot_id: &'a str,
     /// 当前内核跑在另一个槽位（A/B 回退），刷进去的镜像根本没起来。
     pub slot_fallback: bool,
-    /// `confirm_flash()` 在刷写当时回读分区，确认写入确实落盘了。
+    /// 刷写事务在写入后回读分区，确认写入确实落盘了。
     pub write_verified: bool,
     pub probe: TargetProbe,
     pub unhealthy_boots: u32,
@@ -187,23 +187,6 @@ fn decide_observed(facts: &BootFacts<'_>) -> Decision {
     } else {
         Decision::CountUnhealthy
     }
-}
-
-/// force 重刷时，能不能沿用上一次未确认事务为这个分区留下的备份当回滚基线。
-///
-/// 只认“同一分区 + 同一槽位 + 备份文件仍然完整”。上一笔事务的备份是刷写前那一刻
-/// 的镜像（当时正从它启动），也就是最后一份已知能开机的状态；当前分区里则可能是
-/// 上一次刚写进去、还没被任何一次启动验证过的镜像。用后者当基线会把救援目标从
-/// “确定能开机”降级成“从未启动过”—— 那正是“回滚后还是回到上一个内核”的来源。
-#[must_use]
-pub fn baseline_reusable(
-    previous_partition: &str,
-    previous_suffix: &str,
-    partition: &str,
-    suffix: &str,
-    backup_intact: bool,
-) -> bool {
-    previous_partition == partition && previous_suffix == suffix && backup_intact
 }
 
 #[cfg(test)]
@@ -359,11 +342,4 @@ mod tests {
         assert_eq!(decide(input), Decision::Restore);
     }
 
-    #[test]
-    fn force_baseline_requires_same_partition_slot_and_an_intact_backup() {
-        assert!(baseline_reusable("boot", "_a", "boot", "_a", true));
-        assert!(!baseline_reusable("boot", "_a", "boot", "_b", true));
-        assert!(!baseline_reusable("boot", "_a", "init_boot", "_a", true));
-        assert!(!baseline_reusable("boot", "_a", "boot", "_a", false));
-    }
 }

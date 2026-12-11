@@ -28,9 +28,9 @@ jobs:
           ignore_names: gradlew
           # 说明：
           #   1) installer.sh / setup-rust-build.sh 是上游既有的豁免脚本。
-          #   2) builtin/ 下的 TA_enhanced、third_party/ 下的上游源码树是第三方
-          #      随包内容，不由本项目维护，保持原样以免后续合并冲突。
-          #   3) 本项目自有的脚本（kernel/**、scripts/**、builtin/tricky_store）仍全部纳入检查；
+          #   2) third_party/ 下的上游源码树是第三方随包内容，不由本项目维护，
+          #      保持原样以免后续合并冲突。
+          #   3) kernel/**、scripts/**、builtin/tricky_store 纳入常规检查；
           #      .github/scripts 下的 CI 辅助脚本沿用既有整目录豁免约定。
           #
           # 格式约定（重要，勿改成带前导 "./" 的写法）：
@@ -47,3 +47,8 @@ jobs:
             third_party/OhMyKeymint
             third_party/TEESimulator-RS
             third_party/tricky-addon-enhanced
+
+      - name: Check TA_enhanced shell errors
+        run: |
+          git ls-files -z -- 'userspace/ksud/builtin/TA_enhanced/*.sh' |
+            xargs -0 -r shellcheck --shell=sh --severity=error

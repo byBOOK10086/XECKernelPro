@@ -11,8 +11,6 @@ The full `apk` step also downloads and re-uploads the APK, which is slow and was
 the step that kept timing out. When the APK is already mirrored, only the tiny
 JSON needs refreshing, so this does exactly that and nothing else.
 """
-import os
-import json
 import urllib.request
 
 import publish_site as ps
@@ -29,13 +27,7 @@ def main():
         raise SystemExit("latest release has no APK")
     name = asset["name"]
 
-    info = ps.ol_stat(ps.ol_token(), "/apk/" + name)
-    mirrored = ((info or {}).get("data") or {}).get("size")
-    print("release: %s\nasset: %s (%d bytes)\nmirrored size: %s"
-          % (rel["tag_name"], name, asset["size"], mirrored))
-    if mirrored != asset["size"]:
-        raise SystemExit("APK is not mirrored yet; refusing to write version.json")
-
+    ps.verify_mirrored_apk(asset, ps.release_sha256(asset))
     payload = ps.publish_version_json(ps.ol_token(), rel, asset, name)
     print("versionCode:", payload["versionCode"], "| tag:", payload["tag"])
     print("apkUrl:", payload["apkUrl"])

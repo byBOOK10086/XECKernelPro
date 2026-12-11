@@ -12,7 +12,8 @@
 //! live `/dev/.xudc_hidden/bootparams` overlay of its own (see `bootstate.rs`),
 //! which is unrelated to how the module gets installed. The installed module is a
 //! plain module directory the user can inspect, disable or edit like any other
-//! module.
+//! module. The install stamp includes a content hash of every embedded path and
+//! byte sequence, so same-version builds cannot silently reuse stale files.
 
 use anyhow::{Context, Result, anyhow, ensure};
 use log::{debug, info, warn};
@@ -39,7 +40,7 @@ const STAMP_FILE_NAME: &str = ".xudc_builtin_stamp";
 ///
 /// Bump it when the file layout or the permission rules change so an installed
 /// copy is refreshed once even if `VERSION_CODE` happens to be identical.
-const STAMP_VERSION: u32 = 1;
+const STAMP_VERSION: u32 = 2;
 
 /// One file embedded under `builtin/`, split into its module id and the path
 /// relative to the module root.
@@ -447,7 +448,7 @@ fn install_module(module_id: &str, files: &[BuiltinFile]) -> Result<bool> {
         }
     }
 
-    let stamp_body = builtin_stamp(files.len());
+    let stamp_body = builtin_stamp(files)?;
     let stamp_path = module_dir.join(STAMP_FILE_NAME);
 
     // Common path: a small stamp read plus one stat per embedded file. A matching
@@ -498,12 +499,21 @@ fn install_module(module_id: &str, files: &[BuiltinFile]) -> Result<bool> {
 
 /// Stamp body identifying the embedded tree of this build.
 ///
-/// `VERSION_CODE` is the git commit count baked in at build time, so it moves
-/// whenever the committed `builtin/` tree changes. The file count makes a
-/// hand-edited stamp look different too, and costs nothing because the grouped
-/// list is already in memory.
-fn builtin_stamp(file_count: usize) -> String {
-    format!("v{STAMP_VERSION} {} {file_count}", defs::VERSION_CODE)
+/// Include each length-prefixed path and its build-time SHA-256 digest.
+fn builtin_stamp(files: &[BuiltinFile]) -> Result<String> {
+    let mut material = Vec::new();
+    for file in files {
+        let asset = file.asset.as_bytes();
+        material.extend_from_slice(&(asset.len() as u64).to_le_bytes());
+        material.extend_from_slice(asset);
+        material.extend_from_slice(&assets::get_builtin_asset_hash(&file.asset)?);
+    }
+    let digest = sha256::digest(material.as_slice());
+    Ok(format!(
+        "v{STAMP_VERSION} {} {} {digest}",
+        defs::VERSION_CODE,
+        files.len()
+    ))
 }
 
 /// Validate one module-relative embedded path and turn it into a `PathBuf`.

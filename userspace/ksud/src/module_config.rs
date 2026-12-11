@@ -1,8 +1,8 @@
 use anyhow::{Context, Result, bail};
 use log::{debug, warn};
 use std::collections::HashMap;
-use std::fs::{self, File};
-use std::io::{Read, Write};
+use std::fs::{self, File, OpenOptions};
+use std::io::{ErrorKind, Read, Write};
 use std::path::{Path, PathBuf};
 
 use crate::defs;
@@ -111,19 +111,35 @@ fn ensure_config_dir(module_id: &str) -> Result<PathBuf> {
     Ok(dir)
 }
 
+// Keep the lock outside individual module directories, which cleanup removes.
+fn lock_config_writes() -> Result<File> {
+    let root = Path::new(defs::MODULE_CONFIG_DIR);
+    ensure_dir_exists(root)?;
+    let lock = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(root.join(".lock"))
+        .context("Failed to open module configuration lock")?;
+    lock.lock().context("Failed to lock module configuration")?;
+    Ok(lock)
+}
+
 /// Load config from binary file
 pub fn load_config(module_id: &str, config_type: ConfigType) -> Result<HashMap<String, String>> {
     crate::module::validate_module_id(module_id)?;
 
     let config_path = get_config_path(module_id, config_type);
 
-    if !config_path.exists() {
-        debug!("Config file not found: {}", config_path.display());
-        return Ok(HashMap::new());
-    }
-
-    let mut file = File::open(&config_path)
-        .with_context(|| format!("Failed to open config file: {}", config_path.display()))?;
+    let mut file = match File::open(&config_path) {
+        Ok(file) => file,
+        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(HashMap::new()),
+        Err(e) => {
+            return Err(e)
+                .with_context(|| format!("Failed to open config file: {}", config_path.display()));
+        }
+    };
 
     // Read magic
     let mut magic_buf = [0u8; 4];
@@ -205,8 +221,8 @@ pub fn load_config(module_id: &str, config_type: ConfigType) -> Result<HashMap<S
     Ok(config)
 }
 
-/// Save config to binary file
-pub fn save_config(
+/// Save config to binary file while the write lock is held.
+fn save_config(
     module_id: &str,
     config_type: ConfigType,
     config: &HashMap<String, String>,
@@ -223,14 +239,14 @@ pub fn save_config(
             .with_context(|| format!("Invalid config value for key '{key}'"))?;
     }
 
-    ensure_config_dir(module_id)?;
-
+    let config_dir = ensure_config_dir(module_id)?;
     let config_path = get_config_path(module_id, config_type);
-    let temp_path = config_path.with_extension("tmp");
-
-    // Write to temporary file first
-    let mut file = File::create(&temp_path)
-        .with_context(|| format!("Failed to create temp config file: {}", temp_path.display()))?;
+    let mut file = tempfile::NamedTempFile::new_in(&config_dir).with_context(|| {
+        format!(
+            "Failed to create temp config file in {}",
+            config_dir.display()
+        )
+    })?;
 
     // Write magic
     file.write_all(&MODULE_CONFIG_MAGIC.to_le_bytes())
@@ -268,17 +284,12 @@ pub fn save_config(
             .with_context(|| format!("Failed to write value data for '{key}'"))?;
     }
 
-    file.sync_all()
+    file.as_file()
+        .sync_all()
         .with_context(|| "Failed to sync config file")?;
 
-    // Atomic rename
-    fs::rename(&temp_path, &config_path).with_context(|| {
-        format!(
-            "Failed to rename config file: {} -> {}",
-            temp_path.display(),
-            config_path.display()
-        )
-    })?;
+    file.persist(&config_path)
+        .with_context(|| format!("Failed to replace config file: {}", config_path.display()))?;
 
     debug!(
         "Saved {} entries to {}",
@@ -299,6 +310,7 @@ pub fn set_config_value(
     validate_config_key(key)?;
     validate_config_value(value)?;
 
+    let _write_lock = lock_config_writes()?;
     let mut config = load_config(module_id, config_type)?;
     config.insert(key.to_string(), value.to_string());
 
@@ -309,6 +321,7 @@ pub fn set_config_value(
 
 /// Delete a single config value
 pub fn delete_config_value(module_id: &str, key: &str, config_type: ConfigType) -> Result<()> {
+    let _write_lock = lock_config_writes()?;
     let mut config = load_config(module_id, config_type)?;
 
     if config.remove(key).is_none() {
@@ -322,6 +335,7 @@ pub fn delete_config_value(module_id: &str, key: &str, config_type: ConfigType) 
 /// Clear all config values
 pub fn clear_config(module_id: &str, config_type: ConfigType) -> Result<()> {
     crate::module::validate_module_id(module_id)?;
+    let _write_lock = lock_config_writes()?;
 
     let config_path = get_config_path(module_id, config_type);
 
@@ -410,6 +424,7 @@ pub fn clear_all_temp_configs() -> Result<()> {
         return Ok(());
     }
 
+    let _write_lock = lock_config_writes()?;
     let mut cleared_count = 0;
 
     for entry in fs::read_dir(config_root)
@@ -446,6 +461,7 @@ pub fn clear_all_temp_configs() -> Result<()> {
 /// Clear all configs for a module (called during uninstall)
 pub fn clear_module_configs(module_id: &str) -> Result<()> {
     crate::module::validate_module_id(module_id)?;
+    let _write_lock = lock_config_writes()?;
 
     let config_dir = get_config_dir(module_id);
 

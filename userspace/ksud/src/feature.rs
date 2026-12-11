@@ -3,13 +3,14 @@ use anyhow::{Context, Result, bail};
 use const_format::concatcp;
 use std::collections::HashMap;
 use std::fs::{self, File};
-use std::io::{Read, Write};
+use std::io::ErrorKind;
 use std::path::Path;
 
 use crate::defs;
 use crate::feature_id::{FeatureId, parse_feature_id};
 
 const FEATURE_CONFIG_PATH: &str = concatcp!(defs::WORKING_DIR, ".feature_config");
+const FEATURE_CONFIG_LOCK_PATH: &str = concatcp!(defs::WORKING_DIR, ".feature_config.lock");
 #[allow(clippy::unreadable_literal)]
 const FEATURE_MAGIC: u32 = 0x7f4b5355;
 const FEATURE_VERSION: u32 = 1;
@@ -24,13 +25,12 @@ fn on_feature_applied(feature_id: FeatureId, value: u64) {
 }
 
 /// Strict mode: refuse to arm with live writable mappings and deny every caller.
-pub fn partition_guard_strict_enabled() -> bool {
-    std::fs::read_to_string(defs::PARTITION_GUARD_STRICT_PATH).is_ok_and(|value| {
-        matches!(
-            value.trim().to_ascii_lowercase().as_str(),
-            "1" | "on" | "true" | "yes" | "enable" | "enabled"
-        )
-    })
+fn read_partition_guard_strict(path: &Path) -> Result<bool> {
+    crate::feature_config::read_partition_guard_strict(path)
+}
+
+fn partition_guard_strict_enabled() -> Result<bool> {
+    read_partition_guard_strict(Path::new(defs::PARTITION_GUARD_STRICT_PATH))
 }
 
 fn set_kernel_feature(feature_id: FeatureId, value: u64) -> Result<()> {
@@ -58,7 +58,7 @@ fn set_kernel_feature(feature_id: FeatureId, value: u64) -> Result<()> {
         // One SET(enabled=1) is mandatory here. The kernel rejects a
         // non-manager configure (enabled=0), and ksud runs as root, not as the
         // manager app. The authenticated manager uses its own JNI path.
-        crate::ksucalls::enable_partition_guard(mask, partition_guard_strict_enabled())
+        crate::ksucalls::enable_partition_guard(mask, partition_guard_strict_enabled()?)
             .context("Failed to enable partition guard")?;
         log::info!("partition guard: enabled mask {mask:#x}");
         on_feature_applied(feature_id, value);
@@ -76,111 +76,30 @@ fn is_forced(id: u32) -> bool {
     crate::ksucalls::get_feature(id).is_ok_and(|state| state.forced)
 }
 
-pub fn load_binary_config() -> Result<HashMap<u32, u64>> {
+fn load_binary_config() -> Result<HashMap<u32, u64>> {
     let path = Path::new(FEATURE_CONFIG_PATH);
-    if !path.exists() {
-        log::info!("Feature config not found, using defaults");
-        return Ok(HashMap::new());
-    }
+    let file = match File::open(path) {
+        Ok(file) => file,
+        Err(error) if error.kind() == ErrorKind::NotFound => {
+            log::info!("Feature config not found, using defaults");
+            return Ok(HashMap::new());
+        }
+        Err(error) => return Err(error).context("Failed to open feature config"),
+    };
 
-    let mut file = File::open(path).with_context(|| "Failed to open feature config")?;
-
-    let mut magic_buf = [0u8; 4];
-    file.read_exact(&mut magic_buf)
-        .with_context(|| "Failed to read magic")?;
-    let magic = u32::from_le_bytes(magic_buf);
-
-    if magic != FEATURE_MAGIC {
-        bail!("Invalid feature config magic: expected 0x{FEATURE_MAGIC:08x}, got 0x{magic:08x}");
-    }
-
-    let mut version_buf = [0u8; 4];
-    file.read_exact(&mut version_buf)
-        .with_context(|| "Failed to read version")?;
-    let version = u32::from_le_bytes(version_buf);
-
-    if version != FEATURE_VERSION {
-        log::warn!(
-            "Feature config version mismatch: expected {FEATURE_VERSION}, got {version
-            }",
-        );
-    }
-
-    let mut count_buf = [0u8; 4];
-    file.read_exact(&mut count_buf)
-        .with_context(|| "Failed to read count")?;
-    let count = u32::from_le_bytes(count_buf);
-
-    let mut features = HashMap::new();
-    for _ in 0..count {
-        let mut id_buf = [0u8; 4];
-        let mut value_buf = [0u8; 8];
-
-        file.read_exact(&mut id_buf)
-            .with_context(|| "Failed to read feature id")?;
-        file.read_exact(&mut value_buf)
-            .with_context(|| "Failed to read feature value")?;
-
-        let id = u32::from_le_bytes(id_buf);
-        let value = u64::from_le_bytes(value_buf);
-
-        features.insert(id, value);
-    }
-
-    log::info!("Loaded {} features from config", features.len());
-    Ok(features)
+    crate::feature_config::read_binary_config(file, FEATURE_MAGIC, FEATURE_VERSION)
 }
 
-pub fn save_binary_config(features: &HashMap<u32, u64>) -> Result<()> {
-    crate::utils::ensure_dir_exists(Path::new(defs::WORKING_DIR))?;
+// Lock the read-modify-write operation, including reads during boot-time replay.
+fn lock_config() -> Result<File> {
+    crate::feature_config::lock_config(Path::new(FEATURE_CONFIG_LOCK_PATH))
+}
 
-    let path = Path::new(FEATURE_CONFIG_PATH);
-    // Enabling the partition guard can freeze /data immediately after the SET
-    // ioctl, so the intent file is written to a sibling temp file, synced, and
-    // atomically renamed. A crash mid-write must never corrupt the old config.
-    let file_name = path
-        .file_name()
-        .and_then(|name| name.to_str())
-        .unwrap_or("feature_config");
-    let temp_path = path.with_file_name(format!("{file_name}.tmp.{}", std::process::id()));
-
-    let write_result = (|| -> Result<()> {
-        let mut file =
-            File::create(&temp_path).with_context(|| "Failed to create feature config")?;
-
-        file.write_all(&FEATURE_MAGIC.to_le_bytes())
-            .with_context(|| "Failed to write magic")?;
-
-        file.write_all(&FEATURE_VERSION.to_le_bytes())
-            .with_context(|| "Failed to write version")?;
-
-        let count = features.len() as u32;
-        file.write_all(&count.to_le_bytes())
-            .with_context(|| "Failed to write count")?;
-
-        for (&id, &value) in features {
-            file.write_all(&id.to_le_bytes())
-                .with_context(|| format!("Failed to write feature id {id}"))?;
-            file.write_all(&value.to_le_bytes())
-                .with_context(|| format!("Failed to write feature value for id {id}"))?;
-        }
-
-        file.sync_all()
-            .with_context(|| "Failed to sync feature config")
-    })();
-
-    if let Err(error) = write_result {
-        let _ = fs::remove_file(&temp_path);
-        return Err(error);
-    }
-
-    fs::rename(&temp_path, path).with_context(|| "Failed to replace feature config")?;
-    if let Some(parent) = path.parent()
-        && let Ok(directory) = File::open(parent)
-    {
-        let _ = directory.sync_all();
-    }
-
+fn save_binary_config(features: &HashMap<u32, u64>) -> Result<()> {
+    crate::feature_config::write_config_file(
+        Path::new(FEATURE_CONFIG_PATH),
+        &crate::feature_config::encode_binary_config(features, FEATURE_MAGIC, FEATURE_VERSION)?,
+    )?;
     log::info!("Saved {} features to config", features.len());
     Ok(())
 }
@@ -250,6 +169,7 @@ pub fn get_feature(id: &str) -> Result<()> {
 pub fn get_feature_config(id: &str) -> Result<()> {
     let feature_id = parse_feature_id(id)?;
 
+    let _lock = lock_config()?;
     let features = load_binary_config()?;
     let id_u32 = feature_id as u32;
 
@@ -284,6 +204,7 @@ pub fn persist_partition_guard_intent(id: &str, value: u64) -> Result<()> {
         bail!("partition_guard intent must be 0 or 1");
     }
 
+    let _lock = lock_config()?;
     let mut features = load_binary_config()?;
     features.insert(feature_id as u32, value);
     save_binary_config(&features)?;
@@ -300,16 +221,16 @@ pub fn set_partition_guard_strict(value: &str) -> Result<()> {
         "0" | "off" | "false" | "no" | "disable" | "disabled" => false,
         other => bail!("unknown strict-mode value: {other} (use on/off)"),
     };
-    let path = std::path::Path::new(defs::PARTITION_GUARD_STRICT_PATH);
+    let _lock = lock_config()?;
+    let path = Path::new(defs::PARTITION_GUARD_STRICT_PATH);
     if on {
-        if let Some(parent) = path.parent() {
-            fs::create_dir_all(parent)?;
-        }
-        fs::write(path, b"1\n")?;
+        crate::feature_config::write_config_file(path, b"1\n")?;
     } else {
         match fs::remove_file(path) {
-            Ok(()) => {}
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Ok(()) => crate::feature_config::sync_config_dir(
+                path.parent().context("Strict-mode path has no parent")?,
+            ),
+            Err(error) if error.kind() == ErrorKind::NotFound => {}
             Err(error) => return Err(error.into()),
         }
     }
@@ -433,6 +354,7 @@ pub fn list_features() {
 }
 
 pub fn load_config_and_apply() -> Result<()> {
+    let _lock = lock_config()?;
     let features = load_binary_config()?;
 
     if features.is_empty() {
@@ -448,7 +370,8 @@ pub fn load_config_and_apply() -> Result<()> {
 pub fn save_config() -> Result<()> {
     // Keep persisted values of forced features, they are in effect again once
     // the boot config no longer forces them.
-    let mut features = load_binary_config().unwrap_or_default();
+    let _lock = lock_config()?;
+    let mut features = load_binary_config()?;
 
     for feature_id in &FeatureId::ALL {
         if *feature_id == FeatureId::PartitionGuard {
@@ -534,26 +457,34 @@ pub fn init_partition_guard() {
     // KSU_PARTITION_GUARD_* mask; both must be replayed, otherwise a subset
     // configured through `feature set partition_guard 0x203` would silently arm
     // the full default set on the next boot.
-    let intent = load_binary_config()
-        .ok()
-        .and_then(|features| features.get(&(FeatureId::PartitionGuard as u32)).copied())
-        .filter(|value| *value != 0);
-    let Some(value) = intent else {
-        return;
-    };
     if crate::utils::is_safe_mode() {
         log::warn!("partition guard: safe mode leaves protected partitions writable for this boot");
         return;
     }
-    if let Err(error) = set_kernel_feature(FeatureId::PartitionGuard, value) {
+    if let Err(error) = apply_partition_guard_intent() {
         log::error!("failed to arm partition guard at end of post-fs-data: {error:#}");
     }
+}
+
+fn apply_partition_guard_intent() -> Result<()> {
+    let _lock = lock_config()?;
+    let features = load_binary_config()?;
+    let id = FeatureId::PartitionGuard as u32;
+    if let Some(&value) = features.get(&id)
+        && value != 0
+        && !is_forced(id)
+    {
+        set_kernel_feature(FeatureId::PartitionGuard, value)?;
+    }
+    Ok(())
 }
 
 pub fn init_features() -> Result<()> {
     log::info!("Initializing features from config...");
 
+    let lock = lock_config()?;
     let mut features = load_binary_config()?;
+    let original_count = features.len();
 
     // Get managed features from active modules and skip them during init
     if let Ok(managed_features_map) = crate::module::get_managed_features() {
@@ -621,10 +552,11 @@ pub fn init_features() -> Result<()> {
 
     apply_config(&features_to_apply);
 
-    // Save the configuration (excluding managed features, but preserving the
-    // deferred partition-guard intent).
-    save_binary_config(&features)?;
-    log::info!("Saved feature configuration to file");
-
-    Ok(())
+    let saved = if features.len() == original_count {
+        Ok(())
+    } else {
+        save_binary_config(&features)
+    };
+    drop(lock);
+    saved
 }

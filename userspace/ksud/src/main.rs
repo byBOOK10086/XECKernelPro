@@ -54,6 +54,8 @@ mod defs;
 #[cfg(target_os = "android")]
 mod feature;
 #[cfg(target_os = "android")]
+mod feature_config;
+#[cfg(target_os = "android")]
 mod stealth;
 // Upstream's ksu_config support: `feature.rs` imports `crate::feature_id`, and
 // `cli.rs` reaches `crate::soft_reboot`, so both must be declared here even
@@ -87,6 +89,8 @@ mod magica;
 mod metamodule;
 #[cfg(target_os = "android")]
 mod module;
+#[cfg(target_os = "android")]
+mod module_archive;
 #[cfg(target_os = "android")]
 mod module_config;
 #[cfg(target_os = "android")]

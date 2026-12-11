@@ -8,7 +8,7 @@ use anyhow::{Context, Result, bail, ensure};
 use log::{info, warn};
 use std::collections::BTreeMap;
 use std::fs::{File, OpenOptions};
-use std::io::{Read, Write};
+use std::io::{ErrorKind, Read, Write};
 use std::path::{Path, PathBuf};
 
 use crate::{boot_patch, defs};
@@ -76,6 +76,20 @@ fn state_tmp_path() -> PathBuf {
     Path::new(defs::KSU_BACKUP_DIR).join(defs::BOOT_TXN_STATE_TMP)
 }
 
+/// Serialize direct flash operations and boot-stage changes to the journal.
+pub fn lock() -> Result<File> {
+    std::fs::create_dir_all(defs::KSU_BACKUP_DIR)?;
+    let file = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(Path::new(defs::KSU_BACKUP_DIR).join(".boot_txn.lock"))
+        .context("open boot transaction lock")?;
+    file.lock().context("lock boot transaction")?;
+    Ok(file)
+}
+
 fn partition_path(partition: &str, suffix: &str) -> PathBuf {
     PathBuf::from(format!("/dev/block/by-name/{partition}{suffix}"))
 }
@@ -134,8 +148,13 @@ fn flash_marker_path() -> PathBuf {
     Path::new(defs::KSU_BACKUP_DIR).join("boot_txn.flashed")
 }
 
-fn clear_flash_marker() {
-    let _ = std::fs::remove_file(flash_marker_path());
+fn clear_flash_marker() -> Result<()> {
+    let path = flash_marker_path();
+    match std::fs::remove_file(&path) {
+        Ok(()) => sync_parent(&path),
+        Err(error) if error.kind() == ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(error).context("remove boot transaction verification marker"),
+    }
 }
 
 fn mark_flash_verified(sha256: &str) -> Result<()> {
@@ -374,28 +393,31 @@ fn clear_state() -> Result<()> {
     let _ = std::fs::remove_file(tmp);
     // 写入验证标记只对“这一次事务”有意义，事务结束必须一起清掉，否则下一次刷写
     // （哪怕是同一个镜像）会拿着上一笔的标记误判“写入已验证”。
-    clear_flash_marker();
+    if let Err(error) = clear_flash_marker() {
+        warn!("boot transaction: failed to clear verification marker: {error:#}");
+    }
     Ok(())
 }
 
 fn copy_backup(source: &Path, backup_name: &str) -> Result<(u64, String)> {
     let destination = Path::new(defs::KSU_BACKUP_DIR).join(backup_name);
-    let temporary = destination.with_extension(format!("tmp.{}", std::process::id()));
-    let mut input =
+    let input =
         File::open(source).with_context(|| format!("open backup source {}", source.display()))?;
     ensure!(
         input.metadata()?.len() <= MAX_IMAGE_SIZE,
         "backup source {} exceeds the supported image size",
         source.display()
     );
-    let mut output = OpenOptions::new()
-        .create(true)
-        .truncate(true)
-        .write(true)
-        .open(&temporary)?;
-    let size = std::io::copy(&mut input, &mut output)?;
-    output.sync_all()?;
-    std::fs::rename(&temporary, &destination)?;
+    let mut output = tempfile::NamedTempFile::new_in(defs::KSU_BACKUP_DIR)?;
+    // A block device may report zero in st_size. Bound the actual copy too.
+    let size = std::io::copy(&mut input.take(MAX_IMAGE_SIZE + 1), &mut output)?;
+    ensure!(
+        (1..=MAX_IMAGE_SIZE).contains(&size),
+        "invalid backup size for {}",
+        source.display()
+    );
+    output.as_file().sync_all()?;
+    output.persist(&destination)?;
     sync_parent(&destination)?;
     let actual_size = std::fs::metadata(&destination)?.len();
     ensure!(
@@ -432,56 +454,20 @@ fn backup_name(partition: &str, suffix: &str) -> String {
     format!("{}{slot}_{partition}", defs::BOOT_TXN_BACKUP_PREFIX)
 }
 
-/// Back up the selected slot's boot and init_boot (plus vendor_boot when it is
-/// the target) byte-for-byte before a direct flash.
-///
-/// The rollback source is normally the pre-flash partition content: the device
-/// is booted from it right now, so it is by definition the last known-good
-/// state. That invariant only holds when no unconfirmed flash is already
-/// sitting in the partition — the `--force` path in [`prepare_with`] keeps the
-/// previous transaction's backup in exactly that case, see [`baseline_reusable`].
-/// This deliberately makes no claim about the image being factory-stock —
-/// targets patched by an older release carry no stock marker, and requiring one
-/// would block the standard upgrade path.
-pub fn prepare(slot_suffix: &str, target_partition: &str, ota: bool) -> Result<()> {
-    prepare_with(slot_suffix, target_partition, ota, false)
-}
-
-/// Same as [`prepare`], but `force` discards a still-pending transaction first.
-///
-/// The pending state exists so an unconfirmed flash cannot be silently
-/// overwritten. That is the right default, but it also means a user who flashes
-/// twice without rebooting is locked out of flashing at all — the manager's
-/// "direct install" path therefore passes `force`.
-///
-/// What force must *not* do is move the rollback target forward. The partition
-/// now holds the previous transaction's unconfirmed image, not the image the
-/// device is running from; re-copying it would make the rescue restore an image
-/// that has never completed a boot ("rolled back to the kernel I flashed last
-/// time"). So a still-intact backup from the discarded transaction is reused for
-/// the same partition and slot, and only partitions it did not cover get a fresh
-/// copy. The discarded state file itself stays removable; the backups are not
-/// overwritten and stay on disk for forensics.
-pub fn prepare_with(
+/// Build a new journal from durable snapshots while the previous journal
+/// remains available for recovery.
+fn prepare_state(
     slot_suffix: &str,
     target_partition: &str,
     ota: bool,
-    force: bool,
-) -> Result<()> {
-    validate_suffix(slot_suffix)?;
-    validate_partition(target_partition)?;
-    let previous = load_state()?;
-    if previous.is_some() {
-        ensure!(
-            force,
-            "a boot transaction is already pending (reboot to confirm it, or flash with --force)"
-        );
-        warn!(
-            "boot transaction: discarding a pending transaction because --force was given; its backup files stay in {}",
-            defs::KSU_BACKUP_DIR
-        );
-        clear_state()?;
-    }
+    previous: Option<&BootTxn>,
+    patched_image: &[u8],
+) -> Result<BootTxn> {
+    let target_size = patched_image.len() as u64;
+    ensure!(
+        (1..=MAX_IMAGE_SIZE).contains(&target_size),
+        "invalid patched boot image size: {target_size}"
+    );
     let boot_id = current_boot_id()?;
     let mut partitions = vec!["boot", "init_boot"];
     if target_partition == "vendor_boot" {
@@ -496,19 +482,15 @@ pub fn prepare_with(
         // 上一笔未确认事务已经为同一分区/槽位留了备份，且文件仍然完好：沿用它。
         // 这份备份是“刷写前那一刻的镜像”，也就是最后一份已知能开机的状态；重新
         // 从当前分区拷，会把回滚目标换成上次刚写进去、从未启动验证过的镜像。
-        if let Some(record) = previous.as_ref().and_then(|state| {
-            state.records.iter().find(|record| {
-                baseline_reusable(
-                    &record.partition,
-                    &record.suffix,
-                    partition,
-                    slot_suffix,
-                    backup_record_intact(record),
-                )
-            })
+        if let Some(record) = previous.and_then(|state| {
+            state
+                .records
+                .iter()
+                .find(|record| record.partition == partition && record.suffix == slot_suffix)
         }) {
-            warn!(
-                "boot transaction: keeping {} from the discarded transaction as the rollback baseline for {partition}{slot_suffix}",
+            ensure!(
+                backup_record_intact(record),
+                "invalid pending boot transaction backup {}",
                 record.backup_name
             );
             records.push(record.clone());
@@ -524,18 +506,21 @@ pub fn prepare_with(
             sha256,
         });
     }
+    let target = records
+        .iter()
+        .find(|record| record.partition == target_partition)
+        .context("target partition is not available")?;
     ensure!(
-        records
-            .iter()
-            .any(|record| record.partition == target_partition),
-        "target partition is not available"
+        target_size <= target.size,
+        "patched image size {target_size} exceeds the target capacity {}",
+        target.size
     );
-    save_state(&BootTxn {
-        phase: Phase::Prepared,
+    Ok(BootTxn {
+        phase: Phase::Armed,
         slot_suffix: slot_suffix.to_string(),
         target_partition: target_partition.to_string(),
-        target_size: 0,
-        target_sha256: String::new(),
+        target_size,
+        target_sha256: sha256::digest(patched_image),
         boot_id,
         ota,
         rollback_attempts: 0,
@@ -544,25 +529,66 @@ pub fn prepare_with(
     })
 }
 
-/// Arm the transaction immediately before the flash syscall.
-pub fn arm(patched_image: &[u8]) -> Result<()> {
-    let mut state = load_state()?.context("boot transaction is not prepared")?;
+/// Flash the partition selected by the caller, which holds the journal lock.
+pub fn flash(path: &Path, ota: bool, force: bool, patched_image: &[u8]) -> Result<()> {
+    let name = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .context("invalid boot device")?;
+    let (partition, suffix) = ["_a", "_b"]
+        .into_iter()
+        .find_map(|suffix| {
+            name.strip_suffix(suffix)
+                .map(|partition| (partition, suffix))
+        })
+        .unwrap_or((name, ""));
+    validate_partition(partition)?;
     ensure!(
-        state.phase == Phase::Prepared,
-        "boot transaction cannot be armed from {}",
-        state.phase.as_str()
+        path == partition_path(partition, suffix),
+        "unexpected boot device path: {}",
+        path.display()
     );
-    // 新的一次 arm 之后，上一笔事务的“写入已验证”标记一律作废；只有
-    // `confirm_flash()` 重新回读成功才会再写它。
-    clear_flash_marker();
-    state.target_size = patched_image.len() as u64;
+    let previous = load_state()?;
     ensure!(
-        state.target_size <= MAX_IMAGE_SIZE,
-        "patched boot image exceeds the supported size"
+        previous.is_none() || force,
+        "a boot transaction is already pending (reboot to confirm it, or flash with --force)"
     );
-    state.target_sha256 = sha256::digest(patched_image);
-    state.phase = Phase::Armed;
-    save_state(&state)
+    let state = prepare_state(suffix, partition, ota, previous.as_ref(), patched_image)?;
+    let device = boot_patch::open_flash_partition(path)?;
+    save_state(&state)?;
+    if let Err(error) = clear_flash_marker() {
+        // No image bytes have been written. Put the previous journal back.
+        previous
+            .as_ref()
+            .map_or_else(clear_state, save_state)
+            .with_context(|| {
+                format!("restore the boot transaction after marker cleanup failed: {error:#}")
+            })?;
+        return Err(error);
+    }
+    println!("- Boot transaction armed (rollback snapshot: {name})");
+
+    let result = boot_patch::write_flash_partition(&device, patched_image)
+        .and_then(|()| verify_flash(&state));
+    drop(device);
+    if let Err(error) = result {
+        // The running kernel is still available. Restore before the device can
+        // reboot into a short or corrupt image.
+        let recovery = if target_matches_backup(&state) {
+            clear_state()
+        } else {
+            restore(&state)
+        };
+        return match recovery {
+            Ok(()) => Err(error.context("boot flash failed; rollback image verified on disk")),
+            Err(recovery) => Err(error.context(format!(
+                "boot flash failed; immediate recovery failed: {recovery:#}"
+            ))),
+        };
+    }
+    mark_flash_verified(&state.target_sha256)?;
+    println!("- Boot transaction write verified");
+    Ok(())
 }
 
 /// 刷写落盘之后回读分区，确认写进去的确实是我们算过哈希的那份镜像。
@@ -572,21 +598,16 @@ pub fn arm(patched_image: &[u8]) -> Result<()> {
 /// 别的内核（绝不能回滚）。两种情况处置相反，而写入成功与否在闪存上事后无法分辨
 /// —— 只能在刷写当时把它记下来，交给 [`decide`] 的 `write_verified` 使用。
 ///
-/// 校验失败时不写标记（事务保持“未验证”）：下次开机按 fail-closed 处理，分区仍是
-/// 旧镜像就撤销事务，是半截镜像就写回备份。
-pub fn confirm_flash() -> Result<()> {
-    let state = load_state()?.context("boot transaction is not prepared")?;
-    ensure!(state.phase == Phase::Armed, "boot transaction is not armed");
-    let actual = current_target_hash(&state).context("read back the flashed boot image")?;
-    if actual != state.target_sha256 {
-        clear_flash_marker();
-        bail!(
-            "write verification failed for {}{}: the partition does not hold the image that was just written",
-            state.target_partition,
-            state.slot_suffix
-        );
-    }
-    mark_flash_verified(&state.target_sha256)
+fn verify_flash(state: &BootTxn) -> Result<()> {
+    let actual = read_prefix_hash(&target_path(state), state.target_size)
+        .context("read back the flashed boot image")?;
+    ensure!(
+        actual == state.target_sha256,
+        "write verification failed for {}{}",
+        state.target_partition,
+        state.slot_suffix
+    );
+    Ok(())
 }
 
 /// Slot suffix the *running* kernel booted from ("_a" / "_b" / "").
@@ -644,13 +665,7 @@ fn restore(state: &BootTxn) -> Result<()> {
     // 留快照。还原只能写回**目标分区**：其余分区从 prepare 出来就没被我们碰过，把它们
     // 一起写回只会在“刷完 init_boot 之后又用 AK3 刷了 boot”这类场景里，用旧备份盖掉
     // 第三方刚写进去的新内核。备份文件本身留在磁盘上，供取证。
-    let record = state
-        .records
-        .iter()
-        .find(|record| {
-            record.partition == state.target_partition && record.suffix == state.slot_suffix
-        })
-        .context("target backup record missing")?;
+    let record = target_record(state).context("target backup record missing")?;
     let backup = Path::new(defs::KSU_BACKUP_DIR).join(&record.backup_name);
     ensure!(
         backup.is_file(),
@@ -658,8 +673,8 @@ fn restore(state: &BootTxn) -> Result<()> {
         backup.display()
     );
     ensure!(
-        record.size <= MAX_IMAGE_SIZE,
-        "boot transaction record size exceeds the supported limit"
+        (1..=MAX_IMAGE_SIZE).contains(&record.size),
+        "invalid boot transaction record size"
     );
     let backup_size = std::fs::metadata(&backup)
         .with_context(|| format!("stat boot transaction backup {}", backup.display()))?
@@ -669,15 +684,21 @@ fn restore(state: &BootTxn) -> Result<()> {
         "boot transaction backup {} has an unexpected size",
         backup.display()
     );
-    let hash = sha256::try_digest(&backup)?;
+    let mut bytes = Vec::new();
+    File::open(&backup)?
+        .take(record.size + 1)
+        .read_to_end(&mut bytes)?;
+    let hash = sha256::digest(&bytes);
     ensure!(
-        hash == record.sha256,
+        bytes.len() as u64 == record.size && hash == record.sha256,
         "corrupt boot transaction backup {}",
         backup.display()
     );
     let partition = partition_path(&record.partition, &record.suffix);
-    let bytes = std::fs::read(&backup)?;
-    boot_patch::flash_partition(partition.to_str().unwrap_or_default(), &bytes)?;
+    let device = boot_patch::open_flash_partition(&partition)?;
+    boot_patch::write_flash_partition(&device, &bytes)?;
+    drop(device);
+    drop(bytes);
     let restored = read_prefix_hash(&partition, record.size)?;
     ensure!(
         restored == record.sha256,
@@ -697,7 +718,8 @@ fn target_path(state: &BootTxn) -> PathBuf {
 /// force 重建事务时用它决定“上一笔未确认事务的备份还能不能当回滚基线”。
 fn backup_record_intact(record: &BackupRecord) -> bool {
     let backup = Path::new(defs::KSU_BACKUP_DIR).join(&record.backup_name);
-    std::fs::metadata(&backup).is_ok_and(|meta| meta.len() == record.size)
+    (1..=MAX_IMAGE_SIZE).contains(&record.size)
+        && std::fs::metadata(&backup).is_ok_and(|meta| meta.len() == record.size)
         && sha256::try_digest(&backup).is_ok_and(|hash| hash == record.sha256)
 }
 
@@ -790,6 +812,10 @@ fn load_state_or_quarantine() -> Result<Option<BootTxn>> {
 /// Handle the earliest reachable boot stage. Returns true when a rollback was
 /// performed; callers must then stop before provisioning or running modules.
 pub fn on_post_fs_data() -> Result<bool> {
+    if !state_path().try_exists()? {
+        return Ok(false);
+    }
+    let _lock = lock()?;
     let Some(mut state) = load_state_or_quarantine()? else {
         return Ok(false);
     };
@@ -811,7 +837,7 @@ pub fn on_post_fs_data() -> Result<bool> {
         Phase::Observed if !same_boot => probe_target(&state, false),
         _ => TargetProbe::unknown(),
     };
-    // `confirm_flash()` 的回读标记只在 Armed 有意义：它回答“我们那次写入到底落盘
+    // 回读标记只在 Armed 有意义：它回答“我们那次写入到底落盘
     // 没有”。有标记时内容不符 = 之后又有别人刷写；没标记时才可能是写了一半。
     let write_verified = state.phase == Phase::Armed && flash_was_verified(&state);
     // 判定全部收敛到 boot_txn_decide.rs（host 单测覆盖同一份代码）。
@@ -902,6 +928,7 @@ pub fn clear() -> Result<bool> {
         use rustix::process::getuid;
         ensure!(getuid().as_raw() == 0, "boot-txn clear requires root");
     }
+    let _lock = lock()?;
     // 故意不解析状态文件：它可能正是坏到需要被清掉的那一份（解析失败会让 clear
     // 自己也失败，用户就彻底没有逃生门了）。
     let had = state_path().exists();
@@ -945,6 +972,10 @@ fn zygote_alive() -> bool {
 
 /// Commit a boot only after `sys.boot_completed` has reached the normal hook.
 pub fn commit_boot_success() -> Result<()> {
+    if !state_path().try_exists()? {
+        return Ok(());
+    }
+    let _lock = lock()?;
     let Some(state) = load_state()? else {
         return Ok(());
     };

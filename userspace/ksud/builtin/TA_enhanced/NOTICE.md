@@ -42,6 +42,8 @@ vbhash 提取功能由源码构建的 ta-enhanced 守护进程（`rust/src/vbhas
 本项目把它们改写成"内置模块"（`/dev/.xudc_hidden/TA_enhanced`、数据目录
 `/data/adb/.xudc_secure`）形态，并补齐本项目的可靠性修复。改动者：**XECKernel Pro**。
 
+- **2026-12-11**：`service.sh` 依据实际属性值结束开机等待，轮询覆盖最后一个周期。系统应用
+  列表缓存仅在获取与排序成功后替换，失败时保留上一次快照并记录告警。
 - **2026-10-07 起**：`service.sh` / `prop.sh` / `propclean.sh` / `post-fs-data.sh` /
   `common/common.sh` 全面适配内置模块布局（`MODPATH` 改用内置隐藏目录、`TS_DIR` 指向
   `/data/adb/.xudc_secure`、二进制 staging 到 `/data` 后运行）。

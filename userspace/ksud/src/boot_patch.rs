@@ -218,23 +218,36 @@ pub mod android {
     // Upstream narrows this to `pub(super)`; our boot_txn (direct-flash rollback)
     // also flashes partitions from outside this module, so keep it crate-visible. Declared `pub`（而不是 `pub(crate)`）：外层模块是 crate 根的
     // 私有模块，写 `pub(crate)` 会被 clippy::redundant_pub_crate 判成冗余。
-    pub fn flash_partition(partition: &str, data: &[u8]) -> Result<()> {
-        let mut blk = std::fs::OpenOptions::new()
+    pub fn open_flash_partition(partition: &Path) -> Result<File> {
+        let blk = std::fs::OpenOptions::new()
             .write(true)
             .truncate(false)
             .create(false)
             .open(partition)
-            .with_context(|| format!("open {partition}"))?;
+            .with_context(|| format!("open {}", partition.display()))?;
         unsafe {
             const BLKROSET: i32 = libc::_IO(0x12, 93);
             let mut val: libc::c_int = 0;
             if libc::ioctl(blk.as_raw_fd(), BLKROSET, &raw mut val) != 0 {
-                bail!("Failed to set rw for {partition}: {}", *libc::__errno());
+                bail!(
+                    "Failed to set rw for {}: {}",
+                    partition.display(),
+                    *libc::__errno()
+                );
             }
         }
+        Ok(blk)
+    }
+
+    pub fn write_flash_partition(mut blk: &File, data: &[u8]) -> Result<()> {
         blk.write_all(data).context("flash boot failed")?;
         blk.sync_all().context("sync boot failed")?;
         Ok(())
+    }
+
+    pub fn flash_partition(partition: &str, data: &[u8]) -> Result<()> {
+        let blk = open_flash_partition(Path::new(partition))?;
+        write_flash_partition(&blk, data)
     }
 
     pub fn choose_boot_partition(
@@ -797,6 +810,11 @@ pub fn patch(args: BootPatchArgs) -> Result<()> {
         };
 
         #[cfg(target_os = "android")]
+        let _boot_txn_lock = (flash && flashes_live_partition)
+            .then(crate::boot_txn::lock)
+            .transpose()?;
+
+        #[cfg(target_os = "android")]
         println!("- Bootdevice: {}", boot_image_file.display());
 
         // try extract bootctl/busybox
@@ -969,28 +987,10 @@ pub fn patch(args: BootPatchArgs) -> Result<()> {
         #[cfg(target_os = "android")]
         if flash {
             println!("- Flashing new boot image");
-            let bootdevice = boot_image_file.display().to_string();
-            // 直接写回 boot 分区之前先落一个可回滚事务（boot_txn）：prepare 记录
-            // boot/init_boot 现状的大小与哈希，arm 记录马上要写进去的镜像哈希；
-            // 下次开机的 on_post_fs_data 会校验写入是否真的生效，没生效就按备份
-            // 还原。prepare 失败即中止（fail-closed）——没有回滚凭证不动引导链。
             if flashes_live_partition {
-                let slot_suffix = get_slot_suffix(ota);
-                let target_partition = choose_boot_partition(&kmi, is_replace_kernel, &partition);
-                crate::boot_txn::prepare_with(&slot_suffix, &target_partition, ota, force)?;
-                crate::boot_txn::arm(&new_boot_bytes)?;
-                println!(
-                    "- Boot transaction armed (rollback snapshot: {target_partition}{slot_suffix})"
-                );
-            }
-            flash_partition(&bootdevice, &new_boot_bytes)?;
-            if flashes_live_partition {
-                // 回读分区确认这次写入真的落盘了。这份证据决定下次开机怎么判：
-                // 有验证 -> 分区内容不符只可能是之后又被别人刷过，绝不能回滚；
-                // 没有验证 -> 才按“我们的写入失败/写了一半”处理，保留 fail-closed。
-                // 验证失败时直接报错（事务保持未验证），下次开机走回滚。
-                crate::boot_txn::confirm_flash()?;
-                println!("- Boot transaction write verified");
+                crate::boot_txn::flash(&boot_image_file, ota, force, &new_boot_bytes)?;
+            } else {
+                flash_partition(&boot_image_file.display().to_string(), &new_boot_bytes)?;
             }
             if ota {
                 post_ota()?;
@@ -1090,6 +1090,11 @@ pub fn restore(args: BootRestoreArgs) -> Result<()> {
     };
 
     #[cfg(target_os = "android")]
+    let _boot_txn_lock = (flash && !image_supplied)
+        .then(crate::boot_txn::lock)
+        .transpose()?;
+
+    #[cfg(target_os = "android")]
     println!("- Bootdevice: {}", boot_image_file.display());
 
     println!("- Unpacking boot image");
@@ -1162,24 +1167,10 @@ pub fn restore(args: BootRestoreArgs) -> Result<()> {
         } else {
             println!("- Flashing new boot image");
         }
-        let bootdevice = boot_image_file.display().to_string();
-        // 还原也是往 boot 分区里写：同样先落回滚事务，否则上一次刷写留下的事务
-        // 会把「还原」判成刷写没生效，下次开机又把旧镜像写回去。
-        if !image_supplied {
-            let slot_suffix = get_slot_suffix(false);
-            let target_partition = choose_boot_partition(&kmi, false, &None);
-            crate::boot_txn::prepare(&slot_suffix, &target_partition, false)?;
-            crate::boot_txn::arm(&new_boot_bytes)?;
-            println!(
-                "- Boot transaction armed (rollback snapshot: {target_partition}{slot_suffix})"
-            );
-        }
-        flash_partition(&bootdevice, &new_boot_bytes)?;
-        if !image_supplied {
-            // 与 `boot-patch --flash` 同一条回读验证：还原也是一次真实写入，
-            // 没有这份证据，下次开机分不清“还原没落盘”和“之后又刷了别的镜像”。
-            crate::boot_txn::confirm_flash()?;
-            println!("- Boot transaction write verified");
+        if image_supplied {
+            flash_partition(&boot_image_file.display().to_string(), &new_boot_bytes)?;
+        } else {
+            crate::boot_txn::flash(&boot_image_file, false, false, &new_boot_bytes)?;
         }
     }
 

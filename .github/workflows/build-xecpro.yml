@@ -49,9 +49,6 @@ on:
   # 推送会把整条流水线（18 个 job、约 40 分钟）再跑一遍：产物与刚构建的完全重复，而且
   # tag 触发时 `publish`/`draft` 两个输入是空的（draft 回落成默认 true），理论上足以把
   # 刚发布的 Release 打回草稿。发版统一走 workflow_dispatch。
-  #
-  # 2026-11-05 实测过一次：发布 v31347 后触发的重跑里，guards 因为"当前版本号 == 刚切出
-  # 的 tag 号"判成没有前进而变红（护栏已同步改成排除指向 HEAD 的 tag）。
 
 permissions:
   contents: read
@@ -77,8 +74,11 @@ jobs:
       # 公开版本码只许前进。它曾经从提交数推导：从另一个功能分支(346 提交) 切到
       # 本分支(279 提交) 时，31346 倒退成 31279，装了 31346 的用户永远收不到更新。
       - name: Public version code moves forward only
-        if: github.ref_type == 'tag' || inputs.publish
+        if: github.ref_type == 'branch' && inputs.publish
         run: python3 scripts/check_version_monotonic.py
+
+      - name: Release identity regression tests
+        run: python3 -m unittest discover -s scripts -p test_release_identity.py
 
       # Reverse guard: the KernelPatch module-loading plane was removed on
       # 2026-11-04. This fails the build if any of it (or its payloads) comes
@@ -811,9 +811,7 @@ jobs:
 
   # 发布 GitHub Release，让老版本的“检查更新”能发现新版本。
   # 关键点：release APK 文件名末尾必须带 _<versionCode>，checkNewVersion() 用它做版本比较。
-  # 触发条件：**只有** workflow_dispatch 且 publish=true（文件头已说明：本工作流刻意
-  # 不监听 push: tags，所以推标签不会跑这里；`github.ref_type == 'tag'` 那半个条件是
-  # 给"万一将来加回标签触发"留的，现在恒为假）。
+  # 只有从分支手动 dispatch 且 publish=true 才进入发布。
   # 不勾就只出产物（内测包），版本号、标签、Release 都不会动。
   release:
     # guards 必须在 needs 里：它失败时这一步以前照样跑，于是"红构建"也会往已经
@@ -821,7 +819,10 @@ jobs:
     # 各被塞进第二个 APK（重跑产物与首发**不是逐字节一致**），用户会看到同一版本
     # 两个不同的安装包。守卫存在的前提是它能挡住下游，不能只是报红。
     needs: [guards, repack, build-ksud, build-ksuinit, build-manager]
-    if: github.ref != 'refs/heads/codex/test-31445' && (github.ref_type == 'tag' || (github.event_name == 'workflow_dispatch' && inputs.publish))
+    if: github.ref_type == 'branch' && github.ref != 'refs/heads/codex/test-31445' && github.event_name == 'workflow_dispatch' && inputs.publish
+    concurrency:
+      group: xecpro-github-release
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -961,12 +962,7 @@ jobs:
           is_pre() {
             printf '%s' "$1" | grep -Eq -- '-(alpha|beta|rc)(\.[0-9]+)?$'
           }
-          if [ "${{ github.ref_type }}" = "tag" ]; then
-            TAG="${{ github.ref_name }}"
-            echo "tag_name=$TAG" >> "$GITHUB_OUTPUT"
-            # 推 tag 发版：含 alpha/beta/rc 段即 Pre-Release（历史 v<码>-<哈希> 不含这些段，仍算正式版）
-            if is_pre "$TAG"; then echo "prerelease=true" >> "$GITHUB_OUTPUT"; fi
-          elif [ -n "$SEMVER" ]; then
+          if [ -n "$SEMVER" ]; then
             SEMVER="${SEMVER#v}"
             if ! ok_semver "$SEMVER"; then
               echo "::error::semver 非法: '$SEMVER'（须为 主.次.修订[-alpha|-beta|-rc[.N]]）"; exit 1
@@ -985,10 +981,28 @@ jobs:
             echo "tag_name=v${VCODE}-${SHA}" >> "$GITHUB_OUTPUT"
           fi
 
+      - name: Verify release identity before publication
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ steps.tag.outputs.tag_name }}
+        run: |
+          set -euo pipefail
+          RELEASES="$RUNNER_TEMP/xecpro-releases.json"
+          gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100" > "$RELEASES"
+          SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:?Android SDK missing}}"
+          AAPT2=$(find "$SDK_ROOT/build-tools" -maxdepth 2 -type f -name aapt2 | sort -V | tail -n 1)
+          test -x "$AAPT2"
+          python3 scripts/check_version_monotonic.py --release "$RELEASE_TAG" "$GITHUB_SHA" artifacts/manager "$AAPT2" "$RELEASES"
+          APK=(artifacts/manager/*.apk)
+          "$(dirname "$AAPT2")/apksigner" verify --print-certs "${APK[0]}"
+          sha256sum "${APK[0]}"
+
       - name: Publish GitHub Release
-        uses: softprops/action-gh-release@v3
+        uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3
         with:
           tag_name: ${{ steps.tag.outputs.tag_name }}
+          target_commitish: ${{ github.sha }}
+          overwrite_files: false
           generate_release_notes: true
           # 草稿：Release 和全部资产照常生成、可下载，但**不对用户公开**——
           # 公开 API、检查更新、官网都看不到，只有仓库管理员在 Releases 页面里能看见

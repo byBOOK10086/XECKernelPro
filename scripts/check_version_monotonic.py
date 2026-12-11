@@ -10,24 +10,27 @@
   2. 改成「31000 + 提交数」后，从另一个功能分支(346 个提交) 切回
      fresh-main(279 个提交) → 31346 倒退成 31279，装了 31346 的用户永远收不到更新。
 
-现在它是单一真源，这道护栏拿它跟仓库里所有 `v<码>-*` 标签比：只要不大于历史最大值就
-直接失败，让错误停在 CI 里，而不是停在用户的「已是最新」上。
+现在它是单一真源，护栏对比历史数字标签。发版步骤还会检查 GitHub Release（含 SemVer）
+已有的 APK 版本、目标标签、源码提交及待上传 APK 的实际 Manifest。
 
 失败条件：
   - `version.properties` 缺失，或没有可解析的 `versionCode`；
-  - `versionCode` 不大于仓库里已有 `v<码>-*` 标签中的最大值。
+  - `versionCode` 不大于仓库数字标签或已经公开的 APK 版本中的最大值。
 
 修复方式：把 `version.properties` 里的数字改到大于历史最大值（通常 +1），重新发版。
 """
 from __future__ import annotations
 
+import argparse
+import json
 import pathlib
 import re
 import subprocess
 import sys
 
-TAG_RE = re.compile(r'^v(\d+)-')
+TAG_RE = re.compile(r'^v(\d+)(?:-|$)')
 KV_RE = re.compile(r'^\s*versionCode\s*=\s*(\d+)\s*$')
+APK_RE = re.compile(r'_(\d+)-release\.apk$')
 
 
 def read_version_code(path: pathlib.Path) -> int | None:
@@ -53,32 +56,73 @@ def _git(root: pathlib.Path, *args: str) -> str:
 
 
 def tagged_version_codes(root: pathlib.Path) -> tuple[dict[int, str], str | None]:
-    """Return every `v<code>-*` tag's code -> tag name, plus an error string on failure.
-
-    Tags pointing at the current commit are excluded on purpose: publishing a
-    release creates `v<code>-<sha>` on the commit that is already checked out,
-    and that tag's code *is* the one in version.properties. Counting it would
-    make every tag-triggered run fail the "must strictly increase" rule, which is
-    exactly what happened the first time this guard shipped.
-    """
+    """Return numeric tag codes, including tags on the current commit."""
     try:
         listed = _git(root, 'tag', '--list')
-        at_head = set(_git(root, 'tag', '--points-at', 'HEAD').split())
     except (OSError, subprocess.CalledProcessError) as exc:
         return {}, str(exc)
 
     codes: dict[int, str] = {}
     for tag in listed.splitlines():
         name = tag.strip()
-        if not name or name in at_head:
-            continue
         m = TAG_RE.match(name)
         if m:
             codes[int(m.group(1))] = name
     return codes, None
 
 
+def release_versions(pages: list, selected_tag: str) -> dict[int, str]:
+    if not pages or any(not isinstance(page, list) for page in pages):
+        raise ValueError('invalid GitHub release listing')
+    codes = {}
+    for page in pages:
+        for release in page:
+            tag = release['tag_name']
+            if tag == selected_tag:
+                raise ValueError(f'release already exists for {tag}')
+            if release.get('draft'):
+                continue
+            for asset in release['assets']:
+                match = APK_RE.search(asset['name'])
+                if match:
+                    codes[int(match.group(1))] = tag
+    return codes
+
+
+def validate_apk(name: str, badging: str, current: int) -> None:
+    match = APK_RE.search(name)
+    if not match or int(match.group(1)) != current:
+        raise ValueError(f'APK filename {name} must end in _{current}-release.apk')
+    package = re.search(r"^package: name='([^']+)' versionCode='([0-9]+)'", badging, re.M)
+    if not package or package[1] != 'com.xecpro.kernel' or int(package[2]) != current:
+        raise ValueError('APK manifest package or versionCode disagrees with the release')
+    if 'application-debuggable' in badging.splitlines():
+        raise ValueError('release APK is debuggable')
+
+
+def check_release(root: pathlib.Path, current: int, tag: str, expected_sha: str,
+                  directory: str, aapt2: str, releases_json: str) -> dict[int, str]:
+    if _git(root, 'rev-parse', 'HEAD').strip() != expected_sha:
+        raise ValueError('release checkout differs from the workflow commit')
+    if _git(root, 'show', 'HEAD:version.properties') != (root / 'version.properties').read_text(encoding='utf-8'):
+        raise ValueError('version.properties differs from the workflow commit')
+    _git(root, 'check-ref-format', f'refs/tags/{tag}')
+    if _git(root, 'ls-remote', '--refs', 'origin', f'refs/tags/{tag}').strip():
+        raise ValueError(f'remote tag already exists: {tag}')
+    apks = sorted(pathlib.Path(directory).glob('*.apk'))
+    if len(apks) != 1 or not apks[0].is_file():
+        raise ValueError('release requires exactly one APK artifact')
+    apk = apks[0]
+    badging = subprocess.run([aapt2, 'dump', 'badging', str(apk)], capture_output=True,
+                             text=True, encoding='utf-8', check=True).stdout
+    validate_apk(apk.name, badging, current)
+    return release_versions(json.loads(pathlib.Path(releases_json).read_text(encoding='utf-8')), tag)
+
+
 def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--release', nargs=5, metavar=('TAG', 'SHA', 'APK_DIR', 'AAPT2', 'RELEASES_JSON'))
+    args = parser.parse_args()
     root = pathlib.Path(__file__).resolve().parents[1]
     current = read_version_code(root / 'version.properties')
     if current is None:
@@ -86,25 +130,29 @@ def main() -> int:
 
     codes, error = tagged_version_codes(root)
     if error is not None:
-        # 没有 git 或不认识 tag 时不阻断（例如打 tarball 构建），但要明确说出来，
-        # 避免"护栏静默通过"被当成"已经查过了"。
-        print('WARN: cannot read git tags (%s); skipped the monotonic comparison' % error)
-        print('OK: versionCode=%d (unverified against tags)' % current)
-        return 0
+        print(f'FAIL: cannot read git tags: {error}', file=sys.stderr)
+        return 1
+
+    if args.release:
+        try:
+            codes.update(check_release(root, current, *args.release))
+        except (KeyError, OSError, subprocess.CalledProcessError, TypeError, ValueError) as exc:
+            print(f'FAIL: {exc}', file=sys.stderr)
+            return 1
 
     if not codes:
-        print('OK: versionCode=%d (no v<code>-* tags in this clone yet)' % current)
+        print('OK: versionCode=%d (no prior release versions found)' % current)
         return 0
 
     highest = max(codes)
     if current <= highest:
         print(
-            'FAIL: version.properties says versionCode=%d, but v%d-%s is already in the repository.'
-            % (current, highest, codes[highest].split('-', 1)[-1]),
+            'FAIL: version.properties says versionCode=%d, but %s already has versionCode=%d.'
+            % (current, codes[highest], highest),
             file=sys.stderr,
         )
         offenders = sorted(c for c in codes if c >= current)
-        print('      tags at or above the current code: ' + ', '.join(codes[c] for c in offenders), file=sys.stderr)
+        print('      versions at or above the current code: ' + ', '.join(codes[c] for c in offenders), file=sys.stderr)
         print(
             '\n      The public version code must strictly increase: users on the tag above would\n'
             '      never be offered this build, because the updater compares this number.\n'
