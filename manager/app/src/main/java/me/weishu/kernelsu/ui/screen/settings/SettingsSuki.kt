@@ -369,41 +369,7 @@ fun SettingPagerSuki(
                                 onClick = { actions.onSetAdbRootEnabled(!uiState.isAdbRootEnabled) },
                             )
 
-                            val partitionGuard = uiState.partitionGuard
-                            val partitionGuardSupported = partitionGuard != null
-                            val partitionGuardBypassed = partitionGuard?.bypassed == true
-                            val partitionGuardNowEnabled = partitionGuard?.enabled == true
-                            val partitionGuardEnabled = partitionGuardSupported && !partitionGuardBypassed
-                            val partitionGuardSummary = when {
-                                partitionGuard == null ->
-                                    stringResource(id = R.string.feature_status_unsupported_summary)
-                                partitionGuardBypassed ->
-                                    stringResource(id = R.string.settings_partition_guard_bypassed_summary)
-                                else -> stringResource(
-                                    id = R.string.settings_partition_guard_summary,
-                                    partitionGuard.resolvedCount,
-                                    partitionGuard.pathCount,
-                                    partitionGuard.missingCount + partitionGuard.roFailures,
-                                )
-                            }
-                            SukiRow(
-                                title = stringResource(id = R.string.settings_partition_guard),
-                                subtitle = partitionGuardSummary,
-                                leading = Icons.Rounded.Security,
-                                trailing = SukiTrailing.Toggle(partitionGuardNowEnabled),
-                                enabled = partitionGuardEnabled,
-                                onClick = { actions.onSetPartitionGuardEnabled(!partitionGuardNowEnabled) },
-                            )
-
-                            val guardStrict = partitionGuard?.strict == true
-                            SukiRow(
-                                title = stringResource(id = R.string.settings_partition_guard_strict),
-                                leading = Icons.Rounded.Security,
-                                trailing = SukiTrailing.Toggle(guardStrict),
-                                enabled = partitionGuardSupported,
-                                onClick = { actions.onSetPartitionGuardStrict(!guardStrict) },
-                            )
-
+                    // 分区保护（partition_guard）已下线：入口移除，内核侧保持 disabled。
                             val susfsAvailable = uiState.isSusfsEnabled != null
                             // TEE engine / soft reboot need a manager-side root shell; without
                             // root the whole row is greyed out instead of failing on tap.

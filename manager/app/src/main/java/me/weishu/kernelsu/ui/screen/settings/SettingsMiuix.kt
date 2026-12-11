@@ -401,57 +401,7 @@ fun SettingPagerMiuix(
                                     )
                                 },
                             )
-                            val partitionGuard = uiState.partitionGuard
-                            val partitionGuardSupported = partitionGuard != null
-                            val partitionGuardBypassed = partitionGuard?.bypassed == true
-                            val partitionGuardNowEnabled = partitionGuard?.enabled == true
-                            val partitionGuardEnabled = partitionGuardSupported && !partitionGuardBypassed
-                            val partitionGuardSummary = when {
-                                partitionGuard == null ->
-                                    stringResource(id = R.string.feature_status_unsupported_summary)
-                                partitionGuardBypassed ->
-                                    stringResource(id = R.string.settings_partition_guard_bypassed_summary)
-                                else -> stringResource(
-                                    id = R.string.settings_partition_guard_summary,
-                                    partitionGuard.resolvedCount,
-                                    partitionGuard.pathCount,
-                                    partitionGuard.missingCount + partitionGuard.roFailures,
-                                )
-                            }
-                            Xc8Row(
-                                title = stringResource(id = R.string.settings_partition_guard),
-                                subtitle = partitionGuardSummary,
-                                leading = Icons.Rounded.Security,
-                                onClick = if (partitionGuardEnabled) {
-                                    { actions.onSetPartitionGuardEnabled(!partitionGuardNowEnabled) }
-                                } else null,
-                                enabled = partitionGuardEnabled,
-                                trailing = {
-                                    Xc8Switch(
-                                        checked = partitionGuardNowEnabled,
-                                        onCheckedChange = actions.onSetPartitionGuardEnabled,
-                                        enabled = partitionGuardEnabled,
-                                    )
-                                },
-                            )
-
-                            val guardStrict = partitionGuard?.strict == true
-                            Xc8Row(
-                                title = stringResource(id = R.string.settings_partition_guard_strict),
-                                leading = Icons.Rounded.Security,
-                                onClick = if (partitionGuardSupported) {
-                                    { actions.onSetPartitionGuardStrict(!guardStrict) }
-                                } else null,
-                                enabled = partitionGuardSupported,
-                                trailing = {
-                                    Xc8Switch(
-                                        checked = guardStrict,
-                                        onCheckedChange = actions.onSetPartitionGuardStrict,
-                                        enabled = partitionGuardSupported,
-                                    )
-                                },
-                            )
-
+                            // 分区保护（partition_guard）已下线：入口移除，内核侧保持 disabled。
                             val susfsAvailable = uiState.isSusfsEnabled != null
                             // TEE 引擎 / 软重启都依赖管理器侧 root shell；没有 root
                             // 时整行置灰，避免“点了才失败”的假可用。
