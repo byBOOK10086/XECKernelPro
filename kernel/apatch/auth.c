@@ -3,11 +3,11 @@
  * APatch/KernelPatch 兼容层的凭据判定。
  *
  * 兼容层必须同时接受三种凭据（内核侧 ABI 规格 §2）：
- *   1. arg0 == NULL：KPatch-Next 的客户端全部调用都传 NULL，只要求 uid 0；
+ *   1. arg0 == NULL：UID 0 可使用 KPatch-Next 的只读查询；
  *   2. arg0 == "su"：APatch 0.13.9 的默认路径（管理器 / 白名单）；
  *   3. arg0 == 真 superkey：常量时间比较（Kconfig 编译期 key 或
  *      /data/adb/ap/superkey，运行期还可用 SKEY_SET 更新）。
- * 另外 uid 0 本身按 ADMIN 处理，与上游 KPatch-Next 的"仅 root"模型一致。
+ * 管理操作需要 Manager 的 su 路径或有效 superkey。
  */
 #include <linux/cred.h>
 #include <linux/errno.h>
@@ -156,7 +156,7 @@ int sc_auth_set_key(const char __user *ukey)
         return -EINVAL;
 
     n = strncpy_from_user(buf, ukey, sizeof(buf));
-    if (n <= 0 || n > SC_KEY_MAX_LEN) {
+    if (n <= 0 || n > SC_KEY_MAX_LEN || (n == 2 && buf[0] == 's' && buf[1] == 'u')) {
         memzero_explicit(buf, sizeof(buf));
         return -EINVAL;
     }
@@ -206,36 +206,28 @@ enum sc_cred sc_cred_of(u64 key_ptr)
 
     /* 1) KPatch-Next：arg0 == NULL，只看 uid */
     if (!key_ptr)
-        return is_root ? SC_CRED_ADMIN : SC_CRED_NONE;
+        return is_root ? SC_CRED_SU : SC_CRED_NONE;
 
     /* 坏指针按"无凭据"处理（不要返回 -EFAULT，那会变成探测面） */
     n = strncpy_from_user(key, (const char __user *)key_ptr, SC_KEY_MAX_LEN + 1);
     if (n <= 0 || n > SC_KEY_MAX_LEN) {
         memzero_explicit(key, sizeof(key));
-        return is_root ? SC_CRED_ADMIN : SC_CRED_NONE;
+        return SC_CRED_NONE;
     }
 
-    /* 2) 真 superkey */
-    mutex_lock(&sc_key_lock);
-    sc_key_try_load_file();
-    if (sc_key_equal(sc_key, sc_key_len, key, (size_t)n))
-        cred = SC_CRED_ADMIN;
-    mutex_unlock(&sc_key_lock);
-
-    /* strncpy_from_user returns the length without NUL. The public literal
-     * is not a credential: read-only queries still require an existing grant.
-     */
-    if (cred == SC_CRED_NONE && n == 2 && key[0] == 's' && key[1] == 'u' && key[2] == '\0') {
+    /* Reserve the public APatch literal before comparing with a stored key. */
+    if (n == 2 && key[0] == 's' && key[1] == 'u') {
         if (is_manager())
             cred = SC_CRED_ADMIN;
-        else if (is_root)
-            cred = SC_CRED_ADMIN;
-        else if (ksu_is_allow_uid_for_current(current_uid().val))
+        else if (is_root || ksu_is_allow_uid_for_current(current_uid().val))
             cred = SC_CRED_SU;
+    } else {
+        mutex_lock(&sc_key_lock);
+        sc_key_try_load_file();
+        if (sc_key_equal(sc_key, sc_key_len, key, (size_t)n))
+            cred = SC_CRED_ADMIN;
+        mutex_unlock(&sc_key_lock);
     }
-
-    if (cred == SC_CRED_NONE && is_root)
-        cred = SC_CRED_ADMIN;
 
     memzero_explicit(key, sizeof(key));
     return cred;

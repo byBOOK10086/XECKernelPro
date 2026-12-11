@@ -77,47 +77,18 @@ feed_validate() {
     ' "$report"
 }
 
-# 允许的下载源：HTTPS 一律可以；明文 HTTP 只放行"我们自己的国内镜像"白名单主机
-# （XEC_KEYBOX_HTTP_HOSTS，默认 42.193.123.248）。上游 GitHub 永远不走明文。
-# 2026-11-29：用户确认没有可用的 HTTPS 源，而"当日换箱"是防过期最有效的一环，
-# 所以对自有镜像放开 HTTP；接受的代价是能改包的中人最多塞进另一份**通过完整
-# 校验**的箱子（链验签/全链有效期/私钥匹配/Google 根/未吊销/剩余 >= KEYBOX_FEED_MIN_DAYS），
-# 且不会降级、不会覆盖用户自管箱子。要彻底关掉联网，把 XEC_KEYBOX_FEEDS 设为空。
 _xec_url_allowed() {
-    local _url="$1" _host
-    case "$_url" in
+    case "$1" in
         https://*) return 0 ;;
-        http://*)
-            _host=${_url#http://}
-            _host=${_host%%/*}
-            _host=${_host%%:*}
-            case " ${XEC_KEYBOX_HTTP_HOSTS:-} " in
-                *" $_host "*) return 0 ;;
-            esac
-            return 1
-            ;;
+        *) return 1 ;;
     esac
-    return 1
 }
 
 feed_download() {
     _xec_url_allowed "$1" || return 1
-    local bb
-    bb=$(_busybox_bin 2>/dev/null)
-    if [ -n "$bb" ]; then
-        "$bb" wget -q -T 30 -O "$2" "$1" 2>/dev/null && return 0
-    fi
     command -v curl >/dev/null 2>&1 || return 1
-    case "$1" in
-        https://*)
-            curl -fsSL --proto '=https' --proto-redir '=https' --connect-timeout 10 \
-                --max-time 30 --max-filesize 1048576 -o "$2" "$1" 2>/dev/null
-            ;;
-        *)
-            curl -fsSL --proto '=http,https' --proto-redir '=http,https' --connect-timeout 10 \
-                --max-time 30 --max-filesize 1048576 -o "$2" "$1" 2>/dev/null
-            ;;
-    esac
+    curl --disable -fsSL --proto '=https' --proto-redir '=https' --connect-timeout 10 \
+        --max-time 30 --max-filesize 1048576 -o "$2" -- "$1" 2>/dev/null
 }
 refresh_keybox_if_stale() (
     keybox_lock || return 1

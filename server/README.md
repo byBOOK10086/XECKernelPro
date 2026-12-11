@@ -1,6 +1,6 @@
 # server/ — 官网与发布流水线（开源副本）
 
-这是 **XECKernel Pro 官网 `http://42.193.123.248/` 的服务器端代码**，与主仓同许可 **AGPL-3.0-or-later**（见根目录 `LICENSE`；AGPL §13 在这里的意思就是：我们对外提供网站/更新接口，就必须把这份服务器代码给你）。
+这是 **XECKernel Pro 官网的服务器端代码**，与主仓同许可 **AGPL-3.0-or-later**（见根目录 `LICENSE`）。
 
 生产机上跑的脚本原先带着硬编码的绝对路径与 OpenList 管理员口令；**这个目录里的版本已全部剥离**，凭据只从环境变量读。仓库里不存在任何明文密钥，`scripts/check_server_secrets.py` 会在 CI 里断言这一点。
 
@@ -23,13 +23,14 @@
 | 变量 | 必填 | 说明 |
 |---|---|---|
 | `XEC_ROOT` | 否 | 仓库根目录；默认取本目录的上一级 |
-| `XEC_OPENLIST_USER` / `XEC_OPENLIST_PASS` | **是** | OpenList（`http://<host>:5244`）管理员账号，用于上传 APK/页面/清单 |
+| `XEC_SITE_URL` / `XEC_OPENLIST_URL` | **是** | 官网及 OpenList 的公共 HTTPS 地址。发布、读回和页面下载链接共用这些地址 |
+| `XEC_OPENLIST_USER` / `XEC_OPENLIST_PASS` | **是** | OpenList 管理员账号，用于上传 APK、页面和清单 |
 | `XEC_GH_TOKEN` | 是 | 读 GitHub Releases 用；没有也行但会被限速 |
 | `XEC_RELEASES_JSON` | 否 | Release 缓存文件路径，默认 `_scratch/releases_all.json` |
 | `XEC_SITE_OUT` | 否 | 生成的 HTML 路径，默认 `server/www/index.html` |
 | `XEC_HTML` | 否 | `check_site` 类检查读取的 HTML 路径 |
 
-站点地址 `SITE` / `OPENLIST` 在 `publish_site.py` 顶部，自建时改成自己的域名即可（不要写进密钥）。
+官网和 OpenList 需要配置受信任的 TLS 证书。`webserver_v2.ps1` 可部署在官网 TLS 反向代理之后。
 
 ## 用法
 

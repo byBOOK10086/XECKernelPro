@@ -219,6 +219,9 @@ jobs:
   build-manager:
     needs: [guards, generate-key]
     runs-on: ubuntu-latest
+    env:
+      XEC_ANNOUNCEMENT_URL: ${{ vars.XEC_ANNOUNCEMENT_URL }}
+      XEC_REMOTE_API_URL: ${{ vars.XEC_REMOTE_API_URL }}
     defaults:
       run:
         working-directory: ./manager

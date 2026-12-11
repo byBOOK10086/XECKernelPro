@@ -59,6 +59,9 @@ pub fn on_post_fs_data() -> Result<()> {
         warn!("clear temp configs failed: {e}");
     }
 
+    if !mount_state {
+        crate::preinit::capture_boot_status();
+    }
     if let Err(error) = catch_bootlog("logcat", &["logcat", "-b", "all"]) {
         warn!("logcat boot-log capture failed: {error:#}");
     }

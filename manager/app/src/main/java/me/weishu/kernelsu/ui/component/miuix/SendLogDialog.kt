@@ -24,6 +24,7 @@ import me.weishu.kernelsu.R
 import me.weishu.kernelsu.ui.component.dialog.LoadingDialogHandle
 import me.weishu.kernelsu.ui.component.dialog.XDialog
 import me.weishu.kernelsu.ui.component.dialog.XDialogTitle
+import me.weishu.kernelsu.ui.component.preinitBootStatusText
 import me.weishu.kernelsu.ui.design.panel.Xc8DialogAction
 import me.weishu.kernelsu.ui.design.panel.Xc8Row
 import me.weishu.kernelsu.ui.design.token.Xc
@@ -66,6 +67,9 @@ fun SendLogDialog(
         onDismissRequest = onDismissRequest,
     ) {
         XDialogTitle(text = stringResource(R.string.send_log))
+        preinitBootStatusText(show)?.let { status ->
+            Xc8Row(title = stringResource(R.string.preinit_boot_status), subtitle = status)
+        }
         Xc8Row(
             title = stringResource(id = R.string.save_log),
             leading = Icons.Rounded.Save,

@@ -100,8 +100,8 @@ _log() {
     local ts
     ts=$(date '+%Y-%m-%d %H:%M:%S' 2>/dev/null || echo "unknown")
     local line="[$ts] [$level] $msg"
-    if [ -d "$LOG_BASE_DIR" ] && [ -w "$LOG_BASE_DIR" ]; then
-        echo "$line" >> "$LOG_BASE_DIR/main.log" 2>/dev/null
+    if [ -d "$LOG_BASE_DIR" ] || mkdir -p "$LOG_BASE_DIR" 2>/dev/null; then
+        printf '%s\n' "$line" 2>/dev/null >> "$LOG_BASE_DIR/main.log" || true
     fi
     log -t "TA_enhanced" -p "${level%${level#?}}" "$msg" 2>/dev/null || true
 }

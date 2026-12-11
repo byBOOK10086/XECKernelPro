@@ -21,6 +21,7 @@ import kotlinx.coroutines.withContext
 import me.weishu.kernelsu.BuildConfig
 import me.weishu.kernelsu.R
 import me.weishu.kernelsu.ui.component.dialog.LoadingDialogHandle
+import me.weishu.kernelsu.ui.component.preinitBootStatusText
 import me.weishu.kernelsu.ui.design.sukisu.SukiDialog
 import me.weishu.kernelsu.ui.design.sukisu.SukiDialogAction
 import me.weishu.kernelsu.ui.design.sukisu.SukiRow
@@ -72,6 +73,9 @@ fun SendLogDialogSuki(
         onDismissRequest = onDismissRequest,
         title = stringResource(R.string.send_log),
     ) {
+        preinitBootStatusText(show)?.let { status ->
+            SukiRow(title = stringResource(R.string.preinit_boot_status), subtitle = status, trailing = SukiTrailing.None)
+        }
         // Action rows, not navigation: no chevron, like the first-layer rows.
         SukiRow(
             title = stringResource(id = R.string.save_log),

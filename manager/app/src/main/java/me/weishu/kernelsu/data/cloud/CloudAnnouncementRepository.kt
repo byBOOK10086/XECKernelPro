@@ -67,14 +67,16 @@ internal object CloudAnnouncementRepository {
     }
 
     private fun fetchAndParse(): Announcement? {
+        val url = CloudLinks.ANNOUNCEMENT_URL ?: return null
         val request = Request.Builder()
-            .url(CloudLinks.ANNOUNCEMENT_URL)
+            .url(url)
             .header("Cache-Control", "no-cache")
             .get()
             .build()
-        ksuApp.okhttpClient.newCall(request).execute().use { response ->
+        val client = ksuApp.okhttpClient.newBuilder().followSslRedirects(false).build()
+        client.newCall(request).execute().use { response ->
             if (!response.isSuccessful) return null
-            val body = response.body ?: return null
+            val body = response.body
             if (body.contentLength() > MAX_BODY_BYTES) return null
             val bytes = readLimited(body.byteStream())
             val json = runCatching { JSONObject(bytes.toString(Charsets.UTF_8)) }.getOrNull() ?: return null
@@ -98,7 +100,7 @@ internal object CloudAnnouncementRepository {
         if (message.isBlank()) return null
         val rawUrl = json.optString("url").trim()
         val url = rawUrl.takeIf {
-            it.length in 1..MAX_URL && (it.startsWith("https://") || it.startsWith("http://"))
+            it.length in 1..MAX_URL && it.startsWith("https://")
         }
         return Announcement(
             id = id,

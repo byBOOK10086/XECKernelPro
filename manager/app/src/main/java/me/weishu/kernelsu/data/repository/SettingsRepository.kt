@@ -13,6 +13,9 @@ enum class PartitionGuardSwitchResult {
     /** 未发生需要保留的状态变化。 */
     FAILED,
 
+    /** 当前设备不支持安全启用，已撤销保存的启用意图。 */
+    ENABLE_UNSUPPORTED,
+
     /** 启用失败或持久化结果不确定，已保存的启用意图可能仍在。 */
     FAILED_PENDING_ENABLE,
 

@@ -6,16 +6,16 @@
 import os
 import json
 import re
-import urllib.request
+from html import escape
 from datetime import date
 from pathlib import Path
+from urllib.parse import quote
+
+from publish_site import ADMIN, OPENLIST, SITE, http, require_https
 
 ROOT = Path(os.environ.get("XEC_ROOT") or Path(__file__).resolve().parents[1])
 OUT = Path(os.environ.get("XEC_SITE_OUT") or ROOT / "server/www/index.html")
 
-OPENLIST = "http://42.193.123.248:5244"
-ADMIN = (os.environ.get("XEC_OPENLIST_USER", "admin").strip(),
-         os.environ.get("XEC_OPENLIST_PASS", "").strip())
 GKI_DIRS = [
     ("android12-5.10", "Android 12", "5.10"),
     ("android13-5.15", "Android 13", "5.15"),
@@ -64,25 +64,25 @@ def apply_team_avatars(html: str) -> str:
 # ---------- 数据采集 ----------
 
 def ol_token():
-    req = urllib.request.Request(
+    with http(
         OPENLIST + "/api/auth/login",
         data=json.dumps({"username": ADMIN[0], "password": ADMIN[1]}).encode(),
-        headers={"Content-Type": "application/json"})
-    with urllib.request.urlopen(req, timeout=20) as r:
+        headers={"Content-Type": "application/json"}, timeout=20) as r:
         return json.load(r)["data"]["token"]
 
 def ol_list(token, path):
-    req = urllib.request.Request(
+    with http(
         OPENLIST + "/api/fs/list",
         data=json.dumps({"path": path, "page": 1, "per_page": 300, "refresh": True}).encode(),
-        headers={"Content-Type": "application/json", "Authorization": token})
-    with urllib.request.urlopen(req, timeout=30) as r:
+        headers={"Content-Type": "application/json", "Authorization": token}, timeout=30) as r:
         d = json.load(r)
         if d.get("code") != 200:
             raise RuntimeError(f"fs/list {path}: {d}")
         return d["data"]["content"] or []
 
 def main():
+    require_https(OPENLIST)
+    require_https(SITE)
     releases = json.loads((Path(os.environ.get("XEC_RELEASES_JSON")
                                 or ROOT / "_scratch/releases_all.json")).read_text(encoding="utf-8"))
     token = ol_token()
@@ -166,7 +166,7 @@ def main():
         (a["size"] for a in (latest_rel.get("assets") or []) if a["name"] == apk_name), 0
     ) or next((a["size"] for a in (latest_rel.get("assets") or [])
                if a["name"].endswith(".apk")), 0)
-    apk_cn = OPENLIST + "/d/apk/" + apk_name
+    apk_cn = OPENLIST + "/d/apk/" + quote(apk_name)
     n_ann = 5
 
     data = {
@@ -188,7 +188,10 @@ def main():
         "__BUILT__": date.today().isoformat(),
         "__LATEST_TAG__": latest["tag"],
         "__LATEST_DATE__": latest["date"],
-        "__APK_CN__": apk_cn,
+        "__APK_CN__": escape(apk_cn, quote=True),
+        "__OPENLIST_LINK__": escape(OPENLIST, quote=True),
+        "__OPENLIST_JS__": json.dumps(OPENLIST).replace("<", "\\u003c"),
+        "__SITE_UPLOAD__": escape(SITE + "/upload.html", quote=True),
         "__APK_GH__": "https://github.com/byBOOK10086/XECKernelPro/releases/latest",
         "__APK_SIZE__": f"{apk_bytes / 1048576:.2f}",
         "__APK_FILE__": apk_name,
@@ -718,8 +721,8 @@ footer p{margin:4px 0}
     <div class="flinks">
       <a href="https://github.com/byBOOK10086/XECKernelPro" target="_blank" rel="noopener">GitHub</a>
       <a href="#top">回到顶部</a>
-      <a href="http://42.193.123.248/upload.html">模块上传页</a>
-      <a href="http://42.193.123.248:5244">文件仓库</a>
+      <a href="__SITE_UPLOAD__">模块上传页</a>
+      <a href="__OPENLIST_LINK__">文件仓库</a>
     </div>
     <p>本站为 XECKernel Pro 项目官网，基于开源项目 <a href="https://github.com/tiann/KernelSU" target="_blank" rel="noopener">KernelSU</a> 二次开发，感谢上游与所有贡献者。</p>
     <p>Root 与刷机有风险（变砖 / 失保 / 安全暴露），操作前请备份数据并阅读仓库文档；使用本项目造成的一切后果由使用者自行承担。</p>
@@ -730,7 +733,7 @@ footer p{margin:4px 0}
 <script id="site-data" type="application/json">__DATA__</script>
 <script>
 const DATA = JSON.parse(document.getElementById('site-data').textContent);
-const OL = 'http://42.193.123.248:5244';
+const OL = __OPENLIST_JS__;
 const esc = s => String(s == null ? '' : s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
 
 function mdLite(src){

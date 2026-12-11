@@ -26,8 +26,8 @@ import urllib.request
 from pathlib import Path
 
 ROOT = Path(os.environ.get("XEC_ROOT") or Path(__file__).resolve().parents[1])
-SITE = "http://42.193.123.248"
-OPENLIST = SITE + ":5244"
+SITE = os.environ.get("XEC_SITE_URL", "").strip().rstrip("/")
+OPENLIST = os.environ.get("XEC_OPENLIST_URL", "").strip().rstrip("/")
 ADMIN = (os.environ.get("XEC_OPENLIST_USER", "admin").strip(),
          os.environ.get("XEC_OPENLIST_PASS", "").strip())
 REPO = "byBOOK10086/XECKernelPro"
@@ -43,12 +43,33 @@ def gh_token():
     return os.environ.get("XEC_GH_TOKEN", "").strip()
 
 
+def require_https(url):
+    parts = urllib.parse.urlsplit(url)
+    if (parts.scheme != "https" or not parts.hostname or parts.username is not None):
+        raise ValueError("A validated HTTPS endpoint is required")
+
+
+class _HttpsRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        require_https(newurl)
+        if req.get_method() not in ("GET", "HEAD"):
+            raise urllib.error.HTTPError(req.full_url, code, msg, headers, fp)
+        redirected = super().redirect_request(req, fp, code, msg, headers, newurl)
+        if redirected is not None:
+            redirected.method = req.get_method()
+        return redirected
+
+
 def http(url, data=None, headers=None, method=None, timeout=120):
+    require_https(url)
     req = urllib.request.Request(url, data=data, method=method)
     req.add_header("User-Agent", UA)
     for key, value in (headers or {}).items():
-        req.add_header(key, value)
-    return urllib.request.urlopen(req, timeout=timeout)
+        if key.lower() == "authorization":
+            req.add_unredirected_header(key, value)
+        else:
+            req.add_header(key, value)
+    return urllib.request.build_opener(_HttpsRedirect).open(req, timeout=timeout)
 
 
 def gh_json(url):
@@ -78,15 +99,15 @@ def ol_token():
 
 
 def ol_put(token, remote_path, blob):
-    req = urllib.request.Request(
+    with http(
         OPENLIST + "/api/fs/put", data=blob, method="PUT",
         headers={
             "Authorization": token,
             "Content-Type": "application/octet-stream",
             "File-Path": remote_path,
             "Content-Length": str(len(blob)),
-        })
-    with urllib.request.urlopen(req, timeout=300) as resp:
+        }, timeout=300,
+    ) as resp:
         try:
             result = json.load(resp)
         except ValueError as exc:
@@ -203,7 +224,7 @@ def asset_stream(asset):
         location = err.headers["Location"]
     else:
         raise SystemExit("asset endpoint answered without redirecting")
-    return urllib.request.urlopen(location, timeout=300)
+    return http(location, timeout=300)
 
 
 def release_sha256(asset):
@@ -275,7 +296,7 @@ def expected():
 
 
 def step_build():
-    proc = subprocess.run([sys.executable, "-I", str(Path(__file__).resolve().parent / "gen_site.py")],
+    proc = subprocess.run([sys.executable, "-E", "-s", str(Path(__file__).resolve().parent / "gen_site.py")],
                           capture_output=True, text=True, encoding="utf-8", errors="replace")
     print(proc.stdout)
     if proc.returncode != 0:
@@ -296,6 +317,7 @@ def step_preview():
 
 
 def step_deploy():
+    require_https(SITE)
     token = ol_token()
     blob = PAGE.read_bytes()
     status = ol_put(token, "/www/index.html", blob)
@@ -315,20 +337,18 @@ def release_first_line():
 
 
 def step_verify():
+    require_https(SITE)
     release = latest_release()
     asset = apk_asset(release)
     name = asset["name"]
     url = OPENLIST + "/d/apk/" + name
-    req = urllib.request.Request(url, method="HEAD", headers={"User-Agent": UA})
-    with urllib.request.urlopen(req, timeout=60) as resp:
+    with http(url, method="HEAD", timeout=60) as resp:
         length = int(resp.headers.get("Content-Length") or 0)
         if length != asset["size"]:
             raise SystemExit("APK download size mismatch: got %d want %d" %
                              (length, asset["size"]))
         print("HEAD", url, resp.status, length, "verified")
-    range_req = urllib.request.Request(url, headers={"User-Agent": UA,
-                                    "Range": "bytes=0-3"})
-    with urllib.request.urlopen(range_req, timeout=60) as resp:
+    with http(url, headers={"Range": "bytes=0-3"}, timeout=60) as resp:
         magic = resp.read(4)
         if resp.status != 206 or magic != b"PK\x03\x04":
             raise SystemExit("APK range download verification failed")

@@ -309,7 +309,7 @@ bool get_partition_guard(struct ksu_partition_guard_cmd *cmd, bool *enabled, boo
     return true;
 }
 
-bool set_partition_guard_enabled(bool enabled, bool strict) {
+int set_partition_guard_enabled(bool enabled, bool strict) {
     struct ksu_partition_guard_cmd cmd = {};
     struct ksu_partition_guard_cmd current = {};
     bool current_enabled = false;
@@ -332,7 +332,8 @@ bool set_partition_guard_enabled(bool enabled, bool strict) {
     if (enabled && strict) {
         cmd.reserved[0] = KSU_PARTITION_GUARD_FLAG_STRICT;
     }
-    return ksuctl(KSU_IOCTL_SET_PARTITION_GUARD, &cmd) == 0;
+    const int result = ksuctl(KSU_IOCTL_SET_PARTITION_GUARD, &cmd);
+    return result < 0 ? errno : 0;
 }
 
 bool set_su_enabled(bool enabled) {

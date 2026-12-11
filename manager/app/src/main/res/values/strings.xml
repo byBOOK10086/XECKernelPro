@@ -126,6 +126,12 @@ Aborted — the device was NOT rebooted.</string>
     <string name="module_sheet_version_label">Version</string>
     <string name="show_system_apps">Show system apps</string>
     <string name="send_log">Send logs</string>
+    <string name="preinit_boot_status">Early boot (preinit)</string>
+    <string name="preinit_boot_entered">Runner started</string>
+    <string name="preinit_boot_handed_off">Handed off to Android init</string>
+    <string name="preinit_boot_skipped">Preinit actions skipped. Android init started.</string>
+    <string name="preinit_boot_failed">Handoff to Android init failed</string>
+    <string name="preinit_boot_unknown">Status unavailable for this boot</string>
     <string name="safe_mode">Safe mode</string>
     <string name="jailbreak_mode">Jailbreak mode</string>
     <string name="home_jailbreak">Jailbreak</string>
@@ -420,6 +426,7 @@ XEC Project Team
     <string name="settings_partition_guard_strict_summary">Strict mode also refuses to arm when existing writable mappings cannot be revoked and applies no per-UID exemptions on the protected system filesystems. The userdata directory is never frozen in either mode.</string>
     <string name="settings_partition_guard_strict_failed">Could not change the strict-mode setting</string>
     <string name="settings_partition_guard_failed">Could not change boot partition protection</string>
+    <string name="settings_partition_guard_enable_unsupported">This device could not safely enable boot partition protection. Check whether the volume-down rescue button is available.</string>
     <string name="settings_partition_guard_persist_failed">Protection changed for this boot, but the reboot setting could not be saved. It may return after reboot.</string>
     <string name="settings_partition_guard_pending_enable">Protection is not active, but the saved enable request may remain (or could not be cleared). A reboot may try to enable it; turn it off and verify.</string>
     <string name="settings_partition_guard_bypassed">Volume-down safe mode skipped protection for this boot. The saved intent is unchanged; reboot normally to restore it.</string>

@@ -362,6 +362,7 @@ class SettingsViewModel(
             val message = when (result) {
                 PartitionGuardSwitchResult.SUCCESS -> null
                 PartitionGuardSwitchResult.FAILED -> R.string.settings_partition_guard_failed
+                PartitionGuardSwitchResult.ENABLE_UNSUPPORTED -> R.string.settings_partition_guard_enable_unsupported
                 PartitionGuardSwitchResult.RUNTIME_ONLY -> R.string.settings_partition_guard_persist_failed
                 PartitionGuardSwitchResult.FAILED_PENDING_ENABLE -> R.string.settings_partition_guard_pending_enable
                 PartitionGuardSwitchResult.BYPASSED -> R.string.settings_partition_guard_bypassed

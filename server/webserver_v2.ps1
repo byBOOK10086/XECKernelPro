@@ -1,6 +1,11 @@
 $ErrorActionPreference = 'Stop'
 $root = 'C:\openlist\files'
-$origin = 'http://42.193.123.248:5244'
+$originUrl = $null
+if (-not [Uri]::TryCreate($env:XEC_OPENLIST_URL, [UriKind]::Absolute, [ref]$originUrl) -or
+    $originUrl.Scheme -ne 'https' -or -not $originUrl.Host -or $originUrl.UserInfo) {
+    throw 'XEC_OPENLIST_URL must be an HTTPS endpoint'
+}
+$origin = $originUrl.AbsoluteUri.TrimEnd('/')
 $listener = New-Object System.Net.HttpListener
 $listener.Prefixes.Add('http://+:80/')
 $listener.Start()

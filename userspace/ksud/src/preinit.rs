@@ -13,6 +13,7 @@ use std::{
     fs::{self, File, Permissions},
     os::unix::fs::{MetadataExt, PermissionsExt, lchown},
     path::{Path, PathBuf},
+    process::Command,
 };
 
 // Space accounting is done in filesystem blocks
@@ -22,7 +23,10 @@ const LIMIT_TOTAL: u64 = 4 << 20;
 // Always leave this much free on /metadata: it also holds vold keys and OTA state
 const RESERVE: u64 = 8 << 20;
 // Must match BOOTCOUNT_LIMIT in the runner
-const BOOTCOUNT_LIMIT: u64 = 3;
+const BOOTCOUNT_LIMIT: u64 = 2;
+// Value used by both the current and previous runners for a disabled preinit.
+const BOOTCOUNT_DISABLED: u64 = 4;
+const BOOT_ID_PATH: &str = "/proc/sys/kernel/random/boot_id";
 
 const STATE_OK: &str = "ok";
 const STATE_NO_SPACE: &str = "no_space";
@@ -478,16 +482,16 @@ fn read_bootcount() -> u64 {
 
 /// Preinit was skipped on this boot because the previous ones did not complete.
 fn disabled_by_bootloop() -> bool {
-    read_bootcount() > BOOTCOUNT_LIMIT
+    read_bootcount() >= BOOTCOUNT_DISABLED
 }
 
 /// Boot completed: the preinit content that ran is fine. A parked counter is kept so that a
 /// module which broke boot is not retried on every other boot.
 pub fn on_boot_completed() {
     let count = read_bootcount();
-    if count > BOOTCOUNT_LIMIT {
+    if count >= BOOTCOUNT_DISABLED {
         warn!(
-            "preinit was disabled after {BOOTCOUNT_LIMIT} failed boots, run `ksud module preinit reset` to retry"
+            "preinit was disabled after repeated failed boots, run `ksud module preinit reset` to retry"
         );
         return;
     }
@@ -539,15 +543,125 @@ pub fn status_of(id: &str) -> Option<(String, String)> {
     })
 }
 
+fn runner_boot_status(log: &str) -> &'static str {
+    let mut entered = false;
+    let mut skipped = false;
+    let mut handoff = false;
+    for mut line in log.lines() {
+        if let Some((_, message)) = line.strip_prefix('<').and_then(|raw| raw.split_once('>')) {
+            line = message;
+        }
+        if let Some((_, message)) = line.strip_prefix('[').and_then(|raw| raw.split_once("] ")) {
+            line = message;
+        }
+        let Some(event) = line.strip_prefix("ksu_preinit: ") else {
+            continue;
+        };
+        if event == "entered PID 1 runner" {
+            entered = true;
+        } else if entered && event == "skipped preinit actions" {
+            skipped = true;
+        } else if entered && event.starts_with("handing off to ") {
+            handoff = true;
+        } else if entered && handoff && event.starts_with("exec ") && event.contains(" failed: ") {
+            return "handoff_failed";
+        }
+    }
+    match (entered, handoff, skipped) {
+        (true, true, true) => "skipped",
+        (true, true, false) => "handed_off",
+        (true, false, _) => "entered",
+        _ => "unknown",
+    }
+}
+
+/// Save the current boot summary before the kernel ring buffer can be cleared.
+pub fn capture_boot_status() {
+    let Ok(id) = fs::read_to_string(BOOT_ID_PATH) else {
+        return;
+    };
+    let id = id.trim();
+    if id.is_empty() || read_boot_status(id).is_some() {
+        return;
+    }
+    let Ok(output) = Command::new("/system/bin/dmesg").arg("-r").output() else {
+        return;
+    };
+    if !output.status.success() {
+        return;
+    }
+    let status = runner_boot_status(&String::from_utf8_lossy(&output.stdout));
+    if status == "unknown" {
+        return;
+    }
+    let body = format!("{id}\n{status}\n");
+    let result = ensure_dir_exists(defs::WORKING_DIR)
+        .and_then(|()| write_atomic(Path::new(defs::PREINIT_BOOT_STATUS_PATH), &body));
+    if let Err(error) = result {
+        warn!("preinit boot status: {error:#}");
+    }
+}
+
+fn read_boot_status(id: &str) -> Option<&'static str> {
+    let text = fs::read_to_string(defs::PREINIT_BOOT_STATUS_PATH).ok()?;
+    let mut lines = text.lines();
+    if id.is_empty() || lines.next()? != id {
+        return None;
+    }
+    match lines.next()? {
+        "entered" => Some("entered"),
+        "handed_off" => Some("handed_off"),
+        "skipped" => Some("skipped"),
+        "handoff_failed" => Some("handoff_failed"),
+        _ => None,
+    }
+}
+
 pub fn print_status() {
+    let status = fs::read_to_string(BOOT_ID_PATH)
+        .ok()
+        .and_then(|id| read_boot_status(id.trim()))
+        .unwrap_or("unknown");
+    println!("preinit boot: {status}");
     let count = read_bootcount();
-    if count > BOOTCOUNT_LIMIT {
+    if count >= BOOTCOUNT_DISABLED {
         println!(
-            "preinit: disabled after {BOOTCOUNT_LIMIT} failed boots (reset with `ksud module preinit reset`)"
+            "preinit: disabled after repeated failed boots (reset with `ksud module preinit reset`)"
         );
     } else {
         println!("preinit: bootcount {count}/{BOOTCOUNT_LIMIT}");
     }
     let content = fs::read_to_string(defs::PREINIT_STATUS_PATH).unwrap_or_default();
     print!("{content}");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::runner_boot_status;
+
+    #[test]
+    fn observes_only_runner_messages_and_requires_entry_before_handoff() {
+        let entered = "<14>[  1.0] ksu_preinit: entered PID 1 runner";
+        let skipped = "<14>ksu_preinit: skipped preinit actions";
+        let handoff = "[  1.1] ksu_preinit: handing off to /system/bin/init";
+        let failed = "<14>[  1.2] ksu_preinit: exec /system/bin/init failed: 2";
+        assert_eq!(runner_boot_status(handoff), "unknown");
+        assert_eq!(
+            runner_boot_status(&format!("[  0.9] unrelated: {entered}")),
+            "unknown"
+        );
+        assert_eq!(runner_boot_status(entered), "entered");
+        assert_eq!(
+            runner_boot_status(&format!("{entered}\n{handoff}")),
+            "handed_off"
+        );
+        assert_eq!(
+            runner_boot_status(&format!("{entered}\n{skipped}\n{handoff}")),
+            "skipped"
+        );
+        assert_eq!(
+            runner_boot_status(&format!("{entered}\n{handoff}\n{failed}")),
+            "handoff_failed"
+        );
+    }
 }

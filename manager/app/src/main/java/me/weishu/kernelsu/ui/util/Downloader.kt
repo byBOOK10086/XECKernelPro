@@ -72,69 +72,12 @@ suspend fun download(
         }
 }
 
-/**
- * 我们自己的更新源：官网 OpenList 上的 `version.json`，由 `publish_site.py` 在镜像 APK
- * 时一起写入（`/apk/version.json`）。
- *
- * 之前只有 GitHub 一条路。`api.github.com` 对国内用户经常直接不可达，而失败会被
- * `runCatching` 吞成"没有新版本"，于是首页永远不提示更新——2026-11-05 反馈的
- * "正式版没收到通知"就是这个形态：不是没推送，是检查根本没拿到数据。
- */
-private const val SITE_VERSION_URL = "http://42.193.123.248:5244/d/apk/version.json"
-
 /** APK 资产名末尾的版本号；改名的旧包（`.apk.bak`）因此不会被当成可下载版本。 */
 private val APK_VERSION = Regex("_(\\d+)(?:-release|-debug)?\\.apk$")
 
-private fun checkNewVersionFromSite(): LatestVersionInfo {
-    // 2026-11-08：请求里带时间戳。
-    // 原因：`KernelSUApplication` 给 okhttpClient 配了 10MB 磁盘缓存，而 OpenList 的
-    // `/d/` 只发 ETag/Last-Modified、**不发 Cache-Control**。这种组合下 OkHttp 会按
-    // 启发式新鲜度直接吃本地缓存，读到上一版 version.json —— 表现就是"服务端已经写成
-    // 31411，用户还是收不到更新提示"。加一个每次都不同的查询串把缓存按死。
-    val url = "$SITE_VERSION_URL?t=${System.currentTimeMillis()}"
-    ksuApp.okhttpClient.newCall(Request.Builder().url(url).build()).execute()
-        .use { response ->
-            if (!response.isSuccessful) return LatestVersionInfo()
-            val json = org.json.JSONObject(response.body.string())
-            val versionCode = json.optInt("versionCode")
-            // 光有版本号不够：apkUrl 空串时会提示"有更新"、点下载却必然失败（审计 P3）。
-            // 两者都在才算一条可用的更新信息。
-            val apkUrl = json.optString("apkUrl").trim()
-            if (versionCode <= 0 || apkUrl.isEmpty()) return LatestVersionInfo()
-            return LatestVersionInfo(
-                versionCode = versionCode,
-                downloadUrl = apkUrl,
-                changelog = json.optString("changelog"),
-            )
-        }
-}
-
-/**
- * 两条路都试一次，**按版本号取大者**：谁新用谁，下载量永远取 GitHub 的累计值。
- *
- * 旧实现是"站点拿到版本号就用站点"，无论 GitHub 是否更新。于是站点 `version.json`
- * 一旦落后（发版后没跑 `publish_site.py`），用户的首页就会一直停在旧版本号上 ——
- * 明明 GitHub Release 已经发了新包，"检查更新"却说已是最新。2026-11-09 审计把这条
- * 定为 P1：更新提示不能依赖"两个源恰好同步"，只能按数值裁决。
- */
 fun checkNewVersion(): LatestVersionInfo {
     if (!isNetworkAvailable(ksuApp)) return LatestVersionInfo()
-    val fromSite = runCatching { checkNewVersionFromSite() }
-        .getOrDefault(LatestVersionInfo())
-    val fromGithub = runCatching { checkNewVersionFromGithub() }
-        .getOrDefault(LatestVersionInfo())
-    val best = when {
-        fromSite.versionCode <= 0 -> fromGithub
-        fromGithub.versionCode <= 0 -> fromSite
-        // 同版本优先站点：国内直连、下载更快。
-        fromSite.versionCode >= fromGithub.versionCode -> fromSite
-        else -> fromGithub
-    }
-    return if (fromGithub.downloadCount > 0) {
-        best.copy(downloadCount = fromGithub.downloadCount)
-    } else {
-        best
-    }
+    return checkNewVersionFromGithub()
 }
 
 private fun checkNewVersionFromGithub(): LatestVersionInfo {

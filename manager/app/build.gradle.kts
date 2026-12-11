@@ -1,6 +1,7 @@
 @file:Suppress("UnstableApiUsage")
 
 import com.google.protobuf.gradle.id
+import java.net.URI
 
 plugins {
     alias(libs.plugins.agp.app)
@@ -32,6 +33,17 @@ val defaultManagerPackageName = if (isPrBuild) "com.xecpro.kernel.pr" else "com.
 val defaultManagerName = if (isPrBuild) "XECKernel Ultra PR" else "XECKernel Ultra"
 val managerPackageName = project.findProperty("KSU_PACKAGE_NAME")?.toString() ?: defaultManagerPackageName
 val managerName = project.findProperty("KSU_NAME")?.toString() ?: defaultManagerName
+
+fun publicHttpsEndpoint(name: String): String {
+    val value = providers.environmentVariable(name).orNull?.trim().orEmpty()
+    if (value.isEmpty()) return "\"\""
+    val uri = runCatching { URI(value) }.getOrNull()
+    require(uri != null && uri.scheme == "https" && uri.host != null &&
+        uri.rawUserInfo == null && uri.rawQuery == null && uri.rawFragment == null) {
+        "$name must be a public HTTPS URL without credentials, a query, or a fragment"
+    }
+    return "\"${uri.toASCIIString()}\""
+}
 
 apksign {
     storeFileProperty = "KEYSTORE_FILE"
@@ -155,6 +167,8 @@ android {
 
         buildConfigField("boolean", "IS_PR_BUILD", isPrBuild.toString())
         buildConfigField("boolean", "PREVIEW_UNLOCK_ALL", previewUnlockAll.toString())
+        buildConfigField("String", "XEC_ANNOUNCEMENT_URL", publicHttpsEndpoint("XEC_ANNOUNCEMENT_URL"))
+        buildConfigField("String", "XEC_REMOTE_API_URL", publicHttpsEndpoint("XEC_REMOTE_API_URL"))
         // 内核 KERNEL_SU_VERSION 同口径的基准码：首页用它判断内置 LKM 是否落后。
         // 不能用 versionCode 代替——那是十倍后的产物号，跟内核永远对不上。
         buildConfigField("int", "BASE_VERSION_CODE", managerBaseVersionCode.toString())

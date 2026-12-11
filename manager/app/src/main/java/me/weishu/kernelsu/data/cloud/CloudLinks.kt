@@ -1,7 +1,9 @@
 package me.weishu.kernelsu.data.cloud
 
+import me.weishu.kernelsu.BuildConfig
+
 /**
- * 云端入口（国内 OpenList，http 即可，无需走 GitHub）。
+ * 云端入口。公告地址由构建环境提供。
  *
  * 两个链接都不需要重新发版就能改内容：
  *  - [ANNOUNCEMENT_URL]：主页公告 JSON。管理员改这个文件，App 下次启动就弹新公告。
@@ -14,7 +16,7 @@ package me.weishu.kernelsu.data.cloud
  */
 object CloudLinks {
     /** 主页公告（JSON，见 CloudAnnouncementRepository 里的字段说明）。 */
-    const val ANNOUNCEMENT_URL = "http://42.193.123.248:5244/d/announce/announcement.json"
+    val ANNOUNCEMENT_URL: String? = BuildConfig.XEC_ANNOUNCEMENT_URL.ifEmpty { null }
 
     /** 上游 Yurikey 原箱（镜像保持字节一致，用于自动检测上游新一代）。 */
     const val YURIKEY_URL = "http://42.193.123.248:5244/d/keybox/yurikey"

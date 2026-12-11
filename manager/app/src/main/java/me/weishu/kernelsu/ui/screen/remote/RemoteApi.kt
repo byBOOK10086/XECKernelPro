@@ -1,5 +1,6 @@
 package me.weishu.kernelsu.ui.screen.remote
 
+import me.weishu.kernelsu.BuildConfig
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
@@ -12,15 +13,17 @@ import java.net.URL
  * 登录态用 Bearer token（服务端 30 天有效），401/未登录类错误由调用方引导去登录页。
  */
 object RemoteApi {
-    private const val BASE = "http://42.193.123.248:8010"
     private const val TIMEOUT_MS = 20000
 
     data class Session(val token: String, val username: String, val isAdmin: Boolean)
     data class Redeem(val links: List<String>, val remaining: Int, val expiresAt: Long?, val creator: String)
 
     private fun post(path: String, body: JSONObject, token: String? = null): JSONObject {
-        val conn = URL("$BASE$path").openConnection() as HttpURLConnection
+        val base = BuildConfig.XEC_REMOTE_API_URL.trimEnd('/')
+        if (base.isEmpty()) throw IOException("Remote assistant HTTPS endpoint is not configured")
+        val conn = URL("$base$path").openConnection() as HttpURLConnection
         try {
+            conn.instanceFollowRedirects = false
             conn.requestMethod = "POST"
             conn.doOutput = true
             conn.connectTimeout = TIMEOUT_MS

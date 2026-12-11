@@ -75,6 +75,13 @@ CASES = {
         ("kernel/apatch/auth.c", "sc_auth_set_key"),
         ("kernel/apatch/auth.c", "sc_cred_of"),
     ],
+    "superkey_guard": [
+        ("kernel/policy/superkey.c", "ksu_superkey_guard_armed"),
+        ("kernel/policy/superkey.c", "ksu_superkey_set_guard"),
+        ("kernel/policy/superkey.c", "superkey_guard_set"),
+        ("kernel/supercall/dispatch.c", "cmd_is_superkey_guarded"),
+        ("kernel/supercall/dispatch.c", "ksu_supercall_handle_ioctl"),
+    ],
     "susfs_supercalls": [
         ("third_party/susfs4ksu-lkm/kernel/susfs_supercall.c", "reboot_wrapper"),
         ("third_party/susfs4ksu-lkm/kernel/susfs_supercall.c", "reboot_pre"),
@@ -106,7 +113,8 @@ def main() -> None:
                 name = case + ("_open_abi" if open_abi else "")
                 executable = out / (name + (".exe" if os.name == "nt" else ""))
                 flags = ["-std=gnu11", "-O2", "-Wall", "-Wextra", "-Werror",
-                         "-Wno-unused-parameter", "-Wno-sign-compare"]
+                         "-Wno-unused-parameter", "-Wno-sign-compare",
+                         "-I", str(ROOT / "tests/kernel/stubs"), "-I", str(ROOT)]
                 if open_abi:
                     flags.append("-DCONFIG_KSU_OPEN_LEGACY_ABI=1")
                 if os.name == "nt" and case == "legacy_supercalls":

@@ -186,7 +186,7 @@ Java_me_weishu_kernelsu_Natives_getPartitionGuard(JNIEnv *env, jobject) {
 }
 
 extern "C"
-JNIEXPORT jboolean JNICALL
+JNIEXPORT jint JNICALL
 Java_me_weishu_kernelsu_Natives_setPartitionGuardEnabled(JNIEnv *env, jobject, jboolean enabled, jboolean strict) {
     return set_partition_guard_enabled(enabled == JNI_TRUE, strict == JNI_TRUE);
 }

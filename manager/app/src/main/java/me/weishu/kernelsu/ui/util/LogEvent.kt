@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.Build
 import android.os.Process
 import android.system.Os
+import com.topjohnwu.superuser.Shell
 import com.topjohnwu.superuser.ShellUtils
 import me.weishu.kernelsu.Natives
 import me.weishu.kernelsu.ui.screen.home.getManagerVersion
@@ -12,6 +13,18 @@ import java.io.FileWriter
 import java.io.PrintWriter
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
+
+internal fun readPreinitBootStatus(shell: Shell): String? {
+    if (!shell.isRoot) return null
+    val result = shell.newJob()
+        .add("${shQuote(getKsuDaemonPath())} module preinit status")
+        .to(ArrayList<String>(), null)
+        .exec()
+    if (!result.isSuccess) return null
+    return result.out.firstNotNullOfOrNull { line ->
+        line.removePrefix("preinit boot: ").takeIf { it != line }
+    }
+}
 
 fun getBugreportFile(context: Context): File {
 
@@ -100,6 +113,7 @@ fun getBugreportFile(context: Context): File {
         pw.println("SafeMode: $safeMode")
         val lkmMode = Natives.isLkmMode
         pw.println("LKM: $lkmMode")
+        pw.println("Preinit: ${runCatching { readPreinitBootStatus(shell) }.getOrNull() ?: "unknown"}")
     }
 
     // modules

@@ -11,13 +11,7 @@ The full `apk` step also downloads and re-uploads the APK, which is slow and was
 the step that kept timing out. When the APK is already mirrored, only the tiny
 JSON needs refreshing, so this does exactly that and nothing else.
 """
-import urllib.request
-
 import publish_site as ps
-
-urllib.request.install_opener(
-    urllib.request.build_opener(urllib.request.ProxyHandler({}))
-)
 
 
 def main():

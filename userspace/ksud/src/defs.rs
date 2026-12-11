@@ -61,6 +61,7 @@ mod android {
     pub const PREINIT_MANIFEST_FILE: &str = ".manifest";
     pub const PREINIT_BOOTCOUNT_FILE: &str = ".preinit_bootcount";
     pub const PREINIT_STATUS_PATH: &str = concatcp!(WORKING_DIR, "preinit_status");
+    pub const PREINIT_BOOT_STATUS_PATH: &str = concatcp!(WORKING_DIR, "preinit_boot_status");
 
     pub const MODULE_WEB_DIR: &str = "webroot";
     pub const MODULE_ACTION_SH: &str = "action.sh";

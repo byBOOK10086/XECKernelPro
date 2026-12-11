@@ -45,7 +45,9 @@
 
 #define TOTAL_TIMEOUT_MS 30000
 #define EXEC_TIMEOUT_MS 5000
-#define BOOTCOUNT_LIMIT 3
+#define BOOTCOUNT_LIMIT 2
+/* Keep the disabled marker readable by runners and ksud from older builds. */
+#define BOOTCOUNT_DISABLED 4
 
 #define CONF_MAX (64 * 1024)
 #define LINE_MAX_LEN 4096
@@ -220,16 +222,16 @@ static bool is_charger_mode(void)
  * persisted we refuse to run, otherwise a bad module could loop forever.
  *
  * Once BOOTCOUNT_LIMIT boots in a row did not complete, preinit is skipped
- * and the counter parks at BOOTCOUNT_LIMIT + 1. ksud leaves that value alone
+ * and the counter parks at BOOTCOUNT_DISABLED. ksud leaves that value alone
  * on boot-completed, so preinit stays off until its content changes or the
  * user resets it, instead of looping again on the next boot.
  */
 static bool bootcount_check_and_bump(const char *ksu_dir)
 {
-    char path[PATH_LEN], buf[16];
-    long count = 0;
+    char path[PATH_LEN], tmp[PATH_LEN], buf[16];
+    long count = 0, next;
     bool run;
-    int fd, n;
+    int dir, fd, n, error = 0;
 
     snprintf(path, sizeof(path), "%s/%s", ksu_dir, BOOTCOUNT_NAME);
     if (read_file(path, buf, sizeof(buf)) > 0)
@@ -240,29 +242,42 @@ static bool bootcount_check_and_bump(const char *ksu_dir)
     run = count < BOOTCOUNT_LIMIT;
     if (!run) {
         klog("bootcount %ld >= %d, preinit disabled until reset", count, BOOTCOUNT_LIMIT);
-        if (count > BOOTCOUNT_LIMIT)
+        if (count >= BOOTCOUNT_DISABLED)
             return false;
     }
 
-    fd = open(path, O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW | O_CLOEXEC, 0600);
-    if (fd < 0) {
-        klog("open %s failed: %d, skip all preinit", path, errno);
+    dir = open(ksu_dir, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+    if (dir < 0) {
+        klog("open %s failed: %d, skip all preinit", ksu_dir, errno);
         return false;
     }
-    n = snprintf(buf, sizeof(buf), "%ld\n", count + 1);
-    if (write_all(fd, buf, n) || fsync(fd)) {
-        klog("write %s failed: %d, skip all preinit", path, errno);
-        close(fd);
-        return false;
-    }
-    close(fd);
 
-    fd = open(ksu_dir, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
-    if (fd >= 0) {
-        fsync(fd);
-        close(fd);
+    /* Only the boot worker writes here. Remove a temp file left by a reset. */
+    snprintf(tmp, sizeof(tmp), "%s/%s.tmp", ksu_dir, BOOTCOUNT_NAME);
+    unlink(tmp);
+    fd = open(tmp, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600);
+    if (fd < 0) {
+        klog("open %s failed: %d, skip all preinit", tmp, errno);
+        close(dir);
+        return false;
     }
-    klog("bootcount %ld -> %ld", count, count + 1);
+
+    next = run ? count + 1 : BOOTCOUNT_DISABLED;
+    n = snprintf(buf, sizeof(buf), "%ld\n", next);
+    if (write_all(fd, buf, n) || fsync(fd))
+        error = errno ? errno : EIO;
+    if (close(fd) && !error)
+        error = errno;
+    if (!error && (syscall(__NR_renameat2, AT_FDCWD, tmp, AT_FDCWD, path, 0) || fsync(dir)))
+        error = errno;
+    if (error) {
+        klog("persist %s failed: %d, skip all preinit", path, error);
+        unlink(tmp);
+        close(dir);
+        return false;
+    }
+    close(dir);
+    klog("bootcount %ld -> %ld", count, next);
     return run;
 }
 
@@ -911,7 +926,7 @@ static int worker_main(void)
 
     if (is_charger_mode()) {
         klog("charger mode, skip");
-        return 0;
+        goto skip;
     }
 
     if (is_dir(KSU_DIR_VOLD "/" PREINIT_SUBDIR))
@@ -921,22 +936,25 @@ static int worker_main(void)
     else if (is_dir(KSU_DIR_DEFAULT "/" PREINIT_SUBDIR))
         ksu_dir = KSU_DIR_DEFAULT;
     else
-        return 0;
+        goto skip;
     snprintf(preinit_dir, sizeof(preinit_dir), "%s/%s", ksu_dir, PREINIT_SUBDIR);
 
     if (lstat(preinit_dir, &st) || !safe_owner(&st)) {
         klog("%s is not root owned or is group/other writable, skip", preinit_dir);
-        return 0;
+        goto skip;
     }
 
     count = collect_modules(preinit_dir);
-    if (!count)
-        return 0;
-    if (!bootcount_check_and_bump(ksu_dir))
-        return 0;
+    if (!count || !bootcount_check_and_bump(ksu_dir))
+        goto skip;
 
+    klog("running %d preinit module(s)", count);
     for (i = 0; i < count; i++)
         run_module(preinit_dir, modules[i]);
+    return 0;
+
+skip:
+    klog("skipped preinit actions");
     return 0;
 }
 
@@ -983,6 +1001,7 @@ int main(int argc, char **argv, char **envp)
     pid_t pid;
 
     (void)argc;
+    klog("entered PID 1 runner");
     pid = fork();
     if (pid == 0) {
         setpgid(0, 0);
@@ -993,8 +1012,10 @@ int main(int argc, char **argv, char **envp)
         supervise(pid);
     } else {
         klog("fork failed: %d", errno);
+        klog("skipped preinit actions");
     }
 
+    klog("handing off to " INIT_PATH);
     execve(INIT_PATH, argv, envp);
     klog("exec " INIT_PATH " failed: %d", errno);
     return 127;

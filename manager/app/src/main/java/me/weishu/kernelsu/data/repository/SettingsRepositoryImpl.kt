@@ -3,6 +3,7 @@ package me.weishu.kernelsu.data.repository
 import android.content.ComponentName
 import android.content.Context
 import android.content.pm.PackageManager
+import android.system.OsConstants
 import android.util.Log
 import androidx.core.content.edit
 import com.materialkolor.PaletteStyle
@@ -248,7 +249,7 @@ class SettingsRepositoryImpl : SettingsRepository {
             // the exemption policy, while disabled SET records the next-arm mode
             // so the switch does not snap back to the previously armed value.
             val state = Natives.getPartitionGuardStatus() ?: return@withContext false
-            Natives.setPartitionGuardEnabled(state.enabled, strict)
+            Natives.setPartitionGuardEnabled(state.enabled, strict) == 0
         }
 
     override fun setPartitionGuardEnabled(enabled: Boolean, strict: Boolean): PartitionGuardSwitchResult {
@@ -268,7 +269,8 @@ class SettingsRepositoryImpl : SettingsRepository {
             if (!execKsud("feature strict ${if (strict) 1 else 0}", true)) {
                 return PartitionGuardSwitchResult.FAILED_PENDING_ENABLE
             }
-            if (Natives.setPartitionGuardEnabled(true, strict)) {
+            val error = Natives.setPartitionGuardEnabled(true, strict)
+            if (error == 0) {
                 return PartitionGuardSwitchResult.SUCCESS
             }
             // The bypass can be latched between the pre-check and the SET.
@@ -278,16 +280,19 @@ class SettingsRepositoryImpl : SettingsRepository {
             }
             // Activation failed; data is not frozen, so undo the intent. If even
             // that fails, tell the caller the reboot will retry enabling.
-            return if (execKsud("feature persist partition_guard 0", true)) {
-                PartitionGuardSwitchResult.FAILED
+            if (!execKsud("feature persist partition_guard 0", true)) {
+                return PartitionGuardSwitchResult.FAILED_PENDING_ENABLE
+            }
+            return if (error == OsConstants.EOPNOTSUPP) {
+                PartitionGuardSwitchResult.ENABLE_UNSUPPORTED
             } else {
-                PartitionGuardSwitchResult.FAILED_PENDING_ENABLE
+                PartitionGuardSwitchResult.FAILED
             }
         }
 
         // Disable through the authenticated driver fd first. Only after the
         // guard has released its freezes may we write the persisted intent.
-        if (!Natives.setPartitionGuardEnabled(false, strict)) {
+        if (Natives.setPartitionGuardEnabled(false, strict) != 0) {
             return PartitionGuardSwitchResult.FAILED
         }
         return if (execKsud("feature persist partition_guard 0", true)) {

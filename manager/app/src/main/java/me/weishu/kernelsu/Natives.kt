@@ -124,7 +124,8 @@ object Natives {
      * 启用前必须先由 ksud 持久化意图；启用成功后 /data 可能立即冻结。
      * 关闭必须先调用本方法解除保护，再持久化关闭意图。
      */
-    external fun setPartitionGuardEnabled(enabled: Boolean, strict: Boolean): Boolean
+    /** Returns zero on success or the errno from the kernel. */
+    external fun setPartitionGuardEnabled(enabled: Boolean, strict: Boolean): Int
 
     fun getPartitionGuardStatus(): PartitionGuardState? {
         val values = getPartitionGuard() ?: return null

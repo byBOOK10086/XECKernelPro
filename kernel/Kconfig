@@ -184,8 +184,8 @@ config KSU_APATCH_COMPAT
 	  Only requests whose magic matches 0x1158/0x2026 and whose command number
 	  is implemented are intercepted; everything else - including every real
 	  brk/truncate call - is passed through to the original syscall entry.
-	  Credentials: root, the manager app, the literal "su" (APatch 0.13.9
-	  default), or a superkey (see the option below / /data/adb/ap/superkey).
+	  Root and allowlisted callers can query versions. Administrative commands
+	  require the manager app with "su" or a valid superkey (see below).
 	  PANIC/TEST/rehook style commands are deliberately NOT implemented.
 
 config KSU_APATCH_SUPERKEY

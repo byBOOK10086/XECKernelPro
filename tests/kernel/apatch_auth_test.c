@@ -74,10 +74,16 @@ int main(void)
     assert(sc_auth_set_key("") == -EINVAL);
 
     uid.val = 0;
-    assert(sc_cred_of(0) == SC_CRED_ADMIN);
-    assert(sc_cred_of(1) == SC_CRED_ADMIN);
-    assert(credential("wrong") == SC_CRED_ADMIN);
-    assert(credential(oversized) == SC_CRED_ADMIN);
+    assert(sc_cred_of(0) == SC_CRED_SU);
+    assert(sc_cred_of(1) == SC_CRED_NONE);
+    assert(credential("wrong") == SC_CRED_NONE);
+    assert(credential(oversized) == SC_CRED_NONE);
+    assert(credential("su") == SC_CRED_SU);
+    assert(credential(maximum) == SC_CRED_ADMIN);
+
+    uid.val = 10000;
+    assert(sc_auth_set_key("su") == -EINVAL);
+    assert(credential("su") == SC_CRED_NONE);
     assert(sc_key_lock == 0);
     puts("APatch key boundaries, replacement, and public-literal authorization passed");
     return 0;

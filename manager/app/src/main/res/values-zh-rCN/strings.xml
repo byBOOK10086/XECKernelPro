@@ -115,6 +115,12 @@
     <string name="module_sheet_version_label">版本号</string>
     <string name="show_system_apps">显示系统应用</string>
     <string name="send_log">发送日志</string>
+    <string name="preinit_boot_status">早期启动（preinit）</string>
+    <string name="preinit_boot_entered">已进入 preinit</string>
+    <string name="preinit_boot_handed_off">已交回 Android init</string>
+    <string name="preinit_boot_skipped">已跳过 preinit 操作，Android init 已启动</string>
+    <string name="preinit_boot_failed">交回 Android init 失败</string>
+    <string name="preinit_boot_unknown">本次启动状态不可用</string>
     <string name="safe_mode">安全模式</string>
     <string name="jailbreak_mode">越狱模式</string>
     <string name="home_jailbreak">越狱</string>
@@ -403,6 +409,7 @@ XEC 项目组
     <string name="settings_partition_guard_strict_summary">严格模式在存在无法撤销的既有可写映射时拒绝武装，并对受保护的 system 文件系统不做任何 UID 豁免；userdata 目录在两种模式下都不冻结。</string>
     <string name="settings_partition_guard_strict_failed">严格模式设置修改失败</string>
     <string name="settings_partition_guard_failed">启动分区保护设置修改失败</string>
+    <string name="settings_partition_guard_enable_unsupported">当前设备无法安全启用启动分区保护。请检查音量下键救援是否可用。</string>
     <string name="settings_partition_guard_persist_failed">本次启动的保护状态已切换，但重启设置保存失败，重启后可能恢复旧状态。</string>
     <string name="settings_partition_guard_pending_enable">保护未启用，但已保存的启用意图可能仍在（或未能清除）；重启后可能尝试启用，请先关闭并确认。</string>
     <string name="settings_partition_guard_bypassed">本次启动已被音量下安全模式跳过；保存的启用意图未改变，正常重启后恢复。</string>

@@ -1,13 +1,14 @@
 # 云端链接：主页公告与 Yurikey 自动更新
 
-管理器内置两个云端入口，改云端文件即可生效，**不需要重新发版 APK**。地址集中在
-`manager/app/src/main/java/me/weishu/kernelsu/data/cloud/CloudLinks.kt`：
+构建 Manager 时，通过同名环境变量或 GitHub Actions 仓库变量配置公开 HTTPS 地址。留空时，
+公告会跳过网络请求，远程助手会提示缺少配置。改动已配置的公告内容无需重新构建 APK。
 
-| 常量 | 默认地址 | 用途 |
+| 构建变量 | 配置值 | 用途 |
 |---|---|---|
-| `ANNOUNCEMENT_URL` | `http://42.193.123.248:5244/d/announce/announcement.json` | 主页公告 |
-| `YURIKEY_URL` | `http://42.193.123.248:5244/d/keybox/yurikey` | 上游 Yurikey 原箱（自动检测新一代） |
-| `MERGED_KEYBOX_URL` | `http://42.193.123.248:5244/d/keybox/xec` | 合并池（当期箱 + 长期回退箱） |
+| `XEC_ANNOUNCEMENT_URL` | 公告 JSON 的完整 HTTPS 地址 | 主页公告 |
+| `XEC_REMOTE_API_URL` | 远程助手服务的 HTTPS 基地址 | 登录、注册和分享码 API |
+
+历史密钥箱源和直传服务目前使用 HTTP，Manager 的网络配置会阻断这些请求。
 
 ## 1. 主页公告
 

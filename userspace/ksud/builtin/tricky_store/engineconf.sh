@@ -421,18 +421,14 @@ sync_scoop() {
 #   1. 随包副本是一个"池"：第一份=当期上游箱，最后一份=长期回退箱。选择器每次
 #      开机/巡检按 ta-enhanced 的完整校验挑一份能用的单箱落到 live，主箱将过期时
 #      自动切回退箱——路由不再因为主箱到期就整批剥掉检测工具。
-#   2. 允许的源：https:// 一律可以；明文 HTTP **只**放行自有国内镜像白名单
-#      （XEC_KEYBOX_HTTP_HOSTS，默认 42.193.123.248）。上游 GitHub 不走明文，
-#      也不在任何默认源里。
+#   2. 只接受 HTTPS 源，默认关闭联网更新。
 #   3. 候选必须通过 ta-enhanced 完整校验（全部 ok / Google 根 / key_match /
 #      叶子剩余 >= KEYBOX_FEED_MIN_DAYS），叶子序列号不在 keybox-denylist.txt，
 #      且剩余天数明显优于在用箱子（防降级）；用户自管箱子一律不动。
 #   4. 替换是事务化的：flock 串行 + 备份 + pending 日志，失败可回滚；
 #      镜像同步失败不会破坏 live 文件。
-# 要彻底关掉联网换箱：导出 XEC_KEYBOX_FEEDS="" 即可（选择器仍然工作）。
-# 注意这里用 `-` 而不是 `:-`：空字符串是"明确关闭"，不能被默认值顶掉。
-XEC_KEYBOX_FEEDS=${XEC_KEYBOX_FEEDS-${XEC_KEYBOX_FEED-http://42.193.123.248:5244/d/keybox/xec http://42.193.123.248:5244/d/keybox/yurikey}}
-XEC_KEYBOX_HTTP_HOSTS=${XEC_KEYBOX_HTTP_HOSTS:-42.193.123.248}
+# 空字符串显式关闭联网更新，包括设置了旧版单源变量的情况。
+XEC_KEYBOX_FEEDS=${XEC_KEYBOX_FEEDS-${XEC_KEYBOX_FEED-}}
 
 _busybox_bin() {
     local c
