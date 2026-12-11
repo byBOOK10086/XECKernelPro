@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -100,6 +101,15 @@ import me.weishu.kernelsu.ui.design.token.Xc
 import me.weishu.kernelsu.ui.design.token.XcTheme
 import me.weishu.kernelsu.ui.design.token.xcPageEnter
 import me.weishu.kernelsu.ui.design.token.xcPageExit
+import me.weishu.kernelsu.ui.design.sukisu.SukiNavBar
+import me.weishu.kernelsu.ui.design.sukisu.SukiTab
+import me.weishu.kernelsu.ui.design.sukisu.SukiTheme
+import me.weishu.kernelsu.ui.design.sukisu.UiLayer
+import me.weishu.kernelsu.ui.design.sukisu.UiLayerStore
+import me.weishu.kernelsu.ui.design.sukisu.sukiPopEnter
+import me.weishu.kernelsu.ui.design.sukisu.sukiPopExit
+import me.weishu.kernelsu.ui.design.sukisu.sukiPushEnter
+import me.weishu.kernelsu.ui.design.sukisu.sukiPushExit
 import me.weishu.kernelsu.ui.navigation3.IntentDispatcher
 import me.weishu.kernelsu.ui.navigation3.LocalNavigator
 import me.weishu.kernelsu.ui.navigation3.Navigator
@@ -125,6 +135,7 @@ import me.weishu.kernelsu.ui.screen.module.ModuleSheetState
 import me.weishu.kernelsu.ui.screen.modulerepo.ModuleRepoDetailScreen
 import me.weishu.kernelsu.ui.screen.modulerepo.ModuleRepoScreen
 import me.weishu.kernelsu.ui.screen.privilege.PrivilegeScreen
+import me.weishu.kernelsu.ui.screen.settings.MiuiXScreen
 import me.weishu.kernelsu.ui.screen.settings.SettingPager
 import me.weishu.kernelsu.ui.screen.sulog.SulogScreen
 import me.weishu.kernelsu.ui.screen.superuser.SuperUserPager
@@ -426,6 +437,12 @@ open class MainActivity : ComponentActivity() {
                         ) {
                             XDropletHost {
                                 IntentDispatcher(intentChannel = intentChannel)
+                                // 第二 UI 层：它有自己的一套转场（容器变换），
+                                // 只有切到 SukiSU Nova 时才接管；第一层一个字节都不改。
+                                val uiLayer by remember(context) { UiLayerStore.state(context) }
+                                    .collectAsStateWithLifecycle()
+                                val sukiLayer = uiLayer == UiLayer.SUKI
+
                                 val mainScreenEntry = @Composable {
                                     MainScreen(
                                         initialPage = selectedMainPage,
@@ -450,8 +467,10 @@ open class MainActivity : ComponentActivity() {
                                     // 转场只能在这里先算好：transitionSpec 的 lambda 不是
                                     // @Composable，里面调不了 xcPageEnter()（它要读 density
                                     // 才能把 8dp 换算成像素）。外层捕获是唯一干净的接法。
-                                    val pageEnter = xcPageEnter()
-                                    val pageExit = xcPageExit()
+                                    val pageEnter = if (sukiLayer) sukiPushEnter() else xcPageEnter()
+                                    val pageExit = if (sukiLayer) sukiPushExit() else xcPageExit()
+                                    val popEnter = if (sukiLayer) sukiPopEnter() else xcPageEnter()
+                                    val popExit = if (sukiLayer) sukiPopExit() else xcPageExit()
                                     NavDisplay(
                                         backStack = navigator.backStack,
                                         // 2026-11-11 第三轮：显式接管转场。
@@ -460,7 +479,7 @@ open class MainActivity : ComponentActivity() {
                                         // 三个数都不是我们的设计稿。设计要求是
                                         // 220–300ms + 6–10dp 的**纵向**位移。
                                         transitionSpec = { pageEnter togetherWith pageExit },
-                                        popTransitionSpec = { pageEnter togetherWith pageExit },
+                                        popTransitionSpec = { popEnter togetherWith popExit },
                                         // 2026-11-11：必须显式关掉库默认的转场特效。
                                         //
                                         // `NavDisplayTransitionEffects.Default` 的四个默认值
@@ -480,11 +499,24 @@ open class MainActivity : ComponentActivity() {
                                         //
                                         // 只关黑纱与圆角裁切，**保留** blockInputDuringTransition：
                                         // 转场期间挡输入是正确行为，去掉会让快速连点穿透到新页面。
-                                        transitionEffects = NavDisplayTransitionEffects(
-                                            enableCornerClip = false,
-                                            dimAmount = 0f,
-                                            blockInputDuringTransition = true,
-                                        ),
+                                        // 第一层：只关黑纱与圆角裁切（原因见上面的长注释）。
+                                        // 第二层：打开圆角裁切（横向推入时新页左缘是圆的），
+                                        // 但**不开压暗** —— SukiSU 那套 0.5 的黑纱在这里会变成
+                                        // 旧页上一块黑影，真机上看得很清楚。
+                                        transitionEffects = if (sukiLayer) {
+                                            NavDisplayTransitionEffects(
+                                                enableCornerClip = true,
+                                                dimAmount = 0f,
+                                                blockInputDuringTransition = true,
+                                                popDirectionFollowsSwipeEdge = true,
+                                            )
+                                        } else {
+                                            NavDisplayTransitionEffects(
+                                                enableCornerClip = false,
+                                                dimAmount = 0f,
+                                                blockInputDuringTransition = true,
+                                            )
+                                        },
                                         entryDecorators = listOf(
                                             rememberSaveableStateHolderNavEntryDecorator(),
                                             rememberViewModelStoreNavEntryDecorator()
@@ -507,6 +539,7 @@ open class MainActivity : ComponentActivity() {
                                             entry<Route.About> { pageSurface { AboutScreen() } }
                                             entry<Route.Sulog> { pageSurface { SulogScreen() } }
                                             entry<Route.ColorPalette> { pageSurface { ColorPaletteScreen() } }
+                                            entry<Route.MiuiX> { pageSurface { MiuiXScreen(onBack = navigator::pop) } }
                                             entry<Route.Wallpaper> { pageSurface { WallpaperScreen() } }
                                             entry<Route.HomeCanvasEditor> { pageSurface { HomeCanvasEditorScreen(onDismissRequest = navigator::pop) } }
                                             entry<Route.Themes> { pageSurface { ThemeScreen() } }
@@ -709,6 +742,8 @@ fun MainScreen(
     onPageChanged: (Int) -> Unit = {},
 ) {
     val navController = LocalNavigator.current
+    val context = LocalContext.current
+    val uiLayer by remember(context) { UiLayerStore.state(context) }.collectAsStateWithLifecycle()
     val enableBlur = LocalEnableBlur.current
     val enableFloatingBottomBar = LocalEnableFloatingBottomBar.current
     val enableFloatingBottomBarBlur = LocalEnableFloatingBottomBarBlur.current
@@ -859,24 +894,60 @@ fun MainScreen(
                 }
             }
         } else {
+            // 第二层：底栏换成第二层自己的胶囊导航，四个主分页共用一根；
+            // 第一层那根 Xc8Dock 整根让开 —— 两根叠在一起真机上就是这么露出来的。
+            val navBarBottomPadding = WindowInsets.systemBars.asPaddingValues().calculateBottomPadding()
+            val sukiTabs = remember(isFullFeatured) {
+                if (isFullFeatured) SukiTab.entries else listOf(SukiTab.Device, SukiTab.Settings)
+            }
             val bottomBar = @Composable {
-                Box(
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    // 2026-11-08：五格等宽 tab → 两席 + 控制台（见 Xc8Dock）。
-                    // 页面索引不动，所以超级用户 / 检测 / 设置仍然可达，只是入口收进控制台。
-                    Xc8Dock(
-                        selectedPage = mainPagerState.selectedPage,
-                        onSelectPage = { page -> mainPagerState.animateToPage(page) },
-                        moduleBadge = navigationBadge.moduleUpdatableCount
-                            .takeIf { it > 0 } ?: navigationBadge.moduleEnabledCount,
-                        superuserCount = navigationBadge.superuserCount,
-                        fullFeatured = isFullFeatured,
-                        floating = enableFloatingBottomBar,
-                        modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .onSizeChanged { dockHeightPx = it.height },
-                    )
+                if (uiLayer == UiLayer.SUKI) {
+                    SukiTheme(isDark = isInDarkTheme()) {
+                        SukiNavBar(
+                            selected = when (currentPage) {
+                                1 -> SukiTab.SuperUser
+                                2 -> SukiTab.Module
+                                3 -> SukiTab.Settings
+                                else -> SukiTab.Device
+                            },
+                            onSelect = { tab ->
+                                // 主 pager 只有 4 页（设备 / 超级用户 / 模块 / 设置）；
+                                // BottomBarDestination 里还留着已降级成二级页的 Detect，
+                                // 用它的 ordinal 会把「设置」指到不存在的第 5 页。
+                                mainPagerState.animateToPage(
+                                    when (tab) {
+                                        SukiTab.Device -> 0
+                                        SukiTab.SuperUser -> 1
+                                        SukiTab.Module -> 2
+                                        SukiTab.Settings -> MainPagerConfig.LAST_PAGE_INDEX
+                                    },
+                                )
+                            },
+                            tabs = sukiTabs,
+                            modifier = Modifier
+                                .padding(bottom = navBarBottomPadding + 12.dp)
+                                .onSizeChanged { dockHeightPx = it.height },
+                        )
+                    }
+                } else {
+                    Box(
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        // 2026-11-08：五格等宽 tab → 两席 + 控制台（见 Xc8Dock）。
+                        // 页面索引不动，所以超级用户 / 检测 / 设置仍然可达，只是入口收进控制台。
+                        Xc8Dock(
+                            selectedPage = mainPagerState.selectedPage,
+                            onSelectPage = { page -> mainPagerState.animateToPage(page) },
+                            moduleBadge = navigationBadge.moduleUpdatableCount
+                                .takeIf { it > 0 } ?: navigationBadge.moduleEnabledCount,
+                            superuserCount = navigationBadge.superuserCount,
+                            fullFeatured = isFullFeatured,
+                            floating = enableFloatingBottomBar,
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .onSizeChanged { dockHeightPx = it.height },
+                        )
+                    }
                 }
             }
 

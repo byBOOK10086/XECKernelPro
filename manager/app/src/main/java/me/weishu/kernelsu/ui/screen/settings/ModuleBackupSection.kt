@@ -175,7 +175,6 @@ fun ModuleBackupSection(modifier: Modifier = Modifier) {
     Xc8Panel(modifier = modifier.padding(top = 12.dp)) {
         Xc8Row(
             title = "备份模块",
-            subtitle = "把 /data/adb/modules 打成一个 tar，存到你指定的位置",
             leading = Icons.Rounded.Archive,
             enabled = !busy && rootReady,
             onClick = {
@@ -185,7 +184,6 @@ fun ModuleBackupSection(modifier: Modifier = Modifier) {
         )
         Xc8Row(
             title = "恢复模块",
-            subtitle = "选一个备份 tar；解到 modules_update，重启后生效、不重启可反悔",
             leading = Icons.Rounded.Unarchive,
             enabled = !busy && rootReady,
             onClick = {
@@ -195,7 +193,6 @@ fun ModuleBackupSection(modifier: Modifier = Modifier) {
         )
         Xc8Row(
             title = "备份超级用户授权",
-            subtitle = "导出 /data/adb/ksu/.allowlist（谁有 root、各自什么策略）",
             leading = Icons.Rounded.Security,
             enabled = !busy && rootReady,
             onClick = {
@@ -205,7 +202,6 @@ fun ModuleBackupSection(modifier: Modifier = Modifier) {
         )
         Xc8Row(
             title = "恢复超级用户授权",
-            subtitle = "从备份写回授权表；内核只在开机时读它，重启后生效",
             leading = Icons.Rounded.Security,
             enabled = !busy && rootReady,
             onClick = {

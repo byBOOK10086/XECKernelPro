@@ -336,6 +336,9 @@ XEC Project Team
     <string name="module_undo_uninstall_success">Successfully canceled uninstall of %s</string>
     <string name="module_undo_uninstall_failed">Failed to undo uninstall: %s</string>
     <string name="group_contains_apps">Contains %d apps</string>
+    <string name="settings_ui_mode">Interface style</string>
+    <string name="settings_miuix" translatable="false">MiuiX</string>
+    <string name="settings_suki" translatable="false">SukiSU Nova</string>
     <string name="settings_theme">Theme</string>
     <string name="settings_theme_summary">Choose the app theme mode.</string>
     <string name="settings_theme_mode_system">Follow system</string>

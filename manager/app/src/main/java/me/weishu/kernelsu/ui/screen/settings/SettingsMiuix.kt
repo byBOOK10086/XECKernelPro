@@ -156,7 +156,6 @@ fun SettingPagerMiuix(
                     Xc8Panel(modifier = Modifier.padding(top = 12.dp)) {
                         Xc8Row(
                             title = stringResource(id = R.string.settings_check_update),
-                            subtitle = stringResource(id = R.string.settings_check_update_summary),
                             leading = Icons.Rounded.SystemUpdate,
                             onClick = { actions.onSetCheckUpdate(!uiState.checkUpdate) },
                             trailing = {
@@ -169,7 +168,6 @@ fun SettingPagerMiuix(
                         KsuIsValid {
                             Xc8Row(
                                 title = stringResource(id = R.string.settings_module_check_update),
-                                subtitle = stringResource(id = R.string.settings_check_update_summary),
                                 leading = Icons.Rounded.SystemUpdateAlt,
                                 onClick = { actions.onSetCheckModuleUpdate(!uiState.checkModuleUpdate) },
                                 trailing = {
@@ -194,11 +192,24 @@ fun SettingPagerMiuix(
                     // 主题 / 主题商城 / 壁纸都是"进去改外观"的入口，收进同一块面板，
                     // 与上面的开关行保持同一种分组语言（原来是三张 miuix 卡里的箭头行）。
                     Xc8Panel(modifier = Modifier.padding(top = 12.dp)) {
+                        Xc8Row(
+                            title = stringResource(R.string.settings_ui_mode),
+                            leading = Icons.Rounded.Tune,
+                            onClick = actions.onOpenMiuiX,
+                            trailing = {
+                                Text(
+                                    text = stringResource(R.string.settings_miuix),
+                                    modifier = Modifier.padding(end = 4.dp),
+                                    color = Xc.colors.textSecondary,
+                                    fontSize = 13.sp,
+                                )
+                                Xc8Chevron()
+                            },
+                        )
                         // 2026-11-09 用户定案：安装/刷入入口不做在设置里 —— 首页那块
                         // 状态标题（内核未运行 / 已准备就绪 / 内核正常运行）本身就是入口。
                         Xc8Row(
                             title = stringResource(id = R.string.settings_theme),
-                            subtitle = stringResource(id = R.string.settings_theme_summary),
                             leading = Icons.Rounded.Palette,
                             onClick = actions.onOpenTheme,
                             trailing = { Xc8Chevron() },
@@ -208,7 +219,6 @@ fun SettingPagerMiuix(
                         val themesTitle = stringResource(id = R.string.settings_themes)
                         Xc8Row(
                             title = themesTitle,
-                            subtitle = stringResource(id = R.string.settings_themes_summary),
                             leading = Icons.Rounded.Style,
                             onClick = actions.onOpenThemes,
                             trailing = { Xc8Chevron() },
@@ -236,7 +246,6 @@ fun SettingPagerMiuix(
                         val remoteAssistant = stringResource(id = R.string.remote_assistant_title)
                         Xc8Row(
                             title = remoteAssistant,
-                            subtitle = stringResource(id = R.string.remote_assistant_subtitle),
                             leading = Icons.Rounded.GetApp,
                             onClick = actions.onOpenRemoteAssistant,
                             trailing = { Xc8Chevron() },
@@ -248,7 +257,6 @@ fun SettingPagerMiuix(
                             val profileTemplate = stringResource(id = R.string.settings_profile_template)
                             Xc8Row(
                                 title = profileTemplate,
-                                subtitle = stringResource(id = R.string.settings_profile_template_summary),
                                 leading = Icons.Rounded.Description,
                                 onClick = actions.onOpenProfileTemplate,
                                 trailing = { Xc8Chevron() },
@@ -422,7 +430,6 @@ fun SettingPagerMiuix(
                             val guardStrict = partitionGuard?.strict == true
                             Xc8Row(
                                 title = stringResource(id = R.string.settings_partition_guard_strict),
-                                subtitle = stringResource(id = R.string.settings_partition_guard_strict_summary),
                                 leading = Icons.Rounded.Security,
                                 onClick = if (partitionGuardSupported) {
                                     { actions.onSetPartitionGuardStrict(!guardStrict) }
@@ -443,7 +450,6 @@ fun SettingPagerMiuix(
                             val advancedAvailable = me.weishu.kernelsu.Natives.isFullFeatured() || BuildConfig.PREVIEW_UNLOCK_ALL
                             Xc8Row(
                                 title = stringResource(id = R.string.settings_susfs),
-                                subtitle = stringResource(id = R.string.settings_susfs_summary),
                                 leading = Icons.Rounded.AdminPanelSettings,
                                 enabled = susfsAvailable,
                                 onClick = if (susfsAvailable) {
@@ -461,7 +467,6 @@ fun SettingPagerMiuix(
                             // 与 SukiSU Nova 一致 —— 隐藏路径 / 伪装 / 日志都在那一页。
                             Xc8Row(
                                 title = stringResource(id = R.string.susfs_manager_title),
-                                subtitle = stringResource(id = R.string.susfs_open_summary),
                                 leading = Icons.Rounded.Tune,
                                 onClick = actions.onOpenSusfs,
                                 trailing = { Xc8Chevron() },
@@ -470,7 +475,6 @@ fun SettingPagerMiuix(
                             // 引擎是纯用户态注入，LKM、su、模块、隐藏全部照常。
                             Xc8Row(
                                 title = stringResource(id = R.string.settings_tee_engine),
-                                subtitle = stringResource(id = R.string.settings_tee_engine_summary),
                                 leading = Icons.Rounded.AdminPanelSettings,
                                 enabled = advancedAvailable,
                                 onClick = if (advancedAvailable) {
@@ -488,7 +492,6 @@ fun SettingPagerMiuix(
                             val softRebootEnabled = !uiState.isLateLoadMode && advancedAvailable
                             Xc8Row(
                                 title = stringResource(id = R.string.settings_soft_reboot),
-                                subtitle = stringResource(id = R.string.settings_soft_reboot_summary),
                                 leading = Icons.Rounded.RestartAlt,
                                 onClick = if (softRebootEnabled) {
                                     { actions.onSetUseSoftReboot(!(uiState.isLateLoadMode || uiState.useSoftReboot)) }
@@ -509,7 +512,6 @@ fun SettingPagerMiuix(
                         Xc8Panel(modifier = Modifier.padding(top = 12.dp)) {
                             Xc8Row(
                                 title = stringResource(id = R.string.settings_umount_modules_default),
-                                subtitle = stringResource(id = R.string.settings_umount_modules_default_summary),
                                 leading = Icons.AutoMirrored.Rounded.Rule,
                                 onClick = {
                                     actions.onSetDefaultUmountModules(!uiState.isDefaultUmountModules)
@@ -523,7 +525,6 @@ fun SettingPagerMiuix(
                             )
                             Xc8Row(
                                 title = stringResource(id = R.string.enable_web_debugging),
-                                subtitle = stringResource(id = R.string.enable_web_debugging_summary),
                                 leading = Icons.Rounded.DeveloperMode,
                                 onClick = { actions.onSetEnableWebDebugging(!uiState.enableWebDebugging) },
                                 trailing = {
@@ -537,7 +538,6 @@ fun SettingPagerMiuix(
                             val autoJailbreakEnabled = uiState.isLateLoadMode
                             Xc8Row(
                                 title = stringResource(id = R.string.settings_auto_jailbreak),
-                                subtitle = stringResource(id = R.string.settings_auto_jailbreak_summary),
                                 leading = Icons.Rounded.FlashOn,
                                 onClick = if (autoJailbreakEnabled) {
                                     { actions.onSetAutoJailbreak(!uiState.autoJailbreak) }
@@ -568,7 +568,6 @@ fun SettingPagerMiuix(
                         )
                         Xc8Row(
                             title = stringResource(id = R.string.settings8_component_transparent),
-                            subtitle = stringResource(id = R.string.settings8_component_transparent_summary),
                             leading = Icons.Rounded.Opacity,
                             onClick = {
                                 actions.onSetComponentTransparent(!uiState.componentTransparent)
@@ -610,7 +609,6 @@ fun SettingPagerMiuix(
                         // GhostLock 提权 / 越狱：放在工具箱上面，避免被收进二级菜单。
                         Xc8Row(
                             title = stringResource(id = R.string.privilege_title),
-                            subtitle = stringResource(id = R.string.privilege_entry_subtitle),
                             leading = Icons.Rounded.FlashOn,
                             onClick = actions.onOpenPrivilege,
                             trailing = { Xc8Chevron() },
@@ -618,14 +616,12 @@ fun SettingPagerMiuix(
                         // 工具箱：终端 / 安全锁（超级密钥）/ 隐身入口 收进一个菜单（低频工具不再占设置一整屏）。
                         Xc8Row(
                             title = stringResource(id = R.string.tools_title),
-                            subtitle = stringResource(id = R.string.tools_summary),
                             leading = Icons.Rounded.Handyman,
                             onClick = actions.onOpenTools,
                             trailing = { Xc8Chevron() },
                         )
                         Xc8Row(
                             title = stringResource(id = R.string.settings_unload_title),
-                            subtitle = stringResource(id = R.string.settings_unload_summary),
                             leading = Icons.Rounded.Delete,
                             onClick = { showUnloadConfirm.value = true },
                             trailing = { Xc8Chevron() },
@@ -686,12 +682,6 @@ private fun PanelOpacityRow(percent: Int, onChange: (Int) -> Unit) {
                 color = Xc.colors.textSecondary,
             )
         }
-        Text(
-            text = stringResource(id = R.string.settings8_panel_opacity_summary),
-            fontSize = 13.sp,
-            lineHeight = 18.sp,
-            color = Xc.colors.textSecondary,
-        )
         Spacer(Modifier.height(8.dp))
         Slider(
             value = local,

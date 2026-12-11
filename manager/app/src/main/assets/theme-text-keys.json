@@ -855,6 +855,7 @@
   "settings_themes",
   "settings_themes_default",
   "settings_themes_summary",
+  "settings_ui_mode",
   "settings_umount_modules_default",
   "settings_umount_modules_default_summary",
   "settings_uninstall",

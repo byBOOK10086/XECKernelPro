@@ -83,6 +83,7 @@ data class SettingsScreenActions(
     /** 背景板透明度 0..100。 */
     val onSetPanelOpacity: (Int) -> Unit,
     val onSetCheckModuleUpdate: (Boolean) -> Unit,
+    val onOpenMiuiX: () -> Unit,
     val onOpenTheme: () -> Unit,
     /** 主题商城 / 我的主题 / 编辑器（换肤与分享）。 */
     val onOpenThemes: () -> Unit,

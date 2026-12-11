@@ -2,6 +2,7 @@ package me.weishu.kernelsu.ui.screen.home
 
 import android.content.Intent
 import android.widget.Toast
+import me.weishu.kernelsu.ui.theme.isInDarkTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -28,12 +29,13 @@ import me.weishu.kernelsu.data.cloud.CloudAnnouncementRepository
 import me.weishu.kernelsu.data.home.HomeCanvasStore
 import me.weishu.kernelsu.ui.component.bottombar.BottomBarDestination
 import me.weishu.kernelsu.ui.component.dialog.rememberLoadingDialog
+import me.weishu.kernelsu.ui.design.sukisu.UiLayer
+import me.weishu.kernelsu.ui.design.sukisu.UiLayerStore
 import me.weishu.kernelsu.ui.navigation3.Navigator
 import me.weishu.kernelsu.ui.navigation3.Route
 import me.weishu.kernelsu.ui.LocalMainPagerState
 import me.weishu.kernelsu.ui.screen.tools.KeyboxAutoUpdater
 import me.weishu.kernelsu.ui.viewmodel.HomeViewModel
-import me.weishu.kernelsu.ui.viewmodel.MainPagerConfig
 import kotlin.time.Duration.Companion.milliseconds
 
 @Composable
@@ -103,13 +105,29 @@ fun HomePager(
         onRefresh = { viewModel.refresh() },
     )
 
-    HomePagerMiuix(
-        state = uiState,
-        actions = actions,
-        bottomInnerPadding = bottomInnerPadding,
-        customCanvas = customCanvas,
-        onOpenModules = { mainPagerState.animateToPage(BottomBarDestination.Module.ordinal) },
-    )
+    // 第二 UI 层：只有「没有自定义首页画布」时才走。
+    // 画布编辑器是第一层的能力，存档在第一层才有完整呈现；这里不静默丢掉用户的布局，
+    // 而是让有存档的用户继续留在第一层 —— 宁可少一层可选，也不要把人家排好的首页换掉。
+    val uiLayer by remember(context) { UiLayerStore.state(context) }.collectAsStateWithLifecycle()
+    val useSukiLayer = uiLayer == UiLayer.SUKI && customCanvas == null
+
+    if (useSukiLayer) {
+        me.weishu.kernelsu.ui.design.sukisu.SukiTheme(isDark = isInDarkTheme()) {
+            HomePagerSuki(
+                state = uiState,
+                actions = actions,
+                bottomInnerPadding = bottomInnerPadding,
+            )
+        }
+    } else {
+        HomePagerMiuix(
+            state = uiState,
+            actions = actions,
+            bottomInnerPadding = bottomInnerPadding,
+            customCanvas = customCanvas,
+            onOpenModules = { mainPagerState.animateToPage(BottomBarDestination.Module.ordinal) },
+        )
+    }
 
     announcement?.let { item ->
         CloudAnnouncementDialog(
