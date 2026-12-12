@@ -2,7 +2,6 @@
 #include <assert.h>
 #include <errno.h>
 #include <stdbool.h>
-#include <stdint.h>
 
 #include "kernel/include/uapi/supercall.h"
 
@@ -13,7 +12,6 @@
 #define pr_warn(...) ((void)0)
 #define pr_warn_ratelimited(...) ((void)0)
 #define KSU_SUPERKEY_AUTH_OK 0x534b5959
-typedef uint64_t u64;
 
 struct file {
     bool authenticated;
