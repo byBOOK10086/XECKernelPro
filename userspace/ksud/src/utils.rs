@@ -488,8 +488,8 @@ pub fn uninstall(package_name: &str) -> Result<()> {
     // Drop the KernelSU-compatibility links first, but only when they are ours
     // (never touch a genuine official `ksud` binary).
     for path in OFFICIAL_DAEMON_PATHS {
-        if std::fs::read_link(path).ok().as_deref() == Some(daemon) {
-            let _ = std::fs::remove_file(path);
+        if let Err(error) = daemon_links::remove_alias(daemon, Path::new(path)) {
+            log::warn!("failed to remove daemon alias {path}: {error}");
         }
     }
     std::fs::remove_dir_all(defs::WORKING_DIR).ok();
