@@ -1,10 +1,10 @@
 #ifndef __STUB_LINUX_ERRNO_H
 #define __STUB_LINUX_ERRNO_H
-/* The real kernel gets these from <linux/errno.h>. On the host, glibc does not
- * pull errno definitions in transitively (MinGW does, through <stdlib.h>), so
- * include the host header first and only fill in the gaps with the asm-generic
- * values. This keeps the stub platform-independent without redefining errno
- * macros that the host libc already owns. */
+/* glibc and Bionic resolve <linux/errno.h> from inside <errno.h>.
+ * Forward to the real UAPI header so the test stub does not shadow it. */
+#if defined(__linux__)
+#include_next <linux/errno.h>
+#else
 #include <errno.h>
 
 #ifndef EPERM
@@ -57,5 +57,6 @@
 #endif
 #ifndef EOPNOTSUPP
 #define EOPNOTSUPP 95
+#endif
 #endif
 #endif
