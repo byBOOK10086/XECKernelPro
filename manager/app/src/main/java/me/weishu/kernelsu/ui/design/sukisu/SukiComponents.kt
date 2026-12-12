@@ -99,7 +99,7 @@ fun SukiCard(
         modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(radius))
-            .background(fill),
+            .background(fill.sukiSurface()),
         content = content,
     )
 }
@@ -133,13 +133,15 @@ fun SukiRow(
 ) {
     val colors = Suki.colors
     val clickable = onClick != null && enabled
+    // 分割线也要跟着面板透明度走：第一层滑杆到底时 1px 线一起消失。
+    val dividerColor = colors.divider.sukiSurface()
     Row(
         modifier = modifier
             .fillMaxWidth()
             .heightIn(min = if (subtitle == null) SukiSpace.rowHeight else SukiSpace.rowHeight + 16.dp)
             .then(if (divider) Modifier.drawBehind {
                 drawLine(
-                    color = colors.divider,
+                    color = dividerColor,
                     start = Offset(SukiSpace.cardPadH.toPx(), 0f),
                     end = Offset(size.width - SukiSpace.cardPadH.toPx(), 0f),
                     strokeWidth = 1.dp.toPx(),
@@ -299,7 +301,7 @@ fun SukiTag(
         color = fg,
         modifier = modifier
             .clip(RoundedCornerShape(Suki.shapes.tag))
-            .background(bg)
+            .background(bg.sukiSurface())
             .padding(horizontal = 10.dp, vertical = 3.dp),
     )
 }
@@ -316,7 +318,7 @@ fun SukiAppIcon(
         modifier = modifier
             .size(size)
             .clip(RoundedCornerShape(Suki.shapes.tile))
-            .background(tint),
+            .background(tint.sukiSurface()),
         contentAlignment = Alignment.Center,
     ) {
         Text(
@@ -340,7 +342,7 @@ fun SukiSearchField(
             .fillMaxWidth()
             .height(44.dp)
             .clip(RoundedCornerShape(Suki.shapes.field))
-            .background(colors.muted)
+            .background(colors.muted.sukiSurface())
             .padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -422,7 +424,7 @@ fun SukiNavBar(
             .padding(horizontal = 24.dp)
             .height(62.dp)
             .clip(RoundedCornerShape(Suki.shapes.nav))
-            .background(colors.navBg)
+            .background(colors.navBg.sukiSurface())
             .padding(6.dp),
     ) {
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
@@ -516,7 +518,7 @@ fun SukiWarning(
         modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(Suki.shapes.card))
-            .background(bg)
+            .background(bg.sukiSurface())
             .then(if (onClick != null) Modifier.sukiClickable(onClick = onClick) else Modifier)
             .padding(horizontal = SukiSpace.cardPadH, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -554,18 +556,22 @@ fun SukiOutlinedCard(
         modifier = modifier
             .fillMaxWidth()
             .clip(shape)
-            .background(fill)
-            .border(1.dp, Suki.colors.divider, shape),
+            .background(fill.sukiSurface())
+            .border(1.dp, Suki.colors.divider.sukiSurface(), shape),
         content = content,
     )
 }
 
 /**
- * 一页的骨架：底色 + 内容留白。
+ * 一页的骨架：内容留白。
  *
  * 导航**已经上移到壳层**（MainScreen）：四个主分页共用同一根 [SukiNavBar]，
  * 页面只负责自己的内容和底部留白 —— 导航画在页面里的话，切页时会出现两套叠在一起
  * （真机上就是这么露出来的）。
+ *
+ * **这里不刷底色**：第一层的自定义背景 / 全局背景画在根层，页面必须是透明的才能透出来
+ * （用户要求第二层跟着主界面的背景走）。卡片自己的透明度由 [Color.sukiSurface] 跟随
+ * 「组件透明 / 背景板透明度」。
  *
  * [bottomPadding] 由壳层量好底栏高度后传进来；[content] 收到的 [PaddingValues]
  * 已经算好了「顶部留白 + 底部让开导航」，直接当 `contentPadding` 用即可。
@@ -577,11 +583,7 @@ fun SukiPageScaffold(
     content: @Composable (PaddingValues) -> Unit,
 ) {
     val statusBar = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-    Box(
-        modifier = modifier
-            .fillMaxSize()
-            .background(Suki.colors.bg),
-    ) {
+    Box(modifier = modifier.fillMaxSize()) {
         content(PaddingValues(top = statusBar + 6.dp, bottom = bottomPadding))
     }
 }

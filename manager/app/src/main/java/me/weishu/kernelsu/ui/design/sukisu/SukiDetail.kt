@@ -50,9 +50,7 @@ fun SukiDetailScaffold(
     val statusBar = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val navBar = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     Column(
-        modifier = modifier
-            .fillMaxSize()
-            .background(colors.bg),
+        modifier = modifier.fillMaxSize(),
     ) {
         Row(
             modifier = Modifier
