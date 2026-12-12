@@ -140,21 +140,22 @@ fn reset_boot_completed() -> Result<()> {
     Ok(())
 }
 
-fn wait_for_boot_completed() -> Result<()> {
-    sys_prop::init().context("Failed to initialize system property API")?;
-    let rp = resetprop();
-    info!("waiting for boot complete");
-    // 第三参是超时。原来是 None，而 `wait(.., Some("0"), ..)` 的语义是**阻塞到属性
-    // 等于 "0"**：软重启并不会把 sys.boot_completed 归零，于是这里会无限等下去，
-    // 调用方的 warn 容错（`if let Err(e) = wait_for_boot_completed()`）根本轮不到执行，
-    // 整个软重启 daemon 就挂死在这儿。给个上限，超时由调用方降级处理即可。
-    rp.wait(
-        "sys.boot_completed",
-        Some("0"),
-        Some(Duration::from_secs(30)),
-    )
-    .context("wait for sys.boot_completed failed")?;
-    Ok(())
+fn wait_for_boot_completed(
+    timeout: Duration,
+    mut read_property: impl FnMut() -> Option<String>,
+) -> Result<()> {
+    let deadline = Instant::now() + timeout;
+    loop {
+        if read_property().is_some_and(|value| value.trim() == "1") {
+            return Ok(());
+        }
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        ensure!(
+            !remaining.is_zero(),
+            "timed out waiting for sys.boot_completed=1"
+        );
+        std::thread::sleep(remaining.min(Duration::from_millis(100)));
+    }
 }
 
 pub fn soft_reboot() -> Result<()> {
@@ -235,13 +236,38 @@ pub fn soft_reboot() -> Result<()> {
     if let Err(error) = &services_result {
         warn!("services failed during soft reboot: {error:#}");
     }
-    if let Err(e) = wait_for_boot_completed() {
-        warn!("wait for boot completed failed: {e}");
-    }
+    info!("waiting for boot complete");
+    wait_for_boot_completed(Duration::from_secs(30), || {
+        utils::getprop("sys.boot_completed")
+    })?;
     on_boot_completed()?;
     services_result?;
 
     unsafe {
         _exit(0);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn boot_wait_requires_value_one() -> Result<()> {
+        let mut properties = [None, Some("0"), Some("2"), Some("1")].into_iter();
+        wait_for_boot_completed(Duration::from_secs(2), || {
+            properties.next().flatten().map(str::to_owned)
+        })?;
+        assert_eq!(properties.next(), None);
+        Ok(())
+    }
+
+    #[test]
+    fn boot_wait_reports_timeout() {
+        let result = wait_for_boot_completed(Duration::ZERO, || Some("0".to_owned()));
+        assert_eq!(
+            result.unwrap_err().to_string(),
+            "timed out waiting for sys.boot_completed=1",
+        );
     }
 }

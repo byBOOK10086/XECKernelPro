@@ -179,10 +179,20 @@ impl Lifecycle {
     ) -> Result<()> {
         self.run_once(Stage::Services, || {
             let retry = self.completed(Stage::ServicesClaim)?;
-            self.complete(Stage::ServicesClaim)?;
-            if !report()? && !retry {
-                log::info!("services already started by another caller, skipping");
-                return Ok(true);
+            if !retry {
+                self.complete(Stage::ServicesClaim)?;
+            }
+            match report() {
+                Ok(false) if !retry => {
+                    // Keep the non-owner decision if publishing the stage
+                    // receipt fails. A later call must check the kernel again.
+                    fs::remove_file(self.directory.join(Stage::ServicesClaim.name()))
+                        .context("clear unowned services claim")?;
+                    log::info!("services already started by another caller, skipping");
+                    return Ok(true);
+                }
+                Ok(_) => {}
+                Err(error) => return Err(error).context("report services to kernel"),
             }
             self.run_once(Stage::ServiceScripts, || {
                 dispatch()?;
@@ -304,6 +314,30 @@ mod tests {
         )?;
         assert!(root.path().join("services").exists());
         assert!(!root.path().join("service-scripts").exists());
+        Ok(())
+    }
+
+    #[test]
+    fn failed_receipt_for_an_older_caller_does_not_grant_ownership() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        let lifecycle = Lifecycle::acquire_at(root.path(), "boot-one")?;
+        let receipt = root.path().join(Stage::Services.name());
+        let result = lifecycle.run_services(
+            || {
+                // Prevent the final receipt rename after the kernel reports
+                // that services were already started by another caller.
+                fs::create_dir(&receipt)?;
+                Ok(false)
+            },
+            || panic!("services owned by the older caller were dispatched again"),
+        );
+        assert!(result.is_err());
+        fs::remove_dir(receipt)?;
+        lifecycle.run_services(
+            || Ok(false),
+            || panic!("receipt retry dispatched the older caller's services"),
+        )?;
+        assert!(lifecycle.completed(Stage::Services)?);
         Ok(())
     }
 
