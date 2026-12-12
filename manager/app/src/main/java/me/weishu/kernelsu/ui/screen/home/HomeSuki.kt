@@ -63,6 +63,7 @@ import me.weishu.kernelsu.ui.design.sukisu.SukiEasing
 import me.weishu.kernelsu.ui.design.sukisu.sukiAppear
 import me.weishu.kernelsu.ui.design.sukisu.sukiClickable
 import me.weishu.kernelsu.ui.design.sukisu.sukiSpec
+import me.weishu.kernelsu.ui.design.sukisu.sukiSurface
 import me.weishu.kernelsu.ui.design.sukisu.Suki
 import me.weishu.kernelsu.ui.design.sukisu.SukiCard
 import me.weishu.kernelsu.ui.design.sukisu.SukiNavBar
@@ -277,7 +278,11 @@ fun HomePagerSuki(
                     val susfsSupported = susfsVersion != null && susfsVersion != "unsupport"
                     SukiRow(
                         title = stringResource(R.string.home_susfs_status),
-                        subtitle = when {
+                        // 2026-12-12 用户要求：版本号从标题底下的副标题挪到右边，
+                        // 和 SELinux / Seccomp 一样「标签在左、真值在右」。
+                        // 没问到版本的两态（未检测到 / 内核未响应）也一起走右边，
+                        // 这一行不再有副标题，行高与同卡其它行一致。
+                        value = when {
                             susfsVersion == null -> stringResource(R.string.home8_tag_undetected)
                             !susfsSupported -> stringResource(R.string.home_susfs_unsupported)
                             state.susfsVariant != null -> "$susfsVersion · ${state.susfsVariant}"
@@ -430,7 +435,7 @@ private fun SukiStatusCard(
         modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(Suki.shapes.cardLg))
-            .background(cardFill)
+            .background(cardFill.sukiSurface())
             .sukiClickable(onClick = if (jailbreakPending) onJailbreak else onInstall)
             .padding(horizontal = 22.dp, vertical = 22.dp),
     ) {
@@ -470,10 +475,10 @@ private fun SukiStatusCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(1.dp)
-                .background(colors.divider),
+                .background(colors.divider.sukiSurface()),
         )
         Spacer(Modifier.height(14.dp))
-        SukiStatRow(inputs = inputs, line = colors.divider)
+        SukiStatRow(inputs = inputs, line = colors.divider.sukiSurface())
     }
 }
 

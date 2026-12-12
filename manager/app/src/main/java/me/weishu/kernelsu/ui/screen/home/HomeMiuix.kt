@@ -1165,22 +1165,27 @@ private fun SecurityPanel(state: HomeUiState, onSelinuxClick: (() -> Unit)? = nu
             },
         )
         val susfsSupported = susfsVersion != null && susfsVersion != "unsupport"
-        val susfsText = when {
-            susfsVersion == null -> stringResource(R.string.home8_tag_undetected)
-            !susfsSupported -> stringResource(R.string.home_susfs_unsupported)
-            state.susfsVariant != null -> "$susfsVersion · ${state.susfsVariant}"
-            else -> susfsVersion
-        }
         Xc8Row(
             title = stringResource(R.string.home_susfs_status),
-            subtitle = susfsText,
             leading = Icons.Rounded.Extension,
             trailing = {
+                // 2026-12-12 用户要求：版本号从左下的副标题挪到右边，和设备表其它行一致
+                // （标签在左、真值在右）。只有真的问到了版本才给值；没问到的两态由标签
+                // 自己把话说清楚 —— 右边不再出现第二个「未检测到」，副标题整条撤掉。
+                if (susfsSupported) {
+                    Xc8Value(
+                        if (state.susfsVariant != null) {
+                            "$susfsVersion · ${state.susfsVariant}"
+                        } else {
+                            susfsVersion
+                        },
+                    )
+                }
                 Xc8Tag(
                     text = when {
                         susfsVersion == null -> stringResource(R.string.home8_tag_undetected)
                         susfsSupported -> stringResource(R.string.home8_tag_on)
-                        else -> stringResource(R.string.home8_tag_off)
+                        else -> stringResource(R.string.home_susfs_unsupported)
                     },
                     tone = when {
                         susfsVersion == null -> Xc8Tone.Neutral
