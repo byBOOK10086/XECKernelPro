@@ -384,6 +384,22 @@ pub fn refresh_daemon_links() -> Result<()> {
     Ok(())
 }
 
+fn replace_daemon_binary(
+    source: &Path,
+    destination: &Path,
+    prepare: impl FnOnce(&Path) -> Result<()>,
+) -> Result<()> {
+    let parent = destination.parent().context("daemon path has no parent")?;
+    let staged = tempfile::NamedTempFile::new_in(parent).context("stage daemon binary")?;
+    std::fs::copy(source, staged.path()).context("copy daemon binary")?;
+    prepare(staged.path())?;
+    staged.as_file().sync_all().context("sync daemon binary")?;
+    staged
+        .persist(destination)
+        .context("replace daemon binary")?;
+    Ok(())
+}
+
 pub fn install(libadbroot: Option<PathBuf>, data_path: Option<PathBuf>) -> Result<()> {
     // 两个 root 形态互斥：内核态安装会铺 `/data/adb/xudc` + `/data/adb/ksu/bin/*`
     // 这一整套 KernelSU 布局（Zygisk Next 之类正是按它认定"内核态 root"），
@@ -397,14 +413,12 @@ pub fn install(libadbroot: Option<PathBuf>, data_path: Option<PathBuf>) -> Resul
     }
 
     ensure_dir_exists(defs::ADB_DIR)?;
-    let _ = std::fs::remove_file(defs::DAEMON_PATH);
-    std::fs::copy(
-        // We should use /proc/self/exe, DO NOT resolve the real path
-        // So that if someone execute /data/adb/ksud install, ksud won't be removed unexpectedly
-        "/proc/self/exe",
-        defs::DAEMON_PATH,
+    replace_daemon_binary(
+        // The running executable can be the same file as the install target.
+        Path::new("/proc/self/exe"),
+        Path::new(defs::DAEMON_PATH),
+        |path| restorecon::lsetfilecon(path, restorecon::KSU_CON),
     )?;
-    restorecon::lsetfilecon(defs::DAEMON_PATH, restorecon::KSU_CON)?;
     // install binary assets
     assets::ensure_binaries(false).with_context(|| "Failed to extract assets")?;
 
@@ -593,6 +607,39 @@ pub fn detach_process_group(use_init_pgrp: bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn daemon_upgrade_keeps_existing_entry_until_ready() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let daemon = dir.path().join("xudc");
+        let alias = dir.path().join("ksud");
+        let source = dir.path().join("new-xudc");
+        std::fs::write(&daemon, b"old")?;
+        std::os::unix::fs::symlink(&daemon, &alias)?;
+        std::fs::write(&source, b"new")?;
+        std::fs::set_permissions(&source, Permissions::from_mode(0o755))?;
+
+        let result = replace_daemon_binary(&source, &daemon, |_| bail!("prepare failed"));
+        assert_eq!(result.unwrap_err().to_string(), "prepare failed");
+        assert_eq!(std::fs::read(&alias)?, b"old");
+        assert_eq!(std::fs::read_dir(dir.path())?.count(), 3);
+
+        replace_daemon_binary(&source, &daemon, |staged| {
+            assert_eq!(std::fs::read(staged)?, b"new");
+            assert_eq!(std::fs::read(&alias)?, b"old");
+            Ok(())
+        })?;
+        assert_eq!(std::fs::read(&alias)?, b"new");
+        assert_eq!(
+            std::fs::metadata(&daemon)?.permissions().mode() & 0o777,
+            0o755
+        );
+        assert_eq!(std::fs::read_link(&alias)?, daemon);
+
+        replace_daemon_binary(&daemon, &daemon, |_| Ok(()))?;
+        assert_eq!(std::fs::read(&alias)?, b"new");
+        Ok(())
+    }
 
     #[test]
     fn shared_binary_install_preserves_existing_entries() -> Result<()> {
