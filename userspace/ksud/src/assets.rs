@@ -4,8 +4,9 @@ use rust_embed::RustEmbed;
 #[cfg(target_os = "android")]
 mod android {
     use crate::assets::Asset;
+    use crate::daemon_links;
     use crate::defs::{BINARY_DIR, DAEMON_PATH};
-    use crate::utils::ensure_binary;
+    use crate::utils::{ensure_binary, independent_ksud_path};
     use const_format::concatcp;
     use std::{fs, os::unix::fs::symlink, path::Path};
 
@@ -54,24 +55,30 @@ mod android {
             return Ok(());
         }
 
+        let shared = independent_ksud_path()?.is_some();
         for file in Asset::iter() {
             if file == "ksuinit" || file == "waitsys" || file.ends_with(".ko") {
                 // don't extract internal executables and kernel modules
                 continue;
             }
-            let path = format!("{BINARY_DIR}{file}");
+            let path = Path::new(BINARY_DIR).join(file.as_ref());
             // Asset::get() inflates the embedded (compressed) file on every
             // call. This runs at each boot in post-fs-data, before any module
             // script, so skip the inflation entirely when the binary is there.
-            if ignore_if_exist && std::path::Path::new(&path).exists() {
+            if (shared && fs::symlink_metadata(&path).is_ok()) || (ignore_if_exist && path.exists())
+            {
                 continue;
             }
             let asset =
                 Asset::get(&file).ok_or_else(|| anyhow::anyhow!("asset not found: {file}"))?;
-            ensure_binary(path, &asset.data, ignore_if_exist)?;
+            ensure_binary(path, &asset.data, shared)?;
         }
 
         let daemon = Path::new(DAEMON_PATH);
+        if shared {
+            daemon_links::create_alias(daemon, Path::new(RESETPROP_PATH))?;
+            return Ok(());
+        }
         if fs::read_link(RESETPROP_PATH).is_ok_and(|target| target == daemon) {
             return Ok(());
         }

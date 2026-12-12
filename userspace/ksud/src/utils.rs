@@ -14,7 +14,7 @@ use std::{
 };
 
 use crate::defs::KSU_TEMP_BACKUP_DIR_NAME;
-use crate::{assets, boot_patch, defs, ksucalls, module, restorecon};
+use crate::{assets, boot_patch, daemon_links, defs, ksucalls, module, restorecon};
 #[allow(unused_imports)]
 use std::fs::{Permissions, set_permissions};
 use std::os::unix::prelude::PermissionsExt;
@@ -89,18 +89,28 @@ pub fn ensure_dir_exists<T: AsRef<Path>>(dir: T) -> Result<()> {
 pub fn ensure_binary<T: AsRef<Path>>(
     path: T,
     contents: &[u8],
-    ignore_if_exist: bool,
+    preserve_existing: bool,
 ) -> Result<()> {
-    if ignore_if_exist && path.as_ref().exists() {
-        return Ok(());
-    }
-
-    ensure_dir_exists(path.as_ref().parent().ok_or_else(|| {
+    let parent = path.as_ref().parent().ok_or_else(|| {
         anyhow::anyhow!(
             "{} does not have parent directory",
             path.as_ref().to_string_lossy()
         )
-    })?)?;
+    })?;
+    ensure_dir_exists(parent)?;
+
+    if preserve_existing {
+        let mut staged = tempfile::NamedTempFile::new_in(parent)?;
+        staged.write_all(contents)?;
+        staged
+            .as_file()
+            .set_permissions(Permissions::from_mode(0o755))?;
+        return match staged.persist_noclobber(path) {
+            std::result::Result::Ok(_) => Ok(()),
+            Err(e) if e.error.kind() == AlreadyExists => Ok(()),
+            Err(e) => Err(e.into()),
+        };
+    }
 
     if let Err(e) = remove_file(path.as_ref())
         && e.kind() != NotFound
@@ -300,45 +310,36 @@ pub fn purge_magisk_impersonation() {
     }
 }
 
-// Mirror the daemon onto every path a KernelSU-aware consumer may probe.
-//
-// The daemon itself is renamed to `xudc`, but Zygisk Next / ReZygisk decide
-// whether a KernelSU installation is usable by looking for the *official*
-// daemon paths (`/data/adb/ksud` historically, `/data/adb/ksu/bin/ksud` in
-// current builds). When the probe misses, the root implementation is reported
-// as `Inexistent`/`Abnormal` and Zygisk refuses to work, so we expose the
-// daemon under those names as well.
-fn link_daemon_to(paths: &[&str]) -> Result<()> {
-    let ksu_bin = PathBuf::from(defs::DAEMON_PATH);
-    if !ksu_bin.exists() {
-        return Ok(());
-    }
+const OFFICIAL_DAEMON_PATHS: [&str; 2] =
+    [defs::OFFICIAL_DAEMON_PATH, defs::OFFICIAL_DAEMON_LINK_PATH];
 
-    for path in paths {
-        let link = PathBuf::from(path);
-        if std::fs::read_link(&link).ok().as_deref() == Some(ksu_bin.as_path()) {
-            // Already pointing at the daemon, nothing to do.
-            continue;
+pub fn independent_ksud_path() -> Result<Option<&'static str>> {
+    let daemon = Path::new(defs::DAEMON_PATH);
+    for path in OFFICIAL_DAEMON_PATHS {
+        if daemon_links::is_independent(daemon, Path::new(path))
+            .with_context(|| format!("failed to inspect {path}"))?
+        {
+            return Ok(Some(path));
         }
-        // Drop a stale regular file or a link that points somewhere else.
-        if std::fs::symlink_metadata(&link).is_ok() {
-            let _ = std::fs::remove_file(&link);
-        }
-        if let Some(parent) = link.parent() {
-            ensure_dir_exists(parent)?;
-        }
-        std::os::unix::fs::symlink(&ksu_bin, &link)
-            .with_context(|| format!("failed to link {path} -> {}", ksu_bin.display()))?;
     }
-    Ok(())
+    Ok(None)
 }
 
 fn link_ksud_to_bin() -> Result<()> {
-    link_daemon_to(&[
-        defs::DAEMON_LINK_PATH,
-        defs::OFFICIAL_DAEMON_PATH,
-        defs::OFFICIAL_DAEMON_LINK_PATH,
-    ])
+    let daemon = Path::new(defs::DAEMON_PATH);
+    if !daemon.try_exists()? {
+        return Ok(());
+    }
+
+    daemon_links::create_alias(daemon, Path::new(defs::DAEMON_LINK_PATH))
+        .context("failed to create the xudc binary link")?;
+    if independent_ksud_path()?.is_none() {
+        for path in OFFICIAL_DAEMON_PATHS {
+            daemon_links::create_alias(daemon, Path::new(path))
+                .with_context(|| format!("failed to link {path} -> {}", daemon.display()))?;
+        }
+    }
+    Ok(())
 }
 
 /// 当前设备是不是**挂载态**（<5.10 的非 GKI 内核）？
@@ -447,6 +448,10 @@ pub fn install(libadbroot: Option<PathBuf>, data_path: Option<PathBuf>) -> Resul
 }
 
 pub fn uninstall(package_name: &str) -> Result<()> {
+    let daemon = Path::new(defs::DAEMON_PATH);
+    if let Some(path) = independent_ksud_path()? {
+        bail!("cannot uninstall shared KernelSU state while {path} is independently managed");
+    }
     if Path::new(defs::MODULE_DIR).exists() {
         let _mutation_lock = module::lock_install_mutations()?;
         module::recover_install_guards()?;
@@ -468,10 +473,9 @@ pub fn uninstall(package_name: &str) -> Result<()> {
     println!("- Removing directories..");
     // Drop the KernelSU-compatibility links first, but only when they are ours
     // (never touch a genuine official `ksud` binary).
-    for path in [defs::OFFICIAL_DAEMON_PATH, defs::OFFICIAL_DAEMON_LINK_PATH] {
-        let link = PathBuf::from(path);
-        if std::fs::read_link(&link).ok().as_deref() == Some(Path::new(defs::DAEMON_PATH)) {
-            let _ = std::fs::remove_file(&link);
+    for path in OFFICIAL_DAEMON_PATHS {
+        if std::fs::read_link(path).ok().as_deref() == Some(daemon) {
+            let _ = std::fs::remove_file(path);
         }
     }
     std::fs::remove_dir_all(defs::WORKING_DIR).ok();
@@ -583,5 +587,30 @@ pub fn detach_process_group(use_init_pgrp: bool) {
     }
     if let Err(e2) = setpgid(None, None) {
         log::error!("failed to set process group: {e2:?}");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn shared_binary_install_preserves_existing_entries() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let binary = dir.path().join("bin/tool");
+        ensure_binary(&binary, b"original", true)?;
+        ensure_binary(&binary, b"replacement", true)?;
+        assert_eq!(std::fs::read(&binary)?, b"original");
+        assert_eq!(
+            std::fs::metadata(&binary)?.permissions().mode() & 0o777,
+            0o755
+        );
+
+        let missing = dir.path().join("external-tool");
+        let link = dir.path().join("bin/link");
+        std::os::unix::fs::symlink(&missing, &link)?;
+        ensure_binary(&link, b"replacement", true)?;
+        assert_eq!(std::fs::read_link(&link)?, missing);
+        Ok(())
     }
 }

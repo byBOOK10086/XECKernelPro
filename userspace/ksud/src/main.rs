@@ -49,6 +49,8 @@ mod cli;
 #[cfg(not(target_os = "android"))]
 mod cli_non_android;
 #[cfg(target_os = "android")]
+mod daemon_links;
+#[cfg(target_os = "android")]
 mod debug;
 mod defs;
 #[cfg(target_os = "android")]

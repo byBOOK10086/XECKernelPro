@@ -269,8 +269,7 @@ check_managed_features() {
     feature=$(echo "$feature" | xargs)
     [ -z "$feature" ] && continue
 
-    # Check feature status using ksud
-    local status=$(/data/adb/ksud feature check "$feature" 2>/dev/null)
+    local status=$(/data/adb/xudc feature check "$feature" 2>/dev/null)
 
     case "$status" in
       "unsupported")
