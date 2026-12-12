@@ -77,6 +77,13 @@
             android:theme="@style/Theme.XecPro.WebUI"
             android:windowSoftInputMode="adjustResize" />
 
+        <activity
+            android:name="me.weishu.kernelsu.ui.webui.KeyboxWebUIActivity"
+            android:exported="false"
+            android:label="@string/settings_keybox_issue"
+            android:theme="@style/Theme.XecPro.WebUI"
+            android:windowSoftInputMode="adjustResize" />
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"

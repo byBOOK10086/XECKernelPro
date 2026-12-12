@@ -214,7 +214,7 @@ fun SettingPagerSuki(
                     )
                     SukiRow(
                         title = stringResource(R.string.settings_keybox_issue),
-                        subtitle = "本地自签 / 导入；写入前先过三道闸",
+                        subtitle = stringResource(R.string.settings_keybox_issue_summary),
                         leading = Icons.Rounded.Key,
                         onClick = actions.onOpenKeyboxIssue,
                     )

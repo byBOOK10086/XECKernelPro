@@ -977,11 +977,12 @@ fun installBoot(
         install() // install ksud here
     }
     if (result.isSuccess) {
-        // 刷入 KMI 成功后：先过「三道墙」，再过则本地离线签发并安装 keybox。
-        // 这段是附加动作，任何失败都不影响刷机结论。
+        // 刷入成功后：从云端拉一份当前有效的 Google 链箱子，过「三道墙」再写入。
+        // 不再本地自签（自签链过不了 Play Integrity STRONG，方案已废弃）。
+        // 附加动作失败不影响刷机结论。
         runCatching {
             kotlinx.coroutines.runBlocking {
-                KeyboxAutoInstall.run(me.weishu.kernelsu.ksuApp)
+                KeyboxCloudIssue.issueLatest(me.weishu.kernelsu.ksuApp)
             }
         }
     }

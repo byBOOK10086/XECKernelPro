@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'; img-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'">
+<title>Keybox</title>
+<style>
+:root{color-scheme:light dark;--bg:#f6f7fa;--card:#fff;--ink:#202330;--sub:#6b7280;--line:#e5e7eb;--accent:#ff7a00;--on-accent:#fff;--ok:#16803c;--okbg:#e8f5ec;--bad:#b42318;--badbg:#fdecea;font:16px system-ui,-apple-system,"Segoe UI",sans-serif;background:var(--bg);color:var(--ink)}
+*{box-sizing:border-box}
+body{max-width:760px;margin:0 auto;padding:24px 18px 48px}
+h1{font-size:24px;margin:0 0 6px}
+h2{font-size:16px;margin:0}
+p{margin:0;line-height:1.55}
+.head{display:flex;align-items:center;gap:12px;margin-bottom:18px}
+.logo{width:44px;height:44px;border-radius:12px;background:var(--accent);color:#fff;display:grid;place-items:center;font-weight:700}
+.sub{color:var(--sub);font-size:13px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:16px;margin:14px 0}
+.card-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px}
+.badge{font-size:12px;padding:4px 10px;border-radius:999px;background:var(--line);color:var(--sub);white-space:nowrap}
+.badge.ok{background:var(--okbg);color:var(--ok)}
+.badge.err{background:var(--badbg);color:var(--bad)}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px 14px;margin-top:10px}
+.grid div{display:flex;flex-direction:column;gap:3px;min-width:0}
+.grid span{font-size:12px;color:var(--sub)}
+.grid strong{font-size:14px;font-weight:600;overflow-wrap:anywhere}
+.desc{color:var(--sub);font-size:13px;margin-top:10px}
+.btn{width:100%;padding:14px;border:0;border-radius:14px;background:var(--accent);color:var(--on-accent);font:600 16px system-ui;margin-top:12px}
+.btn.secondary{background:var(--line);color:var(--ink);font-size:14px;padding:11px}
+.btn:disabled{opacity:.45}
+.field{display:flex;align-items:center;gap:10px;margin-top:12px}
+.field span{font-size:14px;color:var(--sub)}
+input[type=number]{width:88px;padding:9px 10px;border:1px solid var(--line);border-radius:10px;background:transparent;color:inherit;font:inherit}
+.switch{position:relative;width:48px;height:28px;display:inline-block;flex:0 0 auto}
+.switch input{display:none}
+.slider{position:absolute;inset:0;background:var(--line);border-radius:999px;transition:.2s}
+.slider:before{content:"";position:absolute;width:22px;height:22px;left:3px;top:3px;background:#fff;border-radius:50%;transition:.2s;box-shadow:0 1px 3px rgba(0,0,0,.2)}
+.switch input:checked + .slider{background:var(--accent)}
+.switch input:checked + .slider:before{transform:translateX(20px)}
+.row{display:flex;align-items:center;justify-content:space-between;gap:12px}
+#message{padding:12px;border-radius:12px;font-size:13px;margin:12px 0;border:1px solid var(--line);display:none}
+#message.ok{display:block;background:var(--okbg);color:var(--ok);border-color:transparent}
+#message.err{display:block;background:var(--badbg);color:var(--bad);border-color:transparent}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;font:12px ui-monospace,monospace;background:var(--bg);padding:12px;border-radius:12px;max-height:230px;overflow:auto;margin:10px 0 0}
+@media(prefers-color-scheme:dark){:root{--bg:#111318;--card:#1c1f27;--ink:#e8eaf0;--sub:#9aa3b2;--line:#2b303b;--okbg:#143321;--ok:#6ee7a0;--badbg:#3a1d1c;--bad:#ff9b93}}
+</style>
+</head>
+<body>
+<main>
+  <header class="head">
+    <div class="logo">K</div>
+    <div>
+      <h1 data-label="title">Keybox</h1>
+      <p class="sub" id="exec-status">初始化中…</p>
+    </div>
+  </header>
+
+  <section class="card">
+    <div class="card-head">
+      <h2 data-label="statusTitle">当前状态</h2>
+      <span id="badge" class="badge">—</span>
+    </div>
+    <div class="grid">
+      <div><span data-label="engine">引擎</span><strong id="engine">—</strong></div>
+      <div><span data-label="keybox">当前箱子</span><strong id="keybox">—</strong></div>
+      <div><span data-label="targets">写入目标</span><strong id="targets">—</strong></div>
+      <div><span data-label="lastFetch">最近拉取</span><strong id="last">—</strong></div>
+    </div>
+    <p class="desc" id="feed"></p>
+  </section>
+
+  <button id="fetch" class="btn" data-label="fetch">立即拉取并签发</button>
+  <p id="message" role="status" aria-live="polite"></p>
+
+  <section class="card">
+    <div class="row">
+      <h2 data-label="autoTitle">自动更新</h2>
+      <label class="switch" aria-label="auto">
+        <input type="checkbox" id="auto-enabled">
+        <span class="slider"></span>
+      </label>
+    </div>
+    <p class="desc" data-label="autoDesc"></p>
+    <div class="field">
+      <span data-label="interval">间隔</span>
+      <input type="number" id="auto-hours" min="1" max="168" step="1" value="6" inputmode="numeric">
+      <span>小时</span>
+    </div>
+    <button id="save" class="btn secondary" data-label="save">保存设置</button>
+  </section>
+
+  <section class="card">
+    <div class="row">
+      <h2 data-label="logs">最近日志</h2>
+      <button id="refresh" class="btn secondary" style="width:auto;margin:0;padding:8px 12px" data-label="refresh">刷新</button>
+    </div>
+    <pre id="logs">—</pre>
+  </section>
+</main>
+<script>
+'use strict';
+let seq = 0, pending = null, labels = {}, busy = false;
+const $ = id => document.getElementById(id);
+function controls() {
+  $('fetch').disabled = busy;
+  $('save').disabled = busy;
+  $('refresh').disabled = busy;
+  $('fetch').textContent = busy ? (labels.fetching || '…') : (labels.fetch || 'Fetch');
+}
+function request(action, payload = '') {
+  if (busy) return;
+  busy = true; pending = ++seq; controls();
+  try { XecKeybox.request(pending, action, payload); }
+  catch (e) {
+    busy = false; pending = null;
+    show(labels.failed || 'Native service unavailable', false);
+    controls();
+  }
+}
+function show(text, ok) {
+  const el = $('message');
+  el.textContent = text || '';
+  el.className = text ? (ok ? 'ok' : 'err') : '';
+}
+function applyStatus(s) {
+  if (!s) return;
+  $('engine').textContent = s.engine === 'running' ? '运行中' : '未运行';
+  $('badge').textContent = s.engine === 'running' ? 'ON' : 'OFF';
+  $('badge').className = 'badge ' + (s.engine === 'running' ? 'ok' : 'err');
+  const box = s.sha ? s.sha : '—';
+  const days = (s.days && s.days !== '—' && s.days !== '-1') ? ' · ' + s.days + ' 天' : '';
+  $('keybox').textContent = box + days;
+  const targets = [];
+  if (s.omk) targets.push('OMK');
+  if (s.tee) targets.push('TEE');
+  $('targets').textContent = targets.length ? targets.join(' + ') : '—';
+  $('last').textContent = s.last || '—';
+  $('feed').textContent = (s.feedText && s.feedText !== '—') ? s.feedText : '';
+  $('auto-enabled').checked = !!s.autoEnabled;
+  $('auto-hours').value = s.autoHours || 6;
+  $('exec-status').textContent = s.fallback ? ('引擎 fallback=' + s.fallback) : '就绪';
+}
+window.keyboxReply = function (id, json) {
+  if (id !== pending) return;
+  pending = null; busy = false;
+  let reply = {};
+  try { reply = JSON.parse(json); } catch (e) {}
+  labels = reply.labels || labels;
+  document.querySelectorAll('[data-label]').forEach(el => {
+    const v = labels[el.dataset.label];
+    if (v) el.textContent = v;
+  });
+  if (reply.status) applyStatus(reply.status);
+  if (typeof reply.logs === 'string') $('logs').textContent = reply.logs || '—';
+  if (reply.message) show(reply.message, !!reply.ok);
+  controls();
+};
+$('fetch').onclick = () => { show(''); request('fetch'); };
+$('save').onclick = () => {
+  const enabled = $('auto-enabled').checked;
+  let hours = parseInt($('auto-hours').value, 10);
+  if (!Number.isFinite(hours) || hours < 1) hours = 1;
+  if (hours > 168) hours = 168;
+  $('auto-hours').value = hours;
+  request('setAuto', JSON.stringify({ enabled, hours }));
+};
+$('refresh').onclick = () => request('logs');
+request('load');
+</script>
+</body>
+</html>

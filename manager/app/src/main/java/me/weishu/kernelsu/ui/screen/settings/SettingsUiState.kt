@@ -84,7 +84,7 @@ data class SettingsScreenActions(
     val onSetPanelOpacity: (Int) -> Unit,
     val onSetCheckModuleUpdate: (Boolean) -> Unit,
     val onOpenMiuiX: () -> Unit,
-    /** Keybox 签发（自助，含本地自签与导入）。 */
+    /** Keybox 签发（云端拉取 + WebUI 面板）。 */
     val onOpenKeyboxIssue: () -> Unit,
     val onOpenTheme: () -> Unit,
     /** 主题商城 / 我的主题 / 编辑器（换肤与分享）。 */

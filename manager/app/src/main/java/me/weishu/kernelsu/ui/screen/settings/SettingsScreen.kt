@@ -1,5 +1,6 @@
 package me.weishu.kernelsu.ui.screen.settings
 
+import android.content.Intent
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.LaunchedEffect
@@ -20,6 +21,7 @@ import me.weishu.kernelsu.ui.navigation3.Navigator
 import me.weishu.kernelsu.ui.navigation3.Route
 import me.weishu.kernelsu.ui.theme.isInDarkTheme
 import me.weishu.kernelsu.ui.viewmodel.SettingsViewModel
+import me.weishu.kernelsu.ui.webui.KeyboxWebUIActivity
 
 @Composable
 fun SettingPager(
@@ -31,6 +33,8 @@ fun SettingPager(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val latestIsCurrentPage by rememberUpdatedState(isCurrentPage)
     val initialResumeHandled = rememberSaveable { mutableStateOf(false) }
+    val context = LocalContext.current
+    val isDark = isInDarkTheme()
 
     LaunchedEffect(isCurrentPage) {
         if (isCurrentPage) {
@@ -52,7 +56,14 @@ fun SettingPager(
         onSetPanelOpacity = viewModel::setPanelOpacity,
         onSetCheckModuleUpdate = viewModel::setCheckModuleUpdate,
         onOpenMiuiX = { navigator.push(Route.MiuiX) },
-        onOpenKeyboxIssue = { navigator.push(Route.KeyboxIssue) },
+        // Keybox 签发是一个本地 WebUI 面板（和 yuri 的模块 WebUI 同构），
+        // 不是 Compose 页面：直接起独立 WebView Activity。
+        onOpenKeyboxIssue = {
+            context.startActivity(
+                Intent(context, KeyboxWebUIActivity::class.java)
+                    .putExtra(KeyboxWebUIActivity.EXTRA_DARK, isDark),
+            )
+        },
         onOpenTheme = { navigator.push(Route.ColorPalette) },
         // 主题商城/编辑器是独立一屏：调色屏改的是"当前外观"，主题屏管的是"整套皮肤"。
         onOpenThemes = { navigator.push(Route.Themes) },
@@ -79,7 +90,6 @@ fun SettingPager(
         onOpenAbout = { navigator.push(Route.About) },
     )
 
-    val context = LocalContext.current
     val uiLayer by remember(context) { UiLayerStore.state(context) }.collectAsStateWithLifecycle()
     if (uiLayer == UiLayer.SUKI) {
         SukiTheme(isDark = isInDarkTheme()) {

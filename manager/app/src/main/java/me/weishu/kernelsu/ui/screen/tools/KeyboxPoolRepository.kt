@@ -544,15 +544,37 @@ internal object KeyboxPoolRepository {
     }
 
     /** Only the explicit Apply action calls this; fetching never obtains root or writes live files. */
-    suspend fun apply(context: Context, candidate: Candidate): Boolean = withContext(Dispatchers.IO) {
+    suspend fun apply(context: Context, candidate: Candidate): Boolean {
         check(candidate.isCurrent())
+        // OMK 1.3.0 只认 EC-only；池里的长期回退箱是 EC+RSA 双条目，写前先剥掉 RSA。
+        return applyBytes(context, ecOnlyXml(candidate.bytes()) ?: candidate.bytes())
+    }
+
+    /** 去掉 RSA 条目，只留 EC/ECDSA；没有 EC 条目时返回 null。 */
+    internal fun ecOnlyXml(xml: ByteArray): ByteArray? {
+        val text = xml.toString(Charsets.UTF_8)
+        if (!text.contains("algorithm=\"rsa\"")) {
+            return if (text.contains("algorithm=\"ec")) xml else null
+        }
+        val stripped = Regex("(?s)<Key\\s+algorithm=\"rsa\"[^>]*>.*?</Key>").replace(text, "")
+        return if (stripped.contains("algorithm=\"ec")) stripped.toByteArray(Charsets.UTF_8) else null
+    }
+
+    /**
+     * 和 [apply] 同一条写入路径，但允许调用方先做「EC-only 转换」。
+     *
+     * OMK 1.3.0 的 RSA 解析路径是坏的：带 RSA 的整份文档会被判无效并退回 AOSP
+     * 模板，等于白装。云端池里的长期回退箱（Yurikey58）恰好是 EC+RSA 双条目，
+     * 所以写 OMK 前必须把 RSA 条目剥掉。
+     */
+    internal suspend fun applyBytes(context: Context, xml: ByteArray): Boolean = withContext(Dispatchers.IO) {
         val shell = awaitRootShell()
         check(shell.isRoot)
         val file = File.createTempFile("keybox_pool_", ".xml", context.cacheDir)
         try {
             check(file.setReadable(false, false) && file.setWritable(false, false))
             check(file.setReadable(true, true) && file.setWritable(true, true))
-            file.writeBytes(candidate.bytes())
+            file.writeBytes(xml)
             // Import API handles validation, backup, atomic write and mode 0600.
             // Suppress all daemon output: never render/log upstream text or private material.
             shell.newJob().add(
@@ -569,6 +591,42 @@ internal object KeyboxPoolRepository {
                         fi
                         timeout 15 "${'$'}tool" config set keybox.enabled "${'$'}previous" >/dev/null 2>&1
                         exit 1
+                    )
+                """.trimIndent(),
+            ).to(ArrayList<String>(), ArrayList<String>()).exec().isSuccess
+        } finally { file.delete() }
+    }
+
+    /**
+     * 把 EC-only 箱子直接落到 OMK 的真源，并同步 carrier 的 `keybox-omk.xml`。
+     *
+     * 用户要求「箱子用 OMK 的箱子」：OMK 读的是 `/data/misc/keystore/omk/keybox.xml`
+     * （uid 1017、0600），不是 `/data/adb/tricky_store` 里的副本。这里按 service.sh
+     * 同一套原子写/属主规则写，写完立刻生效，不等 15 秒对账。
+     */
+    internal suspend fun installOmkCopy(context: Context, xml: ByteArray): Boolean = withContext(Dispatchers.IO) {
+        val shell = awaitRootShell()
+        check(shell.isRoot)
+        val file = File.createTempFile("keybox_omk_", ".xml", context.cacheDir)
+        try {
+            check(file.setReadable(false, false) && file.setWritable(false, false))
+            check(file.setReadable(true, true) && file.setWritable(true, true))
+            file.writeBytes(xml)
+            shell.newJob().add(
+                """
+                    (
+                        src=${shQuote(file.absolutePath)}
+                        carrier=/data/adb/tricky_store/keybox-omk.xml
+                        target=/data/misc/keystore/omk/keybox.xml
+                        mkdir -p /data/misc/keystore/omk 2>/dev/null || exit 1
+                        cp -f "${'$'}src" "${'$'}carrier" || exit 1
+                        chmod 644 "${'$'}carrier" || exit 1
+                        tmp=/data/misc/keystore/omk/.keybox.xml.tmp.$$
+                        cp -f "${'$'}src" "${'$'}tmp" || exit 1
+                        chown 1017:1017 "${'$'}tmp" || { rm -f "${'$'}tmp"; exit 1; }
+                        chmod 0600 "${'$'}tmp" || { rm -f "${'$'}tmp"; exit 1; }
+                        mv -f "${'$'}tmp" "${'$'}target" || { rm -f "${'$'}tmp"; exit 1; }
+                        exit 0
                     )
                 """.trimIndent(),
             ).to(ArrayList<String>(), ArrayList<String>()).exec().isSuccess

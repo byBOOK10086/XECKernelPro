@@ -211,7 +211,7 @@ fun SettingPagerMiuix(
                         // 状态标题（内核未运行 / 已准备就绪 / 内核正常运行）本身就是入口。
                         Xc8Row(
                             title = stringResource(R.string.settings_keybox_issue),
-                            subtitle = "本地自签或导入；写入前先过三道闸",
+                            subtitle = stringResource(R.string.settings_keybox_issue_summary),
                             leading = Icons.Rounded.Key,
                             onClick = actions.onOpenKeyboxIssue,
                             trailing = { Xc8Chevron() },

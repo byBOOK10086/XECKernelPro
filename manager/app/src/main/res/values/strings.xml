@@ -340,6 +340,35 @@ XEC Project Team
     <string name="settings_miuix" translatable="false">MiuiX</string>
     <string name="settings_suki" translatable="false">SukiSU Nova</string>
     <string name="settings_keybox_issue">Keybox 签发</string>
+    <string name="settings_keybox_issue_summary">Fetch a cloud keybox and write it after validation and the three gates.</string>
+    <string name="keybox_web_intro">Fetch a Google-chain keybox from our mirror, validate it locally, then write it to the engine.</string>
+    <string name="keybox_web_status_title">Current status</string>
+    <string name="keybox_web_engine">Engine</string>
+    <string name="keybox_web_keybox">Current keybox</string>
+    <string name="keybox_web_targets">Write target</string>
+    <string name="keybox_web_last_fetch">Last fetch</string>
+    <string name="keybox_web_fetch">Fetch and issue now</string>
+    <string name="keybox_web_fetching">Fetching…</string>
+    <string name="keybox_web_auto_title">Auto update</string>
+    <string name="keybox_web_auto_desc">Check the cloud and update automatically when the app opens.</string>
+    <string name="keybox_web_interval">Interval</string>
+    <string name="keybox_web_save">Save settings</string>
+    <string name="keybox_web_saved">Saved</string>
+    <string name="keybox_web_logs">Recent log</string>
+    <string name="keybox_web_refresh">Refresh</string>
+    <string name="keybox_web_failed">Request failed</string>
+    <string name="keybox_web_updated">Issued and written. Valid until %1$s (%2$d keys).</string>
+    <string name="keybox_web_latest">Already the latest keybox; nothing to change.</string>
+    <string name="keybox_web_no_candidate">No usable keybox on the cloud (network unreachable or validation failed).</string>
+    <string name="keybox_web_gate_no_root">Root is required.</string>
+    <string name="keybox_web_gate_boot">Bootloader reports locked; skipped (unlocked or fake relock).</string>
+    <string name="keybox_web_gate_foreign">Another TEE spoofing engine is running; skipped.</string>
+    <string name="keybox_web_feed_installed">Installed (waiting for engine confirmation)</string>
+    <string name="keybox_web_feed_latest">Already up to date</string>
+    <string name="keybox_web_feed_custom">User-managed keybox; automatic feed skipped</string>
+    <string name="keybox_web_feed_none">No usable candidate on the cloud</string>
+    <string name="keybox_web_feed_rejected">Candidate rejected by validation</string>
+    <string name="keybox_web_feed_blocked">No allowed source configured</string>
     <string name="settings_theme">Theme</string>
     <string name="settings_theme_summary">Choose the app theme mode.</string>
     <string name="settings_theme_mode_system">Follow system</string>
