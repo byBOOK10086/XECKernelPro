@@ -19,6 +19,7 @@
     <string name="home_canvas_widget_support">Support</string>
     <string name="home_canvas_move_up">Move up</string>
     <string name="home_canvas_move_down">Move down</string>
+    <string name="home_canvas_drag_hint">Long-press a component and drag it to reorder.</string>
     <string name="home_canvas_edit_style">Edit appearance</string>
     <string name="home_canvas_delete">Remove component</string>
     <string name="home_canvas_style_title">Card appearance</string>

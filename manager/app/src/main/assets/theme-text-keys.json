@@ -271,6 +271,7 @@
   "home_canvas_close",
   "home_canvas_delete",
   "home_canvas_dp",
+  "home_canvas_drag_hint",
   "home_canvas_edit_canvas",
   "home_canvas_edit_style",
   "home_canvas_empty_summary",

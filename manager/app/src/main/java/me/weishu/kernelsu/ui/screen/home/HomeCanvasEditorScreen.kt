@@ -1,8 +1,13 @@
 package me.weishu.kernelsu.ui.screen.home
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,6 +26,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -41,21 +47,30 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -68,6 +83,8 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.zIndex
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import me.weishu.kernelsu.R
 import me.weishu.kernelsu.data.home.HomeCanvasAppearance
@@ -108,6 +125,111 @@ fun HomeCanvasEditorScreen(onDismissRequest: () -> Unit) {
         draft = HomeCanvasStore.normalize(draft.copy(widgets = widgets))
     }
 
+    // ── 拖拽排序（2026-12-12 用户要求：组件要能直接拖着排）──────────────────────
+    // 手势挂在每一行上（长按起拖），这里只放跨行共享的状态与换位算法。
+    val listState = rememberLazyListState()
+    val haptics = LocalHapticFeedback.current
+    val edgePx = with(LocalDensity.current) { 64.dp.toPx() }
+    /** 正在拖的组件 id；null = 没有在拖。 */
+    var draggingId by remember { mutableStateOf<String?>(null) }
+    /** 被拖那一行相对自己槽位的像素位移，跟着手指累加。 */
+    var dragDelta by remember { mutableFloatStateOf(0f) }
+    /** 拖到视口上下沿时的自动滚动方向：-1 / 0 / 1。 */
+    var autoScroll by remember { mutableStateOf(0) }
+    /**
+     * 换位那一帧用掉的旧 offset。布局刷新之前 `layoutInfo` 还是旧的，不锁住的话
+     * 同一个目标会被连换两次（来回弹）；布局一到（offset 变了）就解锁。
+     */
+    var staleOffset by remember { mutableStateOf<Int?>(null) }
+    var settleJob by remember { mutableStateOf<Job?>(null) }
+    // 手势块里的 lambda 是在旧组合里建的，列表必须从最新状态读，不能吃闭包里的旧值。
+    val widgetsNow = rememberUpdatedState(draft.widgets)
+
+    fun onDragStart(widgetId: String) {
+        settleJob?.cancel()
+        settleJob = null
+        draggingId = widgetId
+        dragDelta = 0f
+        autoScroll = 0
+        staleOffset = null
+        selectedId = widgetId
+        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+    }
+
+    /** 松手 / 手势被取消：把卡片滑回槽位，再摘掉拖拽态。 */
+    fun settleDrag() {
+        autoScroll = 0
+        staleOffset = null
+        val from = dragDelta
+        settleJob?.cancel()
+        settleJob = scope.launch {
+            // 滑动期间仍挂着 draggingId（保持置顶、阴影、不参与 animateItem），滑完再摘。
+            animate(from, 0f, animationSpec = tween(180, easing = FastOutSlowInEasing)) { value, _ ->
+                dragDelta = value
+            }
+            dragDelta = 0f
+            draggingId = null
+        }
+    }
+
+    /**
+     * 按当前位移判断要不要换位，并顺手刷新自动滚动方向。
+     *
+     * 手指动（[onDrag]）和列表自己在滚（下面的自动滚动循环）都要走这一份：
+     * 只挂在手指事件上的话，拖到边缘停住不动时列表虽然在滚，卡却一直不换位。
+     */
+    fun evaluateSwap(widgetId: String) {
+        val list = widgetsNow.value
+        val from = list.indexOfFirst { it.id == widgetId }
+        if (from < 0) return
+        val layout = listState.layoutInfo
+        val info = layout.visibleItemsInfo.firstOrNull { it.key == widgetId } ?: return
+        val center = info.offset + info.size / 2f + dragDelta
+        autoScroll = when {
+            center < layout.viewportStartOffset + edgePx -> -1
+            center > layout.viewportEndOffset - edgePx -> 1
+            else -> 0
+        }
+        val pending = staleOffset
+        if (pending != null) {
+            if (info.offset == pending) return
+            staleOffset = null
+        }
+        // 表头 / 表尾的 item 没有字符串 key（默认 key 是索引），只和组件行换位。
+        val target = layout.visibleItemsInfo.firstOrNull { item ->
+            item.key is String && item.key != widgetId &&
+                center.toInt() in item.offset..(item.offset + item.size)
+        } ?: return
+        val to = list.indexOfFirst { it.id == target.key }
+        if (to < 0 || to == from) return
+        val ordered = list.toMutableList()
+        ordered.add(to, ordered.removeAt(from))
+        updateWidgets(ordered)
+        // 槽位换了，位移补上两个 offset 的差 —— 视觉上那张卡才继续黏在手指下面。
+        dragDelta += (info.offset - target.offset).toFloat()
+        staleOffset = info.offset
+        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+    }
+
+    fun onDrag(widgetId: String, amount: Float) {
+        dragDelta += amount
+        evaluateSwap(widgetId)
+    }
+
+    LaunchedEffect(draggingId) {
+        if (draggingId == null) return@LaunchedEffect
+        while (true) {
+            val widgetId = draggingId ?: break
+            val direction = autoScroll
+            if (direction != 0) {
+                // 列表滚了多少，位移就补多少 —— 否则内容往上走、卡留在原地，手指下面就空了。
+                dragDelta += listState.scrollBy(direction * 14f)
+                evaluateSwap(widgetId)
+            }
+            withFrameNanos { }
+        }
+    }
+
     fun commit(restoreDefault: Boolean) {
         if (saving) return
         saving = true
@@ -145,6 +267,7 @@ fun HomeCanvasEditorScreen(onDismissRequest: () -> Unit) {
         }
         LazyColumn(
             modifier = Modifier.weight(1f).fillMaxWidth(),
+            state = listState,
             contentPadding = PaddingValues(horizontal = 18.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -179,16 +302,47 @@ fun HomeCanvasEditorScreen(onDismissRequest: () -> Unit) {
                         enabled = !saving && addedTypes.size < HomeCanvasWidgetType.entries.size,
                         onClick = { showCatalogue = true },
                     )
+                    if (draft.widgets.isNotEmpty()) {
+                        Text(
+                            stringResource(R.string.home_canvas_drag_hint),
+                            color = Xc.colors.textSecondary,
+                            fontSize = 12.sp,
+                            textAlign = TextAlign.Center,
+                        )
+                    }
                 }
             }
             items(draft.widgets, key = { it.id }) { widget ->
                 val index = draft.widgets.indexOfFirst { it.id == widget.id }
+                val dragging = draggingId == widget.id
                 CanvasWidgetRow(
                     widget = widget,
                     selected = selectedId == widget.id,
                     enabled = !saving,
+                    dragging = dragging,
                     canMoveUp = index > 0,
                     canMoveDown = index < draft.widgets.lastIndex,
+                    modifier = Modifier
+                        // 被拖的那张卡：置顶 + 跟手；其余的走 animateItem() 让位。
+                        .then(
+                            if (dragging) {
+                                Modifier.zIndex(1f).graphicsLayer { translationY = dragDelta }
+                            } else {
+                                Modifier.animateItem()
+                            },
+                        )
+                        .pointerInput(widget.id, saving) {
+                            if (saving) return@pointerInput
+                            detectDragGesturesAfterLongPress(
+                                onDragStart = { onDragStart(widget.id) },
+                                onDragEnd = { settleDrag() },
+                                onDragCancel = { settleDrag() },
+                                onDrag = { change, amount ->
+                                    change.consume()
+                                    onDrag(widget.id, amount.y)
+                                },
+                            )
+                        },
                     onSelect = { selectedId = widget.id },
                     onMove = { delta ->
                         val currentIndex = draft.widgets.indexOfFirst { it.id == widget.id }
@@ -363,17 +517,22 @@ private fun CanvasWidgetRow(
     widget: HomeCanvasWidget,
     selected: Boolean,
     enabled: Boolean,
+    dragging: Boolean,
     canMoveUp: Boolean,
     canMoveDown: Boolean,
     onSelect: () -> Unit,
     onMove: (Int) -> Unit,
     onDelete: () -> Unit,
     onAppearance: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val shape = Xc.shapes.lg
     Column(
-        Modifier.fillMaxWidth().clip(shape).background(Xc.surface)
-            .border(1.dp, if (selected) Xc.colors.accent else Xc.colors.glassRim, shape),
+        modifier.fillMaxWidth()
+            // 拖着的那张卡抬起来：阴影在裁剪之前画，卡片本体再按圆角裁。
+            .then(if (dragging) Modifier.shadow(14.dp, shape) else Modifier)
+            .clip(shape).background(Xc.surface)
+            .border(1.dp, if (dragging || selected) Xc.colors.accent else Xc.colors.glassRim, shape),
     ) {
         Text(
             widgetLabel(widget.type),
@@ -382,7 +541,8 @@ private fun CanvasWidgetRow(
             modifier = Modifier.fillMaxWidth().selectable(selected, enabled, role = Role.RadioButton, onClick = onSelect)
                 .padding(horizontal = 14.dp, vertical = 14.dp),
         )
-        if (selected) {
+        // 拖着的卡不显示操作条：一排按钮挂在被拖的卡上既挡视线，也容易误触。
+        if (selected && !dragging) {
             Row(Modifier.padding(horizontal = 4.dp)) {
                 CanvasIconButton(Icons.Rounded.ArrowUpward, R.string.home_canvas_move_up, enabled && canMoveUp) { onMove(-1) }
                 CanvasIconButton(Icons.Rounded.ArrowDownward, R.string.home_canvas_move_down, enabled && canMoveDown) { onMove(1) }
