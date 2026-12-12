@@ -4,6 +4,7 @@ use rustix::cstr;
 use std::os::unix::fs::PermissionsExt;
 use std::{process::Command, time::Instant};
 
+use crate::lifecycle::{self, Lifecycle, Restart, Stage};
 use crate::module::{ScriptWait, handle_updated_modules, prune_modules};
 use crate::{assets, defs, init_event, restorecon, utils};
 
@@ -93,6 +94,10 @@ pub fn run(package_name: &String, kmi: Option<String>, allow_shell: bool) -> Res
     // module/data paths resolved from it can be the wrong view (issue #4032).
     // Switch to init's namespace before touching anything on disk.
     utils::switch_mnt_ns(1).context("Failed to switch to init mount namespace")?;
+
+    let _restart_lock = lifecycle::lock_restart()?;
+    let mut lifecycle = Lifecycle::acquire()?;
+    lifecycle.begin_cycle(Restart::LateLoad)?;
 
     utils::umask(0);
 
@@ -201,10 +206,20 @@ pub fn run(package_name: &String, kmi: Option<String>, allow_shell: bool) -> Res
     init_event::run_stage("post-mount", wait);
 
     // 12. Execute service stage scripts (non-blocking)
-    init_event::run_stage("service", ScriptWait::NoWait);
+    lifecycle.run_once(Stage::ServiceScripts, || {
+        init_event::run_stage("service", ScriptWait::NoWait);
+        Ok(true)
+    })?;
 
     // 13. Execute boot-completed stage scripts (non-blocking)
-    init_event::run_stage("boot-completed", ScriptWait::NoWait);
+    lifecycle.run_once(Stage::BootCompletedScripts, || {
+        init_event::run_stage("boot-completed", ScriptWait::NoWait);
+        Ok(true)
+    })?;
+
+    // Late-load has its own preparation path. Keep the normal init hooks
+    // available, with only the shared service/boot scripts marked as dispatched.
+    drop(lifecycle);
 
     // 14. Late load happens after the normal boot-completed hook, so the boot
     // readers may already hold the kernel/logcat buffers: scrub the marked
