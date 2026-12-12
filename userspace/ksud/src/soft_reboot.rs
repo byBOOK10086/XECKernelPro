@@ -20,8 +20,9 @@ use rustix::{
 
 use crate::{
     assets, defs,
-    init_event::{on_boot_completed_soft, on_post_fs_data, on_services, run_stage},
+    init_event::{on_boot_completed, on_services, post_fs_data, run_stage},
     ksucalls,
+    lifecycle::{self, Lifecycle, Restart, Stage},
     module::ScriptWait,
     utils::{self, switch_mnt_ns},
 };
@@ -172,6 +173,10 @@ pub fn soft_reboot() -> Result<()> {
         Ok(())
     })?;
 
+    let _restart_lock = lifecycle::lock_restart()?;
+    let mut lifecycle = Lifecycle::acquire()?;
+    lifecycle.begin_cycle(Restart::SoftReboot)?;
+
     info!("emulating soft_reboot!");
     if let Err(e) = reset_boot_completed() {
         warn!("reset boot completed failed: {e}");
@@ -214,18 +219,27 @@ pub fn soft_reboot() -> Result<()> {
     terminate_waitsys(&mut waitsys);
 
     info!("post-fs-data");
-    on_post_fs_data()?;
+    let post_fs_data_result = lifecycle.run_once(Stage::PostFsData, post_fs_data);
+    // init can synchronously deliver services while Android starts. Release
+    // the stage lock before `start`, retaining the explicit-restart lock.
+    drop(lifecycle);
     info!("start");
     let status = Command::new("start").status().context("start failed")?;
     if !status.success() {
         warn!("start exited with status: {status}");
     }
+    // Attempt to restart Android even if module preparation failed.
+    post_fs_data_result?;
     info!("services");
-    on_services();
+    let services_result = on_services();
+    if let Err(error) = &services_result {
+        warn!("services failed during soft reboot: {error:#}");
+    }
     if let Err(e) = wait_for_boot_completed() {
         warn!("wait for boot completed failed: {e}");
     }
-    on_boot_completed_soft();
+    on_boot_completed()?;
+    services_result?;
 
     unsafe {
         _exit(0);

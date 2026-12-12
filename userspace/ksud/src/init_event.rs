@@ -1,3 +1,4 @@
+use crate::lifecycle::{Lifecycle, Stage};
 use crate::module::{ScriptWait, handle_updated_modules, prune_modules};
 use crate::utils::is_safe_mode;
 use crate::{
@@ -9,6 +10,11 @@ use log::{debug, error, info, warn};
 use std::{path::Path, time::Instant};
 
 pub fn on_post_fs_data() -> Result<()> {
+    Lifecycle::acquire()?.run_once(Stage::PostFsData, post_fs_data)
+}
+
+/// Caller must hold the lifecycle stage lock, including during soft reboot.
+pub fn post_fs_data() -> Result<bool> {
     // 挂载态（<5.10）没有内核驱动：凡是"跟驱动说话"的步骤都得跳过，否则整条
     // 模块流水线会被 UAPI 校验挡在门外（那一句是 `return Ok(())`，会静默什么都不做）。
     // 反过来，挂载态也不许铺内核态的东西（`/data/adb/ksu` 那一套）。
@@ -25,13 +31,13 @@ pub fn on_post_fs_data() -> Result<()> {
     // immediately.
     if !mount_state && crate::boot_txn::on_post_fs_data()? {
         warn!("boot transaction rollback completed; skipping module startup");
-        return Ok(());
+        return Ok(true);
     }
     if !mount_state {
         ksucalls::recover_manager_at_boot();
         if let Err(e) = ksucalls::ensure_uapi_version_matched() {
             error!("{e:#}, skip on_post_fs_data");
-            return Ok(());
+            return Ok(false);
         }
 
         ksucalls::report_post_fs_data();
@@ -68,7 +74,7 @@ pub fn on_post_fs_data() -> Result<()> {
 
     if utils::has_magisk_installed() {
         warn!("Magisk detected, skip post-fs-data!");
-        return Ok(());
+        return Ok(true);
     }
 
     let safe_mode = crate::utils::is_safe_mode();
@@ -98,7 +104,7 @@ pub fn on_post_fs_data() -> Result<()> {
         if let Err(e) = crate::module::disable_all_modules() {
             warn!("disable all modules failed: {e}");
         }
-        return Ok(());
+        return Ok(true);
     }
     crate::module::recover_install_guards()
         .context("install recovery failed; refusing partial module startup")?;
@@ -235,7 +241,7 @@ pub fn on_post_fs_data() -> Result<()> {
         crate::feature::init_partition_guard();
     }
 
-    Ok(())
+    Ok(true)
 }
 
 /// Use the same mounting provider for boot and late-load. Never fall back
@@ -387,48 +393,33 @@ pub fn run_stage(stage: &str, wait: ScriptWait) {
     }
 }
 
-pub fn on_services() {
+pub fn on_services() -> Result<()> {
+    let lifecycle = Lifecycle::acquire()?;
     if let Err(e) = ksucalls::ensure_uapi_version_matched() {
         error!("{e:#}, skip on_services");
-        return;
+        return Ok(());
     }
 
-    match ksucalls::report_services() {
-        Ok(true) => {}
-        Ok(false) => {
-            info!("services already started, skipping");
-            return;
-        }
-        Err(e) => {
-            error!("Failed to report services: {e:#}");
-            return;
-        }
-    }
-
-    info!("on_services triggered!");
-    run_stage("service", ScriptWait::NoWait);
+    lifecycle.run_services(ksucalls::report_services, || {
+        info!("on_services triggered!");
+        run_stage("service", ScriptWait::NoWait);
+        Ok(())
+    })
 }
 
-pub fn on_boot_completed() {
-    run_boot_completed(true);
+pub fn on_boot_completed() -> Result<()> {
+    let lifecycle = Lifecycle::acquire()?;
+    lifecycle.run_once(Stage::BootCompleted, || {
+        run_boot_completed(!lifecycle.is_soft_reboot(), &lifecycle)
+    })
 }
 
-/// 软重启（`stop` → `start`）收尾用的入口：**不碰引导事务**。
-///
-/// 软重启不换 boot_id，`sys.boot_completed` 也不会回到 0，而且 zygote 这时候多半
-/// 还没起来——这三条正好把 `commit_boot_success()` 的双条件判死。硬按真重启那条路
-/// 走，commit 会失败、函数提前 return，于是 UAPI 校验、`report_boot_complete` 和
-/// 模块的 boot-completed 脚本全被跳过，软重启就"看着成功、实际什么都没做"。
-/// 引导事务本来就是用来确认"真重启之后新镜像起得来"的，软重启既没有新镜像、也没有
-/// 新的 boot_id，不该参与这个判定。
-pub fn on_boot_completed_soft() {
-    run_boot_completed(false);
-}
-
-fn run_boot_completed(commit_boot_txn: bool) {
+// The persisted lifecycle origin applies to init hooks as well as the explicit
+// soft-reboot caller. Both must skip boot transaction commit in that cycle.
+fn run_boot_completed(commit_boot_txn: bool, lifecycle: &Lifecycle) -> Result<bool> {
     if utils::getprop("sys.boot_completed").is_none_or(|value| value.trim() != "1") {
         warn!("Android has not completed boot; keeping module boot guards armed");
-        return;
+        return Ok(false);
     }
     // 检测器会读 dmesg/logcat 里的 boot 期 avc:/root 痕迹。清洗必须在下面
     // 任何 early return（尤其是 UAPI 不匹配 —— 只升级管理器、内核还是旧版时
@@ -438,6 +429,7 @@ fn run_boot_completed(commit_boot_txn: bool) {
     // 挂载态没有内核驱动：boot 事务与 UAPI 校验都跳过，但 boot-completed 阶段
     // 脚本必须照跑（模块靠它收尾）。
     let mount_state = utils::is_mount_state();
+    let mut boot_txn_committed = true;
     #[cfg(kmi_module_bundle)]
     let mut install_kmi_manager = false;
     if !mount_state {
@@ -454,6 +446,7 @@ fn run_boot_completed(commit_boot_txn: bool) {
                 // Keep the failed transaction armed for rollback, but still
                 // deliver the lifecycle hook to modules already started.
                 error!("boot transaction commit failed: {e:#}; transaction remains pending");
+                boot_txn_committed = false;
             }
         }
 
@@ -461,7 +454,7 @@ fn run_boot_completed(commit_boot_txn: bool) {
         ksucalls::finish_manager_recovery();
         if let Err(e) = ksucalls::ensure_uapi_version_matched() {
             error!("{e:#}, skip on_boot_completed");
-            return;
+            return Ok(false);
         }
 
         ksucalls::report_boot_complete();
@@ -475,12 +468,18 @@ fn run_boot_completed(commit_boot_txn: bool) {
         error!("stealth entrance: {e:#}");
     }
 
-    run_stage("boot-completed", ScriptWait::NoWait);
+    lifecycle.run_once(Stage::BootCompletedScripts, || {
+        run_stage("boot-completed", ScriptWait::NoWait);
+        Ok(true)
+    })?;
 
     #[cfg(kmi_module_bundle)]
     if install_kmi_manager && ksucalls::is_lkm() && !ksucalls::is_late_load() {
         crate::kmi_modules::on_boot_completed();
     }
+    // Leave finalization retryable after a failed transaction commit. The
+    // independent script receipt prevents that retry from launching scripts twice.
+    Ok(boot_txn_committed)
 }
 
 // A collector is provisional until its private log rotation is published. If

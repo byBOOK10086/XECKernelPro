@@ -82,6 +82,8 @@ mod kmi_modules;
 mod ksucalls;
 #[cfg(target_os = "android")]
 mod late_load;
+#[cfg(target_os = "android")]
+mod lifecycle;
 mod lkm_image;
 mod lkm_image_btf;
 mod magic_mount;
