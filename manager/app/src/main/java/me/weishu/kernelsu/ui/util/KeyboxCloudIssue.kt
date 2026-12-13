@@ -50,7 +50,10 @@ object KeyboxCloudIssue {
             return@withContext Result.Failed("apply-failed")
         }
         KeyboxAutoUpdater.onManualApply(context, newest.id)
-        Result.Installed(newest.expiresAt, newest.keyCount, newest.source)
+        // 候选箱的 keyCount 是云端原始条目数（Yurikey58 为 EC+RSA=2）；OMK 实际写入的是
+        // EC-only 版本，成功提示应按真正落盘的 EC 条目数显示，避免用户误以为写了双钥。
+        val appliedKeyCount = Regex("<Key\\s").findAll(ecOnly.toString(Charsets.UTF_8)).count()
+        Result.Installed(newest.expiresAt, appliedKeyCount.coerceAtLeast(1), newest.source)
     }
 
     private fun sha256(bytes: ByteArray): String =
