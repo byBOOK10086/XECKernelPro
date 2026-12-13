@@ -547,7 +547,10 @@ internal object KeyboxPoolRepository {
     suspend fun apply(context: Context, candidate: Candidate): Boolean {
         check(candidate.isCurrent())
         // OMK 1.3.0 只认 EC-only；池里的长期回退箱是 EC+RSA 双条目，写前先剥掉 RSA。
-        return applyBytes(context, ecOnlyXml(candidate.bytes()) ?: candidate.bytes())
+        val ecOnly = ecOnlyXml(candidate.bytes()) ?: candidate.bytes()
+        if (!applyBytes(context, ecOnly)) return false
+        // carrier 的 keybox-omk.xml / OMK 真源一起更新，不能只写 live 让旧 EC-only 副本继续生效。
+        return installOmkCopy(context, ecOnly)
     }
 
     /** 去掉 RSA 条目，只留 EC/ECDSA；没有 EC 条目时返回 null。 */

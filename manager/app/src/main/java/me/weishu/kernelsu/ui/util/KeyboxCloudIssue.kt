@@ -46,12 +46,8 @@ object KeyboxCloudIssue {
         val same = live?.sha256 != null && live.sha256 == sha256(ecOnly)
         if (same) return@withContext Result.Latest
 
-        if (!KeyboxPoolRepository.applyBytes(context, ecOnly)) {
+        if (!KeyboxPoolRepository.apply(context, newest)) {
             return@withContext Result.Failed("apply-failed")
-        }
-        // 「箱子用 OMK 的箱子」：直接把它落到 OMK 真源，并同步 carrier 的 EC-only 副本。
-        if (!KeyboxPoolRepository.installOmkCopy(context, ecOnly)) {
-            return@withContext Result.Failed("omk-write-failed")
         }
         KeyboxAutoUpdater.onManualApply(context, newest.id)
         Result.Installed(newest.expiresAt, newest.keyCount, newest.source)
