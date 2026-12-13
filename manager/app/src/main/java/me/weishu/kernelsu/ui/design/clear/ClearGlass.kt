@@ -206,8 +206,15 @@ internal fun Modifier.xClearGlassLayer(
         // （= 下面）等于被整块盖死。2026-11-08 全盘换装把 backdrop 恒置 null 之后，
         // 这条分支成了卡体的**默认路径**，所以顺序写反就等于所有主题区块背景静默失效。
         else -> {
+            // 组件透明开关真正下发的就是 surfaceAlpha —— 与 `XGlassSurface.xGlassLayer`
+            // 的无 backdrop 分支保持同一语义。以前这里永远画不透明 solidTint，所以设置里
+            // 把「组件透明 / 背景板透明度」拉到 0 之后，凡是走 `Card + xGlassBody` 的页面
+            // （安装、模块、仓库等）仍然是一整块不透明「白板」，跟设置页的透明面板对不上。
+            // alpha >= 1 时保持原来的不透明兜底；小于 1 时按同一个 alpha 合成。
+            val alpha = Xc.surfaceAlpha
+            val baseTint = if (alpha >= 0.999f) solidTint else solidTint.copy(alpha = alpha)
             val solid = sized
-                .background(solidTint, shape)
+                .background(baseTint, shape)
                 .clip(shape)
             val painted = if (block == null) solid else solid.then(Modifier.xcBlockBackground(block))
             painted.xGlassRim(shape, effectiveRimColor, rim)
