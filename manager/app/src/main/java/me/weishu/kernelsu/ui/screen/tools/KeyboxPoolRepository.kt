@@ -546,11 +546,15 @@ internal object KeyboxPoolRepository {
     /** Only the explicit Apply action calls this; fetching never obtains root or writes live files. */
     suspend fun apply(context: Context, candidate: Candidate): Boolean {
         check(candidate.isCurrent())
-        // OMK 1.3.0 只认 EC-only；池里的长期回退箱是 EC+RSA 双条目，写前先剥掉 RSA。
+        // 两条写入链的格式不同：
+        // - `ta-enhanced keybox set-custom`（carrier）只吃 PKCS#8；
+        // - OMK 1.3.0 的 keymint 导入器只吃 SEC1（带 named-curve 参数）。
+        // 所以 EC-only 版本要算两份，不能拿 PKCS#8 去喂 OMK。
         val ecOnly = ecOnlyXml(candidate.bytes()) ?: candidate.bytes()
         if (!applyBytes(context, ecOnly)) return false
+        val ecOnlySec1 = ecOnlySec1Xml(candidate.bytes()) ?: ecOnly
         // carrier 的 keybox-omk.xml / OMK 真源一起更新，不能只写 live 让旧 EC-only 副本继续生效。
-        return installOmkCopy(context, ecOnly)
+        return installOmkCopy(context, ecOnlySec1)
     }
 
     /** 去掉 RSA 条目，只留 EC/ECDSA；没有 EC 条目时返回 null。 */
@@ -565,6 +569,16 @@ internal object KeyboxPoolRepository {
             stripped
         }
         return normalizeEcPrivateKey(ecOnly).toByteArray(Charsets.UTF_8)
+    }
+
+    /** 只剥 RSA，保持原 SEC1 私钥格式；给 OMK 真源用。 */
+    internal fun ecOnlySec1Xml(xml: ByteArray): ByteArray? {
+        val text = xml.toString(Charsets.UTF_8)
+        if (!text.contains("algorithm=\"rsa\"")) {
+            return if (text.contains("algorithm=\"ec")) xml else null
+        }
+        val stripped = Regex("(?s)<Key\\s+algorithm=\"rsa\"[^>]*>.*?</Key>").replace(text, "")
+        return if (stripped.contains("algorithm=\"ec")) stripped.toByteArray(Charsets.UTF_8) else null
     }
 
     /**
@@ -617,7 +631,8 @@ internal object KeyboxPoolRepository {
         val index = body.indices.firstOrNull { candidate ->
             candidate + marker.size <= body.size &&
                 marker.indices.all { body[candidate + it] == marker[it] }
-        } ?: return sec1
+        }
+        if (index == null) return sec1
         val cleaned = body.copyOfRange(0, index) + body.copyOfRange(index + marker.size, body.size)
         return der(0x30, cleaned)
     }
