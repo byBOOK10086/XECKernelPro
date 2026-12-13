@@ -137,8 +137,17 @@ private class TapPopupPositionProvider(private val tap: Offset) : PopupPositionP
         layoutDirection: LayoutDirection,
         popupContentSize: IntSize,
     ): IntOffset {
-        val x = anchorBounds.left + tap.x.roundToInt()
-        val y = anchorBounds.top + tap.y.roundToInt()
+        val x = if (tap != Offset.Zero) {
+            anchorBounds.left + tap.x.roundToInt()
+        } else {
+            // Pointer 坐标偶发拿不到时，至少把菜单居中到被点击的那一行，而不是贴左边缘。
+            anchorBounds.left + ((anchorBounds.width - popupContentSize.width) / 2)
+        }
+        val y = if (tap != Offset.Zero) {
+            anchorBounds.top + tap.y.roundToInt()
+        } else {
+            anchorBounds.bottom
+        }
         val maxX = (windowSize.width - popupContentSize.width).coerceAtLeast(0)
         val maxY = (windowSize.height - popupContentSize.height).coerceAtLeast(0)
         return IntOffset(x.coerceIn(0, maxX), y.coerceIn(0, maxY))
