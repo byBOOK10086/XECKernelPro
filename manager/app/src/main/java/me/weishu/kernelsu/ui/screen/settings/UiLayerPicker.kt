@@ -1,7 +1,5 @@
 package me.weishu.kernelsu.ui.screen.settings
 
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
@@ -23,6 +21,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -62,9 +62,15 @@ fun UiLayerPicker(content: @Composable (open: () -> Unit) -> Unit) {
 
     Box(
         modifier = Modifier.pointerInput(Unit) {
-            // 只观察、不消费：行自己的 clickable 照常工作，这里只记下落点坐标。
-            awaitEachGesture {
-                tap = awaitFirstDown(requireUnconsumed = false).position
+            awaitPointerEventScope {
+                while (true) {
+                    // Initial pass 在行自己的 clickable 之前拿到按下点；不消费事件，
+                    // 行点击照常工作。Popup 锚点用这个坐标，不再用上一次的零值。
+                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                    if (event.type == PointerEventType.Press) {
+                        tap = event.changes.first().position
+                    }
+                }
             }
         },
     ) {
