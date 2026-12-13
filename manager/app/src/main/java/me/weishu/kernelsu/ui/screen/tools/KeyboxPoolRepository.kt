@@ -582,7 +582,7 @@ internal object KeyboxPoolRepository {
         return runCatching {
             val cert = CertificateFactory.getInstance("X.509")
                 .generateCertificate(pem(certificate.groupValues[1]).inputStream()) as X509Certificate
-            val sec1 = pem(pemText)
+            val sec1 = stripEcParameters(pem(pemText))
             val spki = cert.publicKey.encoded
             val sequenceBody = derBody(spki, 0)
             val algorithmEnd = derEnd(spki, sequenceBody)
@@ -597,6 +597,29 @@ internal object KeyboxPoolRepository {
                 "\n-----END PRIVATE KEY-----"
             xml.replace(privateKey.value, privateKey.groupValues[1] + "\n" + wrapped + "\n" + privateKey.groupValues[3])
         }.getOrDefault(xml)
+    }
+
+    /**
+     * SEC1 `ECPrivateKey` 里的 `[0] parameters` 是可选项；OMK 1.3.0 的导入器
+     * 对带内嵌曲线的 PKCS#8 会报 `failed to import EC private key: DER INTEGER`。
+     * Python/OpenSSL 走 PKCS#8 序列化时会把这段参数移到外层 AlgorithmIdentifier，
+     * 内层 SEC1 只留 version/privateKey/[1] publicKey。这里照做：重建 SEC1
+     * SEQUENCE，去掉 `A0 0A 06 08 2A 86 48 CE 3D 03 01 07`。
+     */
+    private fun stripEcParameters(sec1: ByteArray): ByteArray {
+        val marker = byteArrayOf(
+            0xA0.toByte(), 0x0A, 0x06, 0x08, 0x2A, 0x86.toByte(), 0x48,
+            0xCE.toByte(), 0x3D, 0x03, 0x01, 0x07,
+        )
+        val bodyStart = derBody(sec1, 0)
+        val bodyEnd = derEnd(sec1, bodyStart)
+        val body = sec1.copyOfRange(bodyStart, bodyEnd)
+        val index = body.indices.firstOrNull { candidate ->
+            candidate + marker.size <= body.size &&
+                marker.indices.all { body[candidate + it] == marker[it] }
+        } ?: return sec1
+        val cleaned = body.copyOfRange(0, index) + body.copyOfRange(index + marker.size, body.size)
+        return der(0x30, cleaned)
     }
 
     /**
