@@ -131,20 +131,20 @@ data class SukiShapes(
 
 /** 间距。 */
 object SukiSpace {
-    /** 页面左右边距。 */
-    val page = 20.dp
+    /** 页面左右边距（与第一层页面的 16dp 对齐，切层时版心不跳）。 */
+    val page = 16.dp
 
     /** 卡片之间的竖向间距。 */
     val cardGap = 12.dp
 
-    /** 卡片内左右内边距。 */
-    val cardPadH = 19.dp
+    /** 卡片内左右内边距（与第一层 Xc8Row 的 14dp 对齐）。 */
+    val cardPadH = 14.dp
 
     /** 分组标题到卡片。 */
     val sectionGap = 16.dp
 
-    /** 卡片内单行高度。 */
-    val rowHeight = 44.dp
+    /** 卡片内单行高度（与第一层 Xc8Row 的 22sp 行高 + 上下各 12dp 对齐）。 */
+    val rowHeight = 46.dp
 }
 
 /** 字阶（sp）。 */
@@ -152,15 +152,21 @@ object SukiType {
     /** 状态卡主标题「内核正常运行」。 */
     val display = 28.sp
 
-    /** 页面标题「超级用户」。 */
-    val title = 22.sp
+    /** 页面标题「超级用户」（与第一层页头 24sp 对齐）。 */
+    val title = 24.sp
 
     /** 副标题。 */
     val subtitle = 16.sp
 
-    /** 列表正文 / 行标题。 */
-    val body = 13.sp
+    /** 列表正文 / 行标题（与第一层行标题 15sp 对齐）。 */
+    val body = 15.sp
 
-    /** 包名、标签。 */
+    /** 包名、标签、药丸。 */
     val caption = 10.sp
+
+    /** 行副标题（与第一层 13sp 对齐）。 */
+    val rowSubtitle = 13.sp
+
+    /** 行右侧的值（与第一层 15sp 对齐）。 */
+    val rowValue = 15.sp
 }

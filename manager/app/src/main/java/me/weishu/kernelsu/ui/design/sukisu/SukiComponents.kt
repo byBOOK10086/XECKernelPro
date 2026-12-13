@@ -75,7 +75,7 @@ fun SukiSectionLabel(
 ) {
     Text(
         text = text,
-        fontSize = 13.sp,
+        fontSize = 12.sp,
         fontWeight = FontWeight.SemiBold,
         color = Suki.colors.secondary,
         modifier = modifier.padding(start = 3.dp, top = SukiSpace.sectionGap, bottom = 8.dp),
@@ -164,7 +164,7 @@ fun SukiRow(
                 tint = if (enabled) colors.accentInk else colors.mutedInk,
                 modifier = Modifier.size(20.dp),
             )
-            Spacer(Modifier.width(16.dp))
+            Spacer(Modifier.width(12.dp))
         }
         Column(modifier = Modifier.weight(1f)) {
             Text(
@@ -177,7 +177,7 @@ fun SukiRow(
             if (subtitle != null) {
                 Text(
                     text = subtitle,
-                    fontSize = SukiType.caption.value.sp,
+                    fontSize = SukiType.rowSubtitle.value.sp,
                     color = colors.mutedInk,
                     // 两行：设置页有几条副标题在 360dp 上会超出第一行，
                     // 截断等于把说明丢掉（第一层给的是两行）。
@@ -189,7 +189,7 @@ fun SukiRow(
         if (value != null) {
             Text(
                 text = value,
-                fontSize = 11.sp,
+                fontSize = SukiType.rowValue.value.sp,
                 color = colors.secondary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
