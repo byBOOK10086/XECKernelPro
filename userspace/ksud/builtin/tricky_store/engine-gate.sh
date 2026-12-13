@@ -18,6 +18,20 @@
 
 _gate_prop() { getprop "$1" 2>/dev/null | tr -d '\r'; }
 
+# 内核侧 boot_gate 在 bootstate 伪装之前抓到的是**真实**启动值，并把裁定
+# （unlocked=1 + 本次 boot_id）落到 /data/adb/ksu/.boot_gate。后面的
+# bootstate 会把 ro.boot.* 全部改写成 locked/green，如果这里只看 getprop，
+# 我们自己的回锁伪装就会被当成"伪回锁"而永远跳过引擎——31462 真机冷启动
+# 就是这样把 keymint 停掉的。先信 boot_gate，再退回属性判断。
+_gate_boot_gate_unlocked() {
+    local file=/data/adb/ksu/.boot_gate boot_id gate_boot unlocked
+    [ -f "$file" ] || return 1
+    gate_boot=$(sed -n 's/^boot_id=//p' "$file" 2>/dev/null | head -n 1)
+    unlocked=$(sed -n 's/^unlocked=//p' "$file" 2>/dev/null | head -n 1)
+    boot_id=$(cat /proc/sys/kernel/random/boot_id 2>/dev/null | tr -d '\r')
+    [ -n "$boot_id" ] && [ "$gate_boot" = "$boot_id" ] && [ "$unlocked" = "1" ]
+}
+
 # --- 1+2) 报"已锁"的一律跳过 ----------------------------------------------
 # 从系统内部**无法**区分"真锁"和"解锁后伪装回锁"：我们的内核伪装会同时改写
 # 三项事实来源（resetprop 属性、/proc/bootconfig、/proc/cmdline 里的 androidboot.*），
@@ -25,6 +39,9 @@ _gate_prop() { getprop "$1" 2>/dev/null | tr -d '\r'; }
 #   真锁（免解锁 / 临时 root）→ 本来不该注入软件 TEE；
 #   伪回锁（真解锁但伪装成锁）→ 可信根已不是 Google，写箱子只会更不匹配。
 _gate_reports_locked() {
+    # 本次 boot 的 boot_gate 已证明真实启动三件套是 unlocked：说明 locked/green
+    # 只可能是我们自己的 bootstate 伪装，放行。
+    _gate_boot_gate_unlocked && return 1
     [ "$(_gate_prop ro.boot.flash.locked)" = "1" ] || return 1
     [ "$(_gate_prop ro.boot.verifiedbootstate)" = "green" ] || return 1
     return 0
@@ -44,11 +61,17 @@ _gate_foreign_tee() {
     # 3b) 装了别的 TEE/伪装模块（名字里带 tee/keybox/keymint 且不是我们）
     for d in /data/adb/modules/*; do
         [ -d "$d" ] || continue
+        # 停用的模块不会被 Zygisk/init 拉起，不能当成"正在伪装 TEE"。
+        [ -f "$d/disable" ] && continue
+        [ -f "$d/remove" ] && continue
         id=$(basename "$d")
         case "$id" in
             tricky_store|oh_my_keymint) continue ;;
         esac
-        if [ -f "$d/keybox.xml" ] || [ -f "$d/tee" ] || grep -qsi 'tee' "$d/module.prop" 2>/dev/null; then
+        # 子串匹配会把 HMA-OSS 的 entrypoint `...ZygoteEntry` 之类误判成 tee；
+        # 只认独立单词（前后不是字母）。
+        if [ -f "$d/keybox.xml" ] || [ -f "$d/tee" ] ||
+           grep -qsiE '(^|[^a-z])(tee|keybox|keymint)([^a-z]|$)' "$d/module.prop" 2>/dev/null; then
             echo "foreign tee module installed: $id"; return 0
         fi
     done

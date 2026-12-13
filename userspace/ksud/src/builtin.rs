@@ -542,9 +542,14 @@ fn builtin_file_mode(relative: &Path) -> u32 {
         .extension()
         .is_some_and(|extension| extension.eq_ignore_ascii_case("sh"));
     let native_payload = relative.starts_with("bin") || relative.starts_with("lib");
+    // 引擎树里的 daemon / daemon-injector / engine/libs/<abi>/{keymint,inject}
+    // 同样是原生可执行文件；它们不在模块根、也没有 .sh 后缀，旧规则会把
+    // 它们落成 0644，`xudc builtin install` 之后首次 start 直接报
+    // "内置引擎载荷不完整或不可执行"。
+    let engine_payload = relative.starts_with("engine");
     let root_program = relative.components().count() == 1 && relative.extension().is_none();
 
-    if shell_script || native_payload || root_program {
+    if shell_script || native_payload || engine_payload || root_program {
         0o755
     } else {
         0o644
