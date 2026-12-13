@@ -338,14 +338,14 @@ _xec_split_keyboxes() {
 # 单箱判定：打印
 #   "ok days root good bad matched mismatch skip revoked ec denied roots serial"
 # 数据源是 ta-enhanced `keybox validate` 的 JSON。它在报告 ok=false 时也会先把
-# JSON 打到 stdout 再返回非零，所以这里不看退出码、只看能否解析出必需字段。
+# JSON 打到 stdout 再返回非零；退出状态与报告字段必须同时通过。
 _xec_box_verdict() {
     local _ta _json _deny
     _ta=$(_ta_enhanced_bin) || return 1
     if command -v timeout >/dev/null 2>&1; then
-        _json=$(timeout 20 "$_ta" keybox validate "$1" 2>/dev/null)
+        _json=$(timeout 20 "$_ta" keybox validate "$1" 2>/dev/null) || return 1
     else
-        _json=$("$_ta" keybox validate "$1" 2>/dev/null)
+        _json=$("$_ta" keybox validate "$1" 2>/dev/null) || return 1
     fi
     [ -n "$_json" ] || return 1
     _deny=$(_xec_denylist | tr '\n' ' ')
@@ -355,7 +355,11 @@ _xec_box_verdict() {
             ok = ""; days = ""; root = ""; good = 0; bad = 0; matched = 0
             mismatch = 0; skip = 0; revoked = 0; ec = 0; denied = 0; roots = 0; serial = ""
         }
-        ok == "" && /"ok"[[:space:]]*:/ { ok = ($0 ~ /:[[:space:]]*true/) ? 1 : 0; next }
+        /"ok"[[:space:]]*:/ {
+            if (ok == "") ok = 1
+            if ($0 !~ /:[[:space:]]*true[[:space:]]*,?[[:space:]]*$/) ok = 0
+            next
+        }
         days == "" && /"leaf_days_left"[[:space:]]*:/ {
             v = val($0); sub(/[,[:space:]].*$/, "", v)
             days = (v ~ /^[0-9-]+$/) ? v : -999
@@ -414,6 +418,7 @@ _xec_box_usable() {
     [ "$_days" -ge "$_min" ] 2>/dev/null || return 1
     [ "$_good" -gt 0 ] || return 1
     [ "$_roots" = "$_good" ] || return 1
+    [ "$_matched" = "$_roots" ] || return 1
     [ "$_bad" = 0 ] || return 1
     [ "$_mismatch" = 0 ] || return 1
     [ "$_skip" = 0 ] || return 1
@@ -630,24 +635,13 @@ select_keybox_from_pool() (
     return 0
 )
 
-# 选箱器不可用（首启 TA 还没 stage / 校验器失败）时的兜底：把随包池的**最后一份**
-# <Keybox> 落成单箱 live。
-#
-# 为什么需要：随包池的第一份是当期上游箱、最后一份是长期回退箱；ta-enhanced 的
-# `keybox health` 对整份文档取 min(leaf_days_left)，主箱进入 <1 天窗口后池子的
-# health 就是 0 天 → 40s 后的首轮路由会判 off → 检测工具拿真 TEE，正是现场
-# 「证明与启动命令行不符 / TEE 启动状态侧信道」的成因。把 live 先收敛成最后一份
-# 箱子后，health 看到的是长期箱（1000+ 天），路由保持 on；等选箱器可用了再按
-# 正常逻辑升级到新的 RKP 单箱。OMY 的"按算法取最后一块"本来就用最后一份签名，
-# 所以这个兜底与引擎实际行为一致，不改变身份一致性。
-#
-# 只接管随包池/上一版随包池内容（live == 随包池 sha，或以 .keybox_shipped 前 16
-# 位开头）；用户自管箱子一律不碰。
+# 池尾回退同样需要校验器确认有效期、证书根与私钥匹配。
+# 只接管当前/上一版随包池；校验失败时保留原文件，等待下轮重试。
 install_last_box_from_pool() (
     keybox_lock || return 1
     feed_recover || return 1
     local live="$RUNTIME/keybox.xml" pool="$MODPATH/keybox.xml"
-    local live_sha pool_sha ship_sha boxes tmp now
+    local live_sha pool_sha ship_sha boxes tmp now verdict days root serial
     [ ! -f "$RUNTIME/.keybox-user-managed" ] || return 0
     [ -f "$live" ] || return 1
     boxes=$(grep -c '<Keybox' "$live" 2>/dev/null)
@@ -656,12 +650,10 @@ install_last_box_from_pool() (
     live_sha=$(feed_sha "$live") || return 1
     pool_sha=$(feed_sha "$pool" 2>/dev/null)
     ship_sha=$(cut -c1-16 "$RUNTIME/.keybox_shipped" 2>/dev/null)
-    if [ -n "$live_sha" ] && [ "$live_sha" != "$pool_sha" ]; then
-        case "$live_sha" in
-            "${ship_sha}"*) : ;;
-            *) return 0 ;;
-        esac
-    fi
+    _xec_live_owned "$live_sha" "" "$ship_sha" "$pool_sha" || {
+        feed_status custom-preserved
+        return 0
+    }
     tmp="$RUNTIME/.keybox-last.$$.xml"
     awk '
         /^[[:space:]]*<Keybox/ { inbox = 1; block = $0 "\n"; next }
@@ -680,11 +672,42 @@ install_last_box_from_pool() (
         }
     ' "$live" > "$tmp" 2>/dev/null || { rm -f "$tmp"; log_line "WARN keybox: could not split the last box from the live pool"; return 1; }
     chmod 644 "$tmp" 2>/dev/null
+    # This path is only a recovery fallback. It must obey the same validator and
+    # Google-root checks as the normal picker before replacing the live file.
+    # Keeping the old pool intact is safer than installing an unverifiable tail
+    # entry when TA_enhanced is missing or temporarily broken.
+    _ta_enhanced_bin >/dev/null 2>&1 || {
+        rm -f "$tmp"
+        feed_status validator-unavailable
+        log_line "WARN keybox: validator unavailable; kept the live pool unchanged"
+        return 1
+    }
+    verdict=$(_xec_box_verdict "$tmp" 2>/dev/null) || {
+        rm -f "$tmp"
+        feed_status fallback-box-unusable
+        log_line "WARN keybox: last pool box could not be validated; kept the live pool unchanged"
+        return 1
+    }
+    _xec_box_usable "$verdict" || {
+        rm -f "$tmp"
+        feed_status fallback-box-unusable
+        log_line "WARN keybox: last pool box is expired, revoked, or not Google-rooted; kept the live pool unchanged"
+        return 1
+    }
+    set -- $verdict
+    days=${2:--999}
+    root=${3:-unknown}
+    serial=${13:-unknown}
+    if [ -f "$RUNTIME/.keybox-user-managed" ] || [ "$(feed_sha "$live")" != "$live_sha" ]; then
+        rm -f "$tmp"
+        feed_status concurrent-edit-preserved
+        return 1
+    fi
     mv -f "$tmp" "$live" 2>/dev/null || { rm -f "$tmp"; return 1; }
     now=$(feed_sha "$live") || return 1
     printf '%s\n' "$now" > "$RUNTIME/.keybox_feed.installed" 2>/dev/null
-    _keybox_stamp_write "$now" -1 unknown fallback "pool-last" "${pool_sha:-unknown}" 2>/dev/null
-    log_line "INFO keybox: validator unavailable; installed the last pool box as a single live box (sha=$(printf '%s' "$now" | cut -c1-12))"
+    _keybox_stamp_write "$now" "$days" "$root" fallback "pool-last" "${pool_sha:-unknown}" 2>/dev/null
+    log_line "INFO keybox: installed the validated last pool box as a single live box (sha=$(printf '%s' "$now" | cut -c1-12) days=$days root=$root serial=$serial)"
     _mirror_keybox_unlocked || log_line "WARN keybox: single last box is live but the engine mirror did not update; retrying on the next tick"
     return 0
 )

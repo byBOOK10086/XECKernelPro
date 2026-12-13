@@ -10,6 +10,15 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 CARRIER = ROOT / 'userspace/ksud/builtin/tricky_store'
 BASH = shutil.which('bash') or 'C:/Program Files/Git/bin/bash.exe'
+POOL = '''<AndroidAttestation>
+<NumberOfKeyboxes>2</NumberOfKeyboxes>
+<Keybox>
+<Name>primary</Name>
+</Keybox>
+<Keybox>
+<Name>fallback</Name>
+</Keybox>
+</AndroidAttestation>'''
 
 
 class CarrierTests(unittest.TestCase):
@@ -24,13 +33,25 @@ class CarrierTests(unittest.TestCase):
         self.write('runtime/keybox.xml', '<AndroidAttestation>old</AndroidAttestation>')
         self.write('module/keybox.xml', '<AndroidAttestation>old</AndroidAttestation>')
         self.write('candidate', '<AndroidAttestation>new</AndroidAttestation>')
-        self.report = {'ok': True, 'leaf_days_left': 12, 'keys': [{'keybox_index': 1, 'root_type': 'google_rkp', 'key_match': 'matched', 'ok': True}]}
+        self.report = {
+            'ok': True,
+            'leaf_days_left': 12,
+            'keys': [{
+                'keybox_index': 1, 'root_type': 'google_rkp',
+                'key_match': 'matched', 'algorithm': 'ecdsa',
+                'leaf_serial': 'fixture-serial', 'ok': True,
+            }],
+        }
         self.write('valid.json', json.dumps(self.report, indent=2))
         self.write('validator', '#!/bin/sh\ncat "$FIXTURE/valid.json"\nexit "$VALIDATE_RC"\n')
         (self.root / 'validator').chmod(0o755)
 
     def write(self, name, value):
         (self.root / name).write_text(value, encoding='utf-8', newline='\n')
+
+    def write_pool(self):
+        self.write('runtime/keybox.xml', POOL)
+        self.write('module/keybox.xml', POOL)
 
     def run_shell(self, code):
         self.write('run.sh', code)
@@ -70,6 +91,81 @@ XEC_KEYBOX_FEEDS='https://first.invalid/feed https://second.invalid/feed'
     def test_missing_validator(self):
         self.assertNotEqual(self.feed('_ta_enhanced_bin() { return 1; }').returncode, 0)
         self.assertEqual(self.status(), 'validator-unavailable')
+
+    def test_pool_tail_fallback_requires_validator(self):
+        self.write_pool()
+
+        result = self.feed('_ta_enhanced_bin() { return 1; }', 'install_last_box_from_pool')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(self.status(), 'validator-unavailable')
+        self.assertEqual((self.root / 'runtime/keybox.xml').read_text(), POOL)
+        self.assertFalse((self.root / 'runtime/.keybox_selected').exists())
+
+    def test_pool_tail_fallback_rejects_invalid_box(self):
+        self.write_pool()
+        for field, value in [('ok', False), ('key_match', 'mismatched'),
+                             ('root_type', 'unknown'), ('revocation_reason', 'revoked')]:
+            with self.subTest(field=field):
+                report = json.loads(json.dumps(self.report))
+                report['keys'][0][field] = value
+                self.write('valid.json', json.dumps(report, indent=2))
+                result = self.feed(action='install_last_box_from_pool')
+                self.assertNotEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(self.status(), 'fallback-box-unusable')
+                self.assertEqual((self.root / 'runtime/keybox.xml').read_text(), POOL)
+
+    def test_pool_tail_fallback_installs_valid_box(self):
+        self.write_pool()
+
+        result = self.feed(action='install_last_box_from_pool')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        live = (self.root / 'runtime/keybox.xml').read_text()
+        self.assertNotIn('<Name>primary</Name>', live)
+        self.assertIn('<Name>fallback</Name>', live)
+        self.assertIn('12 google_rkp fallback pool-last', (self.root / 'runtime/.keybox_selected').read_text())
+
+    def test_pool_tail_rejects_failed_validator_with_positive_json(self):
+        self.write_pool()
+        result = self.feed('export VALIDATE_RC=1', 'install_last_box_from_pool')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(self.status(), 'fallback-box-unusable')
+        self.assertEqual((self.root / 'runtime/keybox.xml').read_text(), POOL)
+
+    def test_pool_tail_rejects_missing_private_key_match(self):
+        self.write_pool()
+        del self.report['keys'][0]['key_match']
+        self.write('valid.json', json.dumps(self.report, indent=2))
+        result = self.feed(action='install_last_box_from_pool')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(self.status(), 'fallback-box-unusable')
+        self.assertEqual((self.root / 'runtime/keybox.xml').read_text(), POOL)
+
+    def test_pool_tail_rejects_expired_box(self):
+        self.write_pool()
+        self.report['leaf_days_left'] = 0
+        self.write('valid.json', json.dumps(self.report, indent=2))
+        result = self.feed(action='install_last_box_from_pool')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(self.status(), 'fallback-box-unusable')
+        self.assertEqual((self.root / 'runtime/keybox.xml').read_text(), POOL)
+
+    def test_pool_tail_preserves_unowned_file_without_shipped_stamp(self):
+        self.write_pool()
+        self.write('module/keybox.xml', 'different bundled pool')
+        result = self.feed(action='install_last_box_from_pool')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.status(), 'custom-preserved')
+        self.assertEqual((self.root / 'runtime/keybox.xml').read_text(), POOL)
+        self.assertFalse((self.root / 'runtime/.keybox_selected').exists())
+
+    def test_pool_tail_preserves_concurrent_edit(self):
+        self.write_pool()
+        self.write('validator', '#!/bin/sh\necho user-file > "$FIXTURE/runtime/keybox.xml"\ncat "$FIXTURE/valid.json"\n')
+        result = self.feed(action='install_last_box_from_pool')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(self.status(), 'concurrent-edit-preserved')
+        self.assertEqual((self.root / 'runtime/keybox.xml').read_text(), 'user-file\n')
+        self.assertFalse((self.root / 'runtime/.keybox_selected').exists())
 
     def test_validation_failure_cannot_be_overridden_by_json(self):
         self.assertNotEqual(self.feed('export VALIDATE_RC=1').returncode, 0)
