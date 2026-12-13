@@ -193,20 +193,23 @@ fun SettingPagerMiuix(
                     // 主题 / 主题商城 / 壁纸都是"进去改外观"的入口，收进同一块面板，
                     // 与上面的开关行保持同一种分组语言（原来是三张 miuix 卡里的箭头行）。
                     Xc8Panel(modifier = Modifier.padding(top = 12.dp)) {
-                        Xc8Row(
-                            title = stringResource(R.string.settings_ui_mode),
-                            leading = Icons.Rounded.Tune,
-                            onClick = actions.onOpenMiuiX,
-                            trailing = {
-                                Text(
-                                    text = stringResource(R.string.settings_miuix),
-                                    modifier = Modifier.padding(end = 4.dp),
-                                    color = Xc.colors.textSecondary,
-                                    fontSize = 13.sp,
-                                )
-                                Xc8Chevron()
-                            },
-                        )
+                        // 界面风格不再是独立页面：点哪儿就在哪儿弹出 M3 Expressive 浮层。
+                        UiLayerPicker { open ->
+                            Xc8Row(
+                                title = stringResource(R.string.settings_ui_mode),
+                                leading = Icons.Rounded.Tune,
+                                onClick = open,
+                                trailing = {
+                                    Text(
+                                        text = stringResource(R.string.settings_miuix),
+                                        modifier = Modifier.padding(end = 4.dp),
+                                        color = Xc.colors.textSecondary,
+                                        fontSize = 13.sp,
+                                    )
+                                    Xc8Chevron()
+                                },
+                            )
+                        }
                         // 2026-11-09 用户定案：安装/刷入入口不做在设置里 —— 首页那块
                         // 状态标题（内核未运行 / 已准备就绪 / 内核正常运行）本身就是入口。
                         Xc8Row(

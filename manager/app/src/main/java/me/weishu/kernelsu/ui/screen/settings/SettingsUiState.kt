@@ -83,7 +83,6 @@ data class SettingsScreenActions(
     /** 背景板透明度 0..100。 */
     val onSetPanelOpacity: (Int) -> Unit,
     val onSetCheckModuleUpdate: (Boolean) -> Unit,
-    val onOpenMiuiX: () -> Unit,
     /** Keybox 签发（云端拉取 + WebUI 面板）。 */
     val onOpenKeyboxIssue: () -> Unit,
     val onOpenTheme: () -> Unit,

@@ -55,7 +55,6 @@ fun SettingPager(
         onSetComponentTransparent = viewModel::setComponentTransparent,
         onSetPanelOpacity = viewModel::setPanelOpacity,
         onSetCheckModuleUpdate = viewModel::setCheckModuleUpdate,
-        onOpenMiuiX = { navigator.push(Route.MiuiX) },
         // Keybox 签发是一个本地 WebUI 面板（和 yuri 的模块 WebUI 同构），
         // 不是 Compose 页面：直接起独立 WebView Activity。
         onOpenKeyboxIssue = {

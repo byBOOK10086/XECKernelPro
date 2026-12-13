@@ -135,7 +135,6 @@ import me.weishu.kernelsu.ui.screen.module.ModuleSheetState
 import me.weishu.kernelsu.ui.screen.modulerepo.ModuleRepoDetailScreen
 import me.weishu.kernelsu.ui.screen.modulerepo.ModuleRepoScreen
 import me.weishu.kernelsu.ui.screen.privilege.PrivilegeScreen
-import me.weishu.kernelsu.ui.screen.settings.MiuiXScreen
 import me.weishu.kernelsu.ui.screen.settings.SettingPager
 import me.weishu.kernelsu.ui.screen.sulog.SulogScreen
 import me.weishu.kernelsu.ui.screen.superuser.SuperUserPager
@@ -539,7 +538,6 @@ open class MainActivity : ComponentActivity() {
                                             entry<Route.About> { pageSurface { AboutScreen() } }
                                             entry<Route.Sulog> { pageSurface { SulogScreen() } }
                                             entry<Route.ColorPalette> { pageSurface { ColorPaletteScreen() } }
-                                            entry<Route.MiuiX> { pageSurface { MiuiXScreen(onBack = navigator::pop) } }
                                             entry<Route.Wallpaper> { pageSurface { WallpaperScreen() } }
                                             entry<Route.HomeCanvasEditor> { pageSurface { HomeCanvasEditorScreen(onDismissRequest = navigator::pop) } }
                                             entry<Route.Themes> { pageSurface { ThemeScreen() } }

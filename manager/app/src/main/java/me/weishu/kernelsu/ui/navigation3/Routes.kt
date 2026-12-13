@@ -60,10 +60,6 @@ sealed interface Route : NavKey, Parcelable {
 
     @Parcelize
     @Serializable
-    data object MiuiX : Route
-
-    @Parcelize
-    @Serializable
     data object HomeCanvasEditor : Route
 
     /**

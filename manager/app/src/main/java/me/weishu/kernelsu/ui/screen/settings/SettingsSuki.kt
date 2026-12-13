@@ -203,15 +203,18 @@ fun SettingPagerSuki(
             // Appearance entries: interface style / theme / theme store / wallpaper.
             item {
                 SukiCard(modifier = Modifier.sukiAppear(index = 2, enabled = !appearDone)) {
-                    SukiRow(
-                        title = stringResource(R.string.settings_ui_mode),
-                        // 这一页只在第二层渲染，所以值就是第二层自己的名字；
-                        // 沿用 settings_miuix 会在这里显示成「当前是 MiuiX」。
-                        value = stringResource(R.string.settings_suki),
-                        leading = Icons.Rounded.Tune,
-                        divider = false,
-                        onClick = actions.onOpenMiuiX,
-                    )
+                    // 界面风格不再是独立页面：点哪儿就在哪儿弹出 M3 Expressive 浮层。
+                    UiLayerPicker { open ->
+                        SukiRow(
+                            title = stringResource(R.string.settings_ui_mode),
+                            // 这一页只在第二层渲染，所以值就是第二层自己的名字；
+                            // 沿用 settings_miuix 会在这里显示成「当前是 MiuiX」。
+                            value = stringResource(R.string.settings_suki),
+                            leading = Icons.Rounded.Tune,
+                            divider = false,
+                            onClick = open,
+                        )
+                    }
                     SukiRow(
                         title = stringResource(R.string.settings_keybox_issue),
                         subtitle = stringResource(R.string.settings_keybox_issue_summary),
