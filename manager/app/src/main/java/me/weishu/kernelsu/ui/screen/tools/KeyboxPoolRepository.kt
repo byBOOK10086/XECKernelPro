@@ -578,7 +578,7 @@ internal object KeyboxPoolRepository {
         val privateKey = Regex("(?s)(<PrivateKey[^>]*>)(.*?)(</PrivateKey>)").find(keyBlock.value) ?: return xml
         val pemText = privateKey.groupValues[2]
         if (pemText.contains("BEGIN PRIVATE KEY") || !pemText.contains("BEGIN EC PRIVATE KEY")) return xml
-        val certificate = Regex("(?s)<Certificate[^>]*>(.*?)</Certificate>").find(keyBlock.value) ?: return xml
+        val certificate = Regex("(?s)<Certificate\\s+[^>]*>(.*?)</Certificate>").find(keyBlock.value) ?: return xml
         return runCatching {
             val cert = CertificateFactory.getInstance("X.509")
                 .generateCertificate(pem(certificate.groupValues[1]).inputStream()) as X509Certificate
