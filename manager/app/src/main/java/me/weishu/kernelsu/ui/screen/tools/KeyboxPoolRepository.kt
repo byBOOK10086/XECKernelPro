@@ -556,11 +556,47 @@ internal object KeyboxPoolRepository {
     /** 去掉 RSA 条目，只留 EC/ECDSA；没有 EC 条目时返回 null。 */
     internal fun ecOnlyXml(xml: ByteArray): ByteArray? {
         val text = xml.toString(Charsets.UTF_8)
-        if (!text.contains("algorithm=\"rsa\"")) {
-            return if (text.contains("algorithm=\"ec")) xml else null
+        val ecOnly = if (!text.contains("algorithm=\"rsa\"")) {
+            if (!text.contains("algorithm=\"ec")) return null
+            text
+        } else {
+            val stripped = Regex("(?s)<Key\\s+algorithm=\"rsa\"[^>]*>.*?</Key>").replace(text, "")
+            if (!stripped.contains("algorithm=\"ec")) return null
+            stripped
         }
-        val stripped = Regex("(?s)<Key\\s+algorithm=\"rsa\"[^>]*>.*?</Key>").replace(text, "")
-        return if (stripped.contains("algorithm=\"ec")) stripped.toByteArray(Charsets.UTF_8) else null
+        return normalizeEcPrivateKey(ecOnly).toByteArray(Charsets.UTF_8)
+    }
+
+    /**
+     * 云端池里的 EC 私钥是 SEC1（`BEGIN EC PRIVATE KEY`），而 `ta-enhanced keybox
+     * set-custom` 的导入路径只接受 PKCS#8；`keybox-omk.xml` 的长期回退箱已经由
+     * 打包流程转成 PKCS#8，云端 feed 没转。这里用第一张证书的 SubjectPublicKeyInfo
+     * 拼出 PKCS#8 外壳，避免“私钥存在但无法匹配”导致整个 Apply 失败。
+     */
+    private fun normalizeEcPrivateKey(xml: String): String {
+        val keyBlock = Regex("(?s)<Key\\s+algorithm=\"ecdsa\">.*?</Key>").find(xml) ?: return xml
+        val privateKey = Regex("(?s)(<PrivateKey[^>]*>)(.*?)(</PrivateKey>)").find(keyBlock.value) ?: return xml
+        val pemText = privateKey.groupValues[2]
+        if (pemText.contains("BEGIN PRIVATE KEY") || !pemText.contains("BEGIN EC PRIVATE KEY")) return xml
+        val certificate = Regex("(?s)<Certificate[^>]*>(.*?)</Certificate>").find(keyBlock.value) ?: return xml
+        return runCatching {
+            val cert = CertificateFactory.getInstance("X.509")
+                .generateCertificate(pem(certificate.groupValues[1]).inputStream()) as X509Certificate
+            val sec1 = pem(pemText)
+            val spki = cert.publicKey.encoded
+            val sequenceBody = derBody(spki, 0)
+            val algorithmEnd = derEnd(spki, sequenceBody)
+            val pkcs8 = der(
+                0x30,
+                byteArrayOf(2, 1, 0) +
+                    spki.copyOfRange(sequenceBody, algorithmEnd) +
+                    der(4, sec1),
+            )
+            val wrapped = "-----BEGIN PRIVATE KEY-----\n" +
+                Base64.encodeToString(pkcs8, Base64.NO_WRAP).chunked(64).joinToString("\n") +
+                "\n-----END PRIVATE KEY-----"
+            xml.replace(privateKey.value, privateKey.groupValues[1] + "\n" + wrapped + "\n" + privateKey.groupValues[3])
+        }.getOrDefault(xml)
     }
 
     /**

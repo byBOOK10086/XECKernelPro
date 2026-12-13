@@ -133,7 +133,7 @@ class KeyboxWebUIActivity : Activity() {
                     "message",
                     if (result.reason == "no-candidate") getString(R.string.keybox_web_no_candidate)
                     else getString(R.string.keybox_web_failed),
-                )
+                ).also { android.util.Log.e("KeyboxWebUI", "issue failed: ${result.reason}") }
         }
     }
 
