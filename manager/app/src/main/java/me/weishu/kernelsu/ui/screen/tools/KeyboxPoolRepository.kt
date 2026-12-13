@@ -612,7 +612,7 @@ internal object KeyboxPoolRepository {
             0xCE.toByte(), 0x3D, 0x03, 0x01, 0x07,
         )
         val bodyStart = derBody(sec1, 0)
-        val bodyEnd = derEnd(sec1, bodyStart)
+        val bodyEnd = derEnd(sec1, 0)
         val body = sec1.copyOfRange(bodyStart, bodyEnd)
         val index = body.indices.firstOrNull { candidate ->
             candidate + marker.size <= body.size &&
