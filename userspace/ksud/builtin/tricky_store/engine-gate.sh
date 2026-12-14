@@ -47,44 +47,15 @@ _gate_reports_locked() {
     return 0
 }
 
-# --- 3) 已有别的 TEE 伪装 --------------------------------------------------
-# 判据：已经有一个"不是我们引擎目录"的 keymint/注入在跑，或者装了别的 TEE 模块。
-_gate_foreign_tee() {
-    # 3a) 已经在跑的 keymint，其可执行文件不在我们的引擎目录下
-    for p in $(ps -A 2>/dev/null | grep -i keymint | grep -v beanpod | awk '{print $2}'); do
-        exe=$(readlink /proc/$p/exe 2>/dev/null)
-        case "$exe" in
-            ""|*"/tricky_store/engine/"*) : ;;
-            *) echo "foreign tee engine running: $exe"; return 0 ;;
-        esac
-    done
-    # 3b) 装了别的 TEE/伪装模块（名字里带 tee/keybox/keymint 且不是我们）
-    for d in /data/adb/modules/*; do
-        [ -d "$d" ] || continue
-        # 停用的模块不会被 Zygisk/init 拉起，不能当成"正在伪装 TEE"。
-        [ -f "$d/disable" ] && continue
-        [ -f "$d/remove" ] && continue
-        id=$(basename "$d")
-        case "$id" in
-            tricky_store|oh_my_keymint) continue ;;
-        esac
-        # 子串匹配会把 HMA-OSS 的 entrypoint `...ZygoteEntry` 之类误判成 tee；
-        # 只认独立单词（前后不是字母）。
-        if [ -f "$d/keybox.xml" ] || [ -f "$d/tee" ] ||
-           grep -qsiE '(^|[^a-z])(tee|keybox|keymint)([^a-z]|$)' "$d/module.prop" 2>/dev/null; then
-            echo "foreign tee module installed: $id"; return 0
-        fi
-    done
-    return 1
-}
+# --- 3) 已有别的 TEE 伪装（已删除） ----------------------------------------
+# 用户明确要求：不再因为“别的 TEE 引擎正在运行”而跳过密钥写入/引擎启动。
+# 以前这里扫 keymint 的 exe 路径和 /data/adb/modules 的 module.prop，误报
+# HMA-OSS 的 `ZygoteEntry`，也会让用户手动签发时直接跳过。现在只保留 boot gate。
 
 # 主判定：成功返回 0（可以启动），跳过返回 1 并打印理由
 engine_gate_check() {
     if _gate_reports_locked; then
         echo "skip: bootloader reports locked (genuine lock or spoofed relock)"; return 1
-    fi
-    if reason=$(_gate_foreign_tee); then
-        echo "skip: $reason"; return 1
     fi
     return 0
 }

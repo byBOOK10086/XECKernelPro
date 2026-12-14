@@ -23,7 +23,6 @@ object KeyboxGate {
         NONE(0),
         NO_ROOT(R.string.keybox_web_gate_no_root),
         BOOT_LOCKED(R.string.keybox_web_gate_boot),
-        FOREIGN_TEE(R.string.keybox_web_gate_foreign),
     }
 
     suspend fun check(): Skip = checkInternal(ignoreBootLocked = false)
@@ -46,15 +45,7 @@ object KeyboxGate {
             return@withContext Skip.BOOT_LOCKED
         }
 
-        val pids = runCatching { ShellUtils.fastCmd(shell, "pidof keymint || true") }
-            .getOrDefault("").trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
-        val foreign = pids.any { pid ->
-            val exe = runCatching {
-                ShellUtils.fastCmd(shell, "readlink /proc/$pid/exe")
-            }.getOrDefault("").trim()
-            exe.isNotEmpty() && !exe.contains("/tricky_store/engine/")
-        }
-        if (foreign) return@withContext Skip.FOREIGN_TEE
+        // 用户明确要求：不要再因为“已有别的 TEE 引擎在运行”而跳过密钥拉取。
         Skip.NONE
     }
 
