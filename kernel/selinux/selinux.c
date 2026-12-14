@@ -22,7 +22,7 @@ static u32 cached_su_sid __read_mostly = 0;
 static u32 cached_zygote_sid __read_mostly = 0;
 static u32 cached_init_sid __read_mostly = 0;
 static u32 cached_adbd_sid __read_mostly = 0;
-u32 ksu_file_sid __read_mostly = 0;
+u32 xec_file_sid __read_mostly = 0;
 
 static int transive_to_domain(const char *domain, struct cred *cred, bool clear_exec_sid)
 {
@@ -157,12 +157,12 @@ void cache_sid(void)
         pr_info("Cached adbd SID: %u\n", cached_adbd_sid);
     }
 
-    err = security_secctx_to_secid(KSU_FILE_CONTEXT, strlen(KSU_FILE_CONTEXT), &ksu_file_sid);
+    err = security_secctx_to_secid(KSU_FILE_CONTEXT, strlen(KSU_FILE_CONTEXT), &xec_file_sid);
     if (err) {
         pr_warn("Failed to cache ksu_file SID: %d\n", err);
-        ksu_file_sid = 0;
+        xec_file_sid = 0;
     } else {
-        pr_info("Cached ksu_file SID: %u\n", ksu_file_sid);
+        pr_info("Cached xec file SID: %u\n", xec_file_sid);
     }
 }
 

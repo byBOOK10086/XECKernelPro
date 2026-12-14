@@ -66,7 +66,7 @@ static inline int ksu_selinux_superblock_init(void)
 }
 #endif
 
-extern u32 ksu_file_sid;
+extern u32 xec_file_sid;
 
 #ifdef CONFIG_KSU_SUSFS
 // SUSFS 模式的 sid 缓存（selinux.c 末尾定义）。zygote/zygote_next 的 sid

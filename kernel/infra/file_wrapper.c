@@ -554,7 +554,7 @@ int ksu_install_file_wrapper(int fd)
     struct inode *wrapper_inode = file_inode(wrapper_file);
     // libc's stdio relies on the fstat() result of the fd to determine its buffer type.
     wrapper_inode->i_mode = file_inode(orig_file)->i_mode;
-    // Use ksu_file_sid to bypass SELinux check
+    // Use xec_file_sid to bypass SELinux check
 
     // We use ksu_selinux_inode and lookup btf to workaround 6.6's ABI changes
     // See more: https://android.googlesource.com/kernel/common/+/41c5b269af8b1f0bffcab7766a793f294ae6764e
@@ -564,7 +564,7 @@ int ksu_install_file_wrapper(int fd)
         goto out_put_wrapper_file;
     }
     if (wrapper_sec)
-        wrapper_sec->sid = ksu_file_sid;
+        wrapper_sec->sid = xec_file_sid;
     // Install open file operation for inode.
     wrapper_inode->i_fop = &ksu_file_wrapper_inode_fops;
 

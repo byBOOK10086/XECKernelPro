@@ -98,11 +98,11 @@ static int do_get_info(void __user *arg)
     if (mgr) {
         cmd.flags |= KSU_GET_INFO_FLAG_MANAGER;
     }
-    if (ksu_late_loaded) {
+    if (xec_late_loaded) {
         cmd.flags |= KSU_GET_INFO_FLAG_LATE_LOAD;
     }
     // A late load never sees PID 1's selinux_setup, so preinit cannot run.
-    if (ksu_preinit_enabled_param() && !ksu_late_loaded) {
+    if (ksu_preinit_enabled_param() && !xec_late_loaded) {
         cmd.flags |= KSU_GET_INFO_FLAG_PREINIT;
     }
 #if KSU_IS_PR_BUILD
@@ -136,7 +136,7 @@ static int do_get_info_legacy(void __user *arg)
     if (mgr) {
         cmd.flags |= KSU_GET_INFO_FLAG_MANAGER;
     }
-    if (ksu_late_loaded) {
+    if (xec_late_loaded) {
         cmd.flags |= KSU_GET_INFO_FLAG_LATE_LOAD;
     }
 #if KSU_IS_PR_BUILD
@@ -169,7 +169,7 @@ static int do_report_event(void __user *arg)
         services_started = false;
         if (!post_fs_data_lock) {
             post_fs_data_lock = true;
-            if (ksu_late_loaded) {
+            if (xec_late_loaded) {
                 pr_info("post-fs-data skipped (late load)\n");
             } else {
                 pr_info("post-fs-data triggered\n");
@@ -182,7 +182,7 @@ static int do_report_event(void __user *arg)
         static bool boot_complete_lock = false;
         if (!boot_complete_lock) {
             boot_complete_lock = true;
-            if (ksu_late_loaded) {
+            if (xec_late_loaded) {
                 pr_info("boot_complete skipped (late load)\n");
             } else {
                 pr_info("boot_complete triggered\n");
@@ -500,7 +500,7 @@ static int do_set_feature(void __user *arg)
 
 static int do_get_wrapper_fd(void __user *arg)
 {
-    if (!ksu_file_sid) {
+    if (!xec_file_sid) {
         return -EINVAL;
     }
 

@@ -504,7 +504,7 @@ KSU_SUSFS_LINKAGE void initialize_fake_status()
     /* access 节点对外报的 seqno 与状态页保持一致；不要保留运行期被推高的值。 */
     ksu_stock_seqno = ksu_initial_status_sequence();
     ksu_stock_seqno_valid = true;
-    if (!status->enforcing && !ksu_late_loaded) {
+    if (!status->enforcing && !xec_late_loaded) {
         pr_debug("initialize_fake_status: skip not enforcing\n");
         goto out;
     }
@@ -906,7 +906,7 @@ void __init ksu_selinux_hide_init()
     if (ksu_register_feature_handler(&selinux_hide_handler)) {
         pr_err("Failed to register selinux_hide feature handler\n");
     }
-    if (ksu_late_loaded) {
+    if (xec_late_loaded) {
         initialize_fake_status();
     } else {
         static_key_enable(&fake_status_initialize_key.key);

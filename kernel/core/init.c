@@ -96,7 +96,7 @@ __attribute__((naked)) int __init kernelsu_init_early(void)
 #endif
 
 struct cred *ksu_cred;
-bool ksu_late_loaded;
+bool xec_late_loaded;
 
 #ifdef CONFIG_KSU_DEBUG
 bool allow_shell = true;
@@ -141,9 +141,9 @@ int __init kernelsu_init(void)
 #endif
 
 #ifdef MODULE
-    ksu_late_loaded = (current->pid != 1);
+    xec_late_loaded = (current->pid != 1);
 #else
-    ksu_late_loaded = false;
+    xec_late_loaded = false;
 #endif
 
 #ifdef CONFIG_KSU_DEBUG
@@ -207,7 +207,7 @@ int __init kernelsu_init(void)
 
     ksu_app_profile_init();
 
-    if (ksu_late_loaded) {
+    if (xec_late_loaded) {
         pr_info("late load mode, skipping kprobe hooks\n");
 
         apply_kernelsu_rules();
@@ -310,7 +310,7 @@ void __exit kernelsu_exit(void)
 
     ksu_supercalls_exit();
 
-    if (!ksu_late_loaded) {
+    if (!xec_late_loaded) {
         ksu_ksud_exit();
         ksu_preinit_exit();
     }
