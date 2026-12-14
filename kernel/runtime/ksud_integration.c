@@ -546,27 +546,13 @@ int ksu_handle_input_handle_event(unsigned int *type, unsigned int *code, int *v
 
 bool ksu_is_safe_mode()
 {
-    static bool safe_mode = false;
-    if (safe_mode) {
-        // don't need to check again, userspace may call multiple times
-        return true;
-    }
-
-    if (ksu_late_loaded) {
-        return false;
-    }
-
-    // stop hook first!
+    /*
+     * 用户明确要求强制关闭安全模式：不再根据音量下键次数把本次启动标记为
+     * safe mode。音量下键仍会停止输入 hook（避免继续占用输入设备），但
+     * post-fs-data / service / module / 内置 TEE 引擎都按正常启动路径执行。
+     */
     ksu_stop_input_hook_runtime();
-
-    pr_info("volumedown_pressed_count: %d\n", volumedown_pressed_count);
-    if (is_volumedown_enough(volumedown_pressed_count)) {
-        // pressed over 3 times
-        pr_info("KEY_VOLUMEDOWN pressed max times, safe mode detected!\n");
-        safe_mode = true;
-        return true;
-    }
-
+    pr_info("safe mode force-disabled by product policy\n");
     return false;
 }
 
