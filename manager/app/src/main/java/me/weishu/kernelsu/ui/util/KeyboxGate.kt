@@ -7,12 +7,14 @@ import kotlinx.coroutines.withContext
 import me.weishu.kernelsu.R
 
 /**
- * 写 keybox 前的三道闸，和内核侧 `engine-gate.sh` 同一口径。
+ * 写 keybox 前的两道闸。
  *
  * 用户定的规则：命中任一条就**不写箱子、不启动引擎**——
  *   1. 没有 root（预览包 / 未授权）——直接跳过，不让调用方在 shell 上干等；
- *   2. bootloader 对外报「已锁 + green」（免解锁 / 伪回锁）——写箱子只会暴露手法；
- *   3. 已有别的 TEE 伪装（按 pid 解析真实可执行路径，非本引擎目录的 keymint）。
+ *   2. bootloader 对外报「已锁 + green」（免解锁 / 伪回锁）——写箱子只会暴露手法。
+ *
+ * 不再检查“已有别的 TEE 引擎在运行”：用户明确要求，即使别的引擎在跑也要
+ * 允许拉取/签发，不能因为这个条件直接把密钥池跳过。
  *
  * 读属性必须走**宿主进程视角**（[android.os.SystemProperties]），不能走 root shell：
  * root 域拿到的是未伪装的真值，会把「伪回锁」误判成「真解锁」而放行。
