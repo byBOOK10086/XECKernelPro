@@ -79,7 +79,7 @@ There is no `android17-6.18` GKI image yet: susfs4ksu publishes no `gki-android1
 - **Website** — [42.193.123.248](http://42.193.123.248/): China-friendly mirror of the same artifacts, plus the GKI AnyKernel3 builds.
 - **In-app updates** — the manager reads the project server's `/apk/version.json` instead of the GitHub API, so checking for updates does not require GitHub to be reachable.
 
-The latest published APK is **v31464-b49c5130**. This release removes the boot-partition guard entirely — upgraded devices purge its saved enable intent and boot with it off — and fixes cloud keybox issuance, including PKCS#8 → SEC1 conversion for the OMK engine copy. Real-device validation is still recommended before relying on detection results.
+The latest published APK is **v31465-515f471c**. This release closes the 2026-12-16 audit: TEE off now reboots after teardown, TEE health and boot-state spoofing share one evidence chain (engine, injection, keybox validation, detector route), diagnostics/repair/attestation are wired into Settings, remote modules require a matching SHA-256, upload/Telegram credentials are out of the repository and rotated, the carrier SELinux rules are narrowed, and every CI Action is pinned. Android `lintRelease` and the ksud boot-order tests are now release gates. Real-device validation is still recommended before relying on detection results.
 
 ## Build from source
 

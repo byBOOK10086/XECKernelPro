@@ -65,7 +65,8 @@
 - `python -m unittest discover -s userspace/ksud/tests -p 'test_*.py'`：**Ran 10 tests, OK**。
 - 守卫：`tests/kernel/check_kernel_sources.py`、`test_kernel_regressions.py`、`check_uapi_mirror.py`、`check_no_kpm.py`、`check_detection_strings.py`、`check_license_matrix.py`、`check_keybox_freshness.py`、`check_package_identity.py`、`check_server_secrets.py`、`test_release_identity.py`、`test_tee_reliability.py`、`check_ghostlock_profiles.py`、`check_version_monotonic.py`、`check_workflows.py`：全部 exit 0。
 - OpenList 轮换实测：新口令登录 200、写入 `/uploads/__rotate_check.txt` 200、清理成功；旧凭据不再可用。
-- 真机：**未执行**（无设备）。CI 发布构建结果见 Release `v31465`。
+- **CI/发布**：`Build XECKernelPro` run `49637830649` **26/26 jobs 成功**（含 `lintRelease`、manager 打包、repack env-only 签名、build-lkm 8 KMI、release）；`host-kernel-tests` run `49637780144`（含新增 ksud 10 用例）成功。发布 `v31465-515f471c`（release id `483846207`，13 资产，APK 24,802,828 B / sha256 `1c3a3bf7…c6eb`，`versionCode=31465`，v2 签名证书与上一版一致）；官网与 `/apk/version.json` 已更新并通过 HEAD/Range/页面校验。
+- 真机：**未执行**（无设备）。真机验证仍按第 6 节待办执行。
 
 ## 6. 后续待办（明确未在本轮闭环）
 
