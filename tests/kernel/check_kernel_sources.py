@@ -12,7 +12,6 @@ EOF. Everything else is left to the real toolchain.
 """
 
 import os
-import re
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
