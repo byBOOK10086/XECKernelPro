@@ -2,6 +2,8 @@
 
 审计首轮 2026-12-10，第二轮与第三轮复核 2026-12-11。工作树 `codex/next-31455`，HEAD `ff509fbac15b83e7c60a3995b2aab14ca5ba2422`，`versionCode=31461`。工作树结论基于当前实现和本机测试，公开资产的来源见逐包复核。 [第三轮审计](THIRD_ROUND_AUDIT.md)
 
+> **2026-12-16 后续处置**：本文件保留 31461 基线的历史结论。之后一轮独立审计（`审计.md`）指出的问题已逐项对照修复或登记，见 [`docs/audit-response-2026-12-16.md`](docs/audit-response-2026-12-16.md)。其中工作流 Action 固定 SHA、`secrets: inherit` 移除、Tee 载体 SELinux 规则收敛、OMY 授权记录版本对齐均已完成；OMY 对应源码/授权的外部确认仍列在回应文档的未结项中。
+
 ## 信任模型
 
 | 边界 | 必须验证的属性 | 当前证据 |
@@ -10,7 +12,7 @@
 | 外部包 → 特权安装器 | 来源真实性、受限归档解包、安装失败后可恢复 | 模块 ID、安装锁和恢复日志已有实现。生产 ZIP 校验器现有 7 项 Host 回归覆盖路径穿越、链接、重复名和解压尺寸。实际发布包签名、设备端拒绝行为与失败回滚仍待验收。 [模块安装](userspace/ksud/src/module.rs) · [归档校验器](userspace/ksud/src/module_archive.rs) · [安装脚本](userspace/ksud/src/installer.sh) |
 | 镜像写入 → 设备重启 | 备份完整、回读一致、回滚限定目标、独立救援 | 静态确认了写后回读及目标约束。纯决策测试覆盖后续合法刷写、A/B 槽回退、失败恢复和重试。早于 `/data` 可用的故障需独立救援。 [事务 I/O](userspace/ksud/src/boot_txn.rs) · [决策测试](TEST_REPORT.md) |
 | 模块脚本 → 系统服务及持久化 | 最小权限、完整文件替换、锁覆盖、可审计状态 | 发现 Tricky Store 的通配 SELinux 授权。部分写入路径已有锁及替换机制，完整写入者清单和设备并发证据有缺口。 [SELinux 规则](userspace/ksud/builtin/tricky_store/sepolicy.rule) |
-| 远程源 → CI → 发布端 → 设备 | 固定来源、隔离发布密钥、校验分发资产、客户端拒绝无效来源 | CI 对部分下载及包内条目实施 SHA-256 检查。工作流中存在浮动 tag。服务器脚本凭据扫描通过，运行中的入口和最终客户端验签尚未验收。 [发布工作流](.github/workflows/build-xecpro.yml) · [服务端脚本](server/publish_site.py) |
+| 远程源 → CI → 发布端 → 设备 | 固定来源、隔离发布密钥、校验分发资产、客户端拒绝无效来源 | CI 对部分下载及包内条目实施 SHA-256 检查。2026-12-16 已将全部远程 Action 固定 commit SHA、移除 `secrets: inherit`（见回应文档）。服务器脚本凭据扫描通过，运行中的入口和最终客户端验签尚未验收。 [发布工作流](.github/workflows/build-xecpro.yml) · [服务端脚本](server/publish_site.py) |
 
 ## 原报告重点复核
 
@@ -20,7 +22,7 @@
 | S2、S4、S9 证书信任及配置并发 | 证书校验 Host 套件有 32 项通过。资产新鲜度仅有离线脚本结果。脚本可见部分锁保护。 | 设备端真实证书信任、撤销、失败处理和全写入者覆盖待验证。仓库内随包材料须确认来源与分发依据。 [校验测试入口](tests/keybox-validation/lib.rs) · [测试报告](TEST_REPORT.md) |
 | S3、S7、S12 内置模块生命周期 | 当前源码可见禁用状态处理和运行树移除路径。旧 XOR store 机制已移除。第二轮确认 stamp 的 SHA-256 绑定嵌入资产路径和字节摘要，可识别同版同文件数的包内变化。 | stamp 相同时快速路径检查设备文件是否存在。M10 本地同长度损坏、断电恢复、禁用跨重启及降级范围仍待设备验证。 [内置安装](userspace/ksud/src/builtin.rs) |
 | S5、M9 分区安全和复制边界 | 当前加载器残留检查退出 0。保留的启动镜像安装路径有事务处理。`list_try_umount` 在复制前比较调用方容量，空间不足返回 `-ENOSPC`。当前工作树对 `buf_size=0` 返回 `-EINVAL`，基线提交对此值按 4096 字节处理。 | 分别验收旧调用方零容量兼容、当前镜像写入和原报告的分区保护卡启动症状。 [加载器守卫](scripts/check_no_kpm.py) · [分发器](kernel/supercall/dispatch.c) |
-| M2、TEE-13 最小权限 | 现行规则包含 `file *`、`dir *`、`sock_file *`、`process *`。 | 按具体操作核对权限和目标域，覆盖拒绝行为。 [SELinux 规则](userspace/ksud/builtin/tricky_store/sepolicy.rule) |
+| M2、TEE-13 最小权限 | 31461 基线规则包含 `file *`、`dir *`、`sock_file *`、`process *`；2026-12-16 已收敛为具体权限集并移除 `shell_data_file` / `platform_app` 整类授权。 | 仍需真机 AVC 验收确认无遗漏拒绝。 [SELinux 规则](userspace/ksud/builtin/tricky_store/sepolicy.rule) |
 | M6 ZIP 与符号链接 | 当前实现包含模块 ID、安装事务和归档路径、链接、重名、解压尺寸校验。直接包含生产校验器的 7 项 Host 回归全部通过。 | 设备端安装与失败清理、实际包签名和外部来源拒绝仍需验收。 [归档校验器](userspace/ksud/src/module_archive.rs) · [测试报告](TEST_REPORT.md) |
 | M8、L11、L12 质量门禁 | CI 已包含 Host C、Rust、UAPI 及许可证守卫，原报告的“仅格式检查”已过时。当前可见浮动 Action tag 和 ShellCheck 对 TA_enhanced 的目录排除。 | 核对受影响发布提交的 CI 运行记录，补本地改动脚本的覆盖。 [后端构建](.github/workflows/build-xecpro.yml) · [ShellCheck](.github/workflows/shellcheck.yml) |
 
@@ -89,7 +91,7 @@
 | TA ZIP · `resetprop-rs` | `resetprop-cli` 0.2.0，vendor 固定 `4646d28a2de49c139025abc5f6d0357cd863320d`，MIT。 [vendor 记录](third_party/tricky-addon-enhanced/UPSTREAM.md) | RELEASE BLOCKER。需生成物摘要和构建关联，并确认提供 MIT 许可证与版权声明。 |
 | TA ZIP · `aapt` | 与 vendored 字节一致，仓库声明 AOSP / Apache-2.0。 | RELEASE BLOCKER。准确构建修订、来源制品及适用 LICENSE/NOTICE 尚待确认。 |
 | TEE ZIP · carrier 脚本及配置 | `v7.1.0-omk1.3.0`，构建树 `userspace/ksud/builtin/tricky_store`，仓库记录 GPL-3.0。 | RELEASE BLOCKER。需对应源码入口、完整适用许可和构建关联。 |
-| TEE ZIP · OMY 引擎及 AOSP 组件 | `1.3.0-7742865` / `7742865b40643c8ae0f66e03f2f77f8c23b6acfc`，上游 artifact `14707335448` 的 API 元数据带 SHA-256 `8991387df497c2b0feb1a61f101d1cfc5513a859c54633358a45ef65a642d8c8`，未认证下载返回 401。ZIP 包含 GLA v4、命名许可、AOSP 许可证和 NOTICE。 [上游元数据](../../_scratch/next-31455/review-20261211/omy-upstream-artifact.json) · [公开授权记录](third_party/OhMyKeymint/AUTHORIZATION.md) | RELEASE BLOCKER。GLA v4 §3 允许满足条件的非商业分发，§4(4) 要求原版及修改版编译件的完整对应源码及明确获取方式。附加授权记录明确涵盖 `1.2.6-9069c6c`。需证明本次分发满足适用基础许可条件，或取得覆盖该版本和用途的授权。 |
+| TEE ZIP · OMY 引擎及 AOSP 组件 | `1.3.0-7742865` / `7742865b40643c8ae0f66e03f2f77f8c23b6acfc`，上游 artifact `14707335448` 的 API 元数据带 SHA-256 `8991387df497c2b0feb1a61f101d1cfc5513a859c54633358a45ef65a642d8c8`，未认证下载返回 401。ZIP 包含 GLA v4、命名许可、AOSP 许可证和 NOTICE。 [上游元数据](../../_scratch/next-31455/review-20261211/omy-upstream-artifact.json) · [公开授权记录](third_party/OhMyKeymint/AUTHORIZATION.md) | RELEASE BLOCKER。GLA v4 §3 允许满足条件的非商业分发，§4(4) 要求原版及修改版编译件的完整对应源码及明确获取方式。2026-12-16 已把授权记录范围对齐到当前内置的 `1.3.0-7742865`（初始集成 1.2.6），并补充上游 release/artifact 与仓库内 `src/` 快照的对应关系；该记录仍是维护者陈述，外部授权确认与对应源码获取方式需在发布前保留。 |
 | TEE ZIP · `keybox.xml` | 与构建树文件一致。 | RELEASE BLOCKER。来源、权属、许可证及本次分发授权待证实。 |
 
 闭环材料包括与正式资产一一对应的源码入口、源码及构建输入记录、可访问的 CI 制品或签名构建证明、实际解析依赖清单及完整适用许可证。GPL-2.0、GPL-3.0 与 AGPL-3.0 组件分别核对版权与许可声明、对应源码及适用的提供方式。MIT、Apache-2.0 组件分别核对版权、许可证和适用 NOTICE。来源或授权未确定的组件需要补证，或在后续发布中移除或替换并重新审计。当前结论覆盖上述公开发布，待发布的新包和其他分发渠道须以其实际制品重新核验。

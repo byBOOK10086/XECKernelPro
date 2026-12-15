@@ -10,7 +10,9 @@ jobs:
     name: Kernel source and host regressions
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Run ksud boot-order host tests
+        run: python3 -m unittest discover -s userspace/ksud/tests -p 'test_*.py'
       - name: Check kernel sources for lexical corruption
         run: python3 tests/kernel/check_kernel_sources.py
       - name: Run SELinux and syscall host regressions

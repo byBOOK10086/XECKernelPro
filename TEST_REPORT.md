@@ -2,6 +2,8 @@
 
 执行日期 2026-12-10。工作树 `codex/next-31455`，源码 `ff509fbac15b83e7c60a3995b2aab14ca5ba2422`，仓库版本号 31461。命令从工作树根目录执行。测试覆盖源码和本机独立 harness。
 
+> **2026-12-16 更新**：以下为 31461 基线的历史记录。后续处置：`partition_guard` 已整体下线，其 host tests 与 `tests/kernel/run_host_tests.py` 已删除；`userspace/ksud/tests` 已按当前源码重写为 10 个用例并接入 `host-kernel-tests.yml`（10/10 OK）；`check_uapi_mirror` 现为 3 份 14,960 B；Android `lintRelease` 已作为发布门禁开启（基线见 `manager/app/lint-baseline.xml`）。逐项整改见 [`docs/audit-response-2026-12-16.md`](docs/audit-response-2026-12-16.md)。
+
 ## 环境
 
 Windows x64，PowerShell 7.6.9，Python 3.11.0，Git for Windows 2.55.0.windows.5，MinGW-w64 GCC 16.2.0。默认 Rust 为 nightly 1.100.0 MSVC。两个可移植 Rust 套件成功使用本机 GNU stable 1.99.1 和离线依赖缓存复跑，`CARGO_TARGET_DIR` 指向系统临时目录。Windows 环境缺 MSVC `link.exe` 和 GNU ASan/UBSan 链接库。
@@ -190,4 +192,3 @@ Linux 的下一条回归命令为 `cargo test --manifest-path tests/private-boot
 | 持久化回滚恢复 | xudc-final 建立同字节启动事务，人工推进到 rolling_back 并重启。检查确认事务和标记消失，快照与分区摘要一致。logcat 未采集到回滚完成行。历史事务备份已恢复，后续一次正常重启核对了 boot_b 与 Enforcing。真实启动失败自动切槽、断电中断和内容变化的发布候选待验。 | android-boot-rollback.txt |
 
 [真机验收矩阵](DEVICE_ACCEPTANCE.md) · [启动与恢复](DEVICE_RECOVERY_RECORD.md) · [修复记录](BUG_FIX_REPORT.md#2026-12-11-真机后端修复)
-

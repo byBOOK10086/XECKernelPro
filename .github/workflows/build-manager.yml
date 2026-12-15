@@ -103,7 +103,9 @@ jobs:
       package_name: com.xecpro.kernel
       expected_size: ${{ needs.generate-key.outputs.expected_size || '' }}
       expected_hash: ${{ needs.generate-key.outputs.expected_hash || '' }}
-    secrets: inherit
+    # build-lkm.yml（及其 ddk-lkm.yml）不引用任何 secrets.*，也不声明
+    # workflow_call.secrets；显式传空映射，不再继承全部仓库 secrets。
+    secrets: {}
 
   build-ksuinit:
     uses: ./.github/workflows/ksuinit.yml
@@ -153,7 +155,7 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
 
@@ -189,13 +191,13 @@ jobs:
           } >> gradle.properties
 
       - name: Setup Java
-        uses: actions/setup-java@v6
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
         with:
           distribution: temurin
           java-version: 21
 
       - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v6
+        uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6
 
       # 不用 android-actions/setup-android@v4：它会无条件执行 `sdkmanager tools`，
       # 而 Google 已下架 tools 包，导致该 action 必然以 exit 1 收尾并中断 job
@@ -250,6 +252,9 @@ jobs:
 
       - name: Build with Gradle
         shell: bash
+        env:
+          XEC_UPLOAD_USER: ${{ secrets.XEC_UPLOAD_USER }}
+          XEC_UPLOAD_PASS: ${{ secrets.XEC_UPLOAD_PASS }}
         run: |
           set -uo pipefail
 
@@ -289,13 +294,13 @@ jobs:
         # dispatch（本项目主线是 fresh-main，push 触发器根本不会命中）时旧的
         # 条件会把上传跳过，下游直接 "Artifact not found for name: manager-gradle"。
         if: ${{ github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/dev' || github.ref_type == 'tag' }}
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: manager-gradle
           path: manager/app/build/outputs/apk/release/*.apk
 
       - name: Upload mappings
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: ${{ ( github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/dev' )) || github.ref_type == 'tag' }}
         with:
           name: "mappings"
@@ -308,7 +313,7 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
 
@@ -363,19 +368,19 @@ jobs:
           done
 
       - name: Download gradle manager artifact
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: manager-gradle
           path: artifacts/manager-gradle
 
       - name: Download arm64 ksud
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: ksud-aarch64-linux-android
           path: artifacts/ksud-aarch64-linux-android
 
       - name: Download x86_64 ksud
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: ksud-x86_64-linux-android
           path: artifacts/ksud-x86_64-linux-android
@@ -410,15 +415,15 @@ jobs:
             echo "$PR_KEYSTORE" | base64 -d > pr-key.jks
             echo "SIGN_KEYSTORE_FILE=pr-key.jks" >> $GITHUB_ENV
             echo "SIGN_KEY_ALIAS=pr-key" >> $GITHUB_ENV
-            echo "SIGN_KEYSTORE_PASSWORD=$PR_KEYSTORE_PASSWORD" >> $GITHUB_ENV
-            echo "SIGN_KEY_PASSWORD=$PR_KEY_PASSWORD" >> $GITHUB_ENV
+            echo "KEYSTORE_PASSWORD=$PR_KEYSTORE_PASSWORD" >> $GITHUB_ENV
+            echo "KEY_PASSWORD=$PR_KEY_PASSWORD" >> $GITHUB_ENV
           else
             [ -n "$BRAND_KEYSTORE" ] || { echo "::error::secret SIGN_KEYSTORE_B64 not set"; exit 1; }
             echo "$BRAND_KEYSTORE" | base64 -d > key.jks
             echo "SIGN_KEYSTORE_FILE=key.jks" >> $GITHUB_ENV
             echo "SIGN_KEY_ALIAS=xecpro-key" >> $GITHUB_ENV
-            echo "SIGN_KEYSTORE_PASSWORD=$BRAND_STORE_PASS" >> $GITHUB_ENV
-            echo "SIGN_KEY_PASSWORD=$BRAND_KEY_PASS" >> $GITHUB_ENV
+            echo "KEYSTORE_PASSWORD=$BRAND_STORE_PASS" >> $GITHUB_ENV
+            echo "KEY_PASSWORD=$BRAND_KEY_PASS" >> $GITHUB_ENV
           fi
 
       - name: Repack and resign
@@ -431,8 +436,6 @@ jobs:
             -a x86_64 \
             -K "$SIGN_KEYSTORE_FILE" \
             -A "$SIGN_KEY_ALIAS" \
-            -P "$SIGN_KEYSTORE_PASSWORD" \
-            -S "$SIGN_KEY_PASSWORD" \
             --strip
 
       - name: Verify KMI modules in the manager APK
@@ -441,7 +444,7 @@ jobs:
 
       - name: Upload build artifact
         if: ${{ github.event_name == 'pull_request' || (github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/dev')) || github.ref_type == 'tag' }}
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: manager
           path: dist/*.apk
@@ -452,6 +455,8 @@ jobs:
           CHAT_ID: ${{ secrets.CHAT_ID }}
           BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
           MESSAGE_THREAD_ID: ${{ secrets.MESSAGE_THREAD_ID }}
+          TELEGRAM_API_ID: ${{ secrets.TELEGRAM_API_ID }}
+          TELEGRAM_API_HASH: ${{ secrets.TELEGRAM_API_HASH }}
           GITHUB_EVENT: ${{ toJson(github.event) }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           TITLE: Manager

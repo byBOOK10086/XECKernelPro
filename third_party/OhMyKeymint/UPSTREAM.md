@@ -7,10 +7,10 @@
 | 项 | 值 |
 |---|---|
 | 仓库 | https://github.com/qwq233/OhMyKeymint |
-| 版本 | `1.3.0-7742865`（上游 CI 构建，尚未正式 Release） |
+| 版本 | `1.3.0-7742865`（上游 CI 构建，2026-11-22 正式发布：<https://github.com/qwq233/OhMyKeymint/releases/tag/1.3.0-7742865>） |
 | 提交 | `7742865b40643c8ae0f66e03f2f77f8c23b6acfc` |
 | 作者 | James Clef `<qwq233@qwq2333.top>` |
-| 发行资产 | `OhMyKeymint-release-arm64-v8a-1.3.0-7742865`（Actions artifact 14707335448） |
+| 发行资产 | `OhMyKeymint-release-arm64-v8a-1.3.0-7742865`（Actions artifact 14707335448，run 44902580852） |
 | 资产大小 | 4,511,524 B |
 | 资产 sha256 | `8991387df497c2b0feb1a61f101d1cfc5513a859c54633358a45ef65a642d8c8` |
 

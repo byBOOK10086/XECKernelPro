@@ -117,6 +117,7 @@ CI（`.github/workflows/build-xecpro.yml`）会构建八份 `kernelsu.ko`、SUSF
 
 ## 文档
 
+- [审计回应与整改记录（2026-12-16）](docs/audit-response-2026-12-16.md)
 - [全项目审阅与优化方案（2026-12-16）](docs/project-review-2026-12-16.md)
 - [Maple 3.5.2 审查与待处理引擎问题](docs/maple-3.5.2-review-2026-12-15.md)
 - [TEE 集成可靠性](docs/tee-reliability-plan.md)

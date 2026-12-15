@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
-"""守卫：`server/` 里不得出现明文凭据或绝对路径。
+"""守卫：发布相关源码里不得出现明文凭据或本机绝对路径。
 
 服务器端代码现在是对外开源的（AGPL-3.0 §13），所以它同时也是"任何人都能读到"的。
-这条守卫做三件事：
+管理器/脚本同样随仓库与 APK 公开，审计已证明只在 server/ 里查会漏掉真实凭据
+（历史上的 RemoteUploader 上传口令、ksubot Telegram hash）。这条守卫做三件事：
 
-  1. 扫描 `server/` 下所有文本文件，任何"口令/令牌 = 字面量"的写法直接判失败；
+  1. 扫描 `server/`、`manager/app/src/main/`、`scripts/`、`.github/workflows/`
+     以及发布脚本里的文本文件，任何"口令/令牌 = 字面量"的写法直接判失败；
   2. 禁止出现本机绝对路径（`C:\\Users\\...`）——那会把开发机目录结构带进公开仓库；
   3. 确认 `.env.example` 存在且**只含占位符**（`XEC_OPENLIST_PASS=` 后面必须是空的）。
 
@@ -18,10 +20,17 @@ import sys
 
 SERVER_DIR = 'server'
 TEXT_SUFFIXES = {'.py', '.ps1', '.md', '.html', '.json', '.yml', '.yaml', '.txt', '.env', '.example'}
+SCAN_DIRS = {
+    'server': TEXT_SUFFIXES,
+    'manager/app/src/main': {'.kt', '.java', '.py', '.sh', '.xml', '.json', '.txt', '.md', '.yml', '.yaml'},
+    'scripts': {'.py', '.ps1', '.sh', '.md', '.txt', '.yml', '.yaml', '.json'},
+    '.github/workflows': {'.yml', '.yaml'},
+}
+EXTRA_FILES = ('repack_apk.py', 'manager/app/build.gradle.kts')
 
 # 形如 password = "...", token: "...", ADMIN = ("admin", "...") 的赋值。
 SECRET_ASSIGN = re.compile(
-    r'(?i)\b(password|passwd|pwd|secret|token|apikey|api_key)\b\s*[:=]\s*[\'"][^\'"\s]{4,}[\'"]')
+    r'(?i)\b(password|passwd|pwd|secret|token|apikey|api_key|api_hash)\b\s*[:=]\s*[\'"][^\'"\s]{4,}[\'"]')
 ADMIN_TUPLE = re.compile(r'ADMIN\s*=\s*\(\s*[\'"]admin[\'"]\s*,\s*[\'"][^\'"]+[\'"]\s*\)')
 BEARER = re.compile(r'Bearer\s+[A-Za-z0-9_\-\.]{20,}')
 WINDOWS_PATH = re.compile(r'[A-Za-z]:[\\/]{1,2}Users[\\/]', re.I)
@@ -42,14 +51,28 @@ def main() -> int:
 
     errors: list[str] = []
     checked = 0
-    for path in sorted(base.rglob('*')):
-        if not path.is_file():
+    targets: list[tuple[pathlib.Path, str]] = []
+    for directory, suffixes in SCAN_DIRS.items():
+        for path in sorted((root / directory).rglob('*')):
+            if not path.is_file():
+                continue
+            rel = path.relative_to(root).as_posix()
+            if '__pycache__' in rel or '/build/' in rel or '/target/' in rel:
+                continue
+            # 本文件自身含规则说明（示例字符串/路径），不作为扫描对象。
+            if rel == 'scripts/check_server_secrets.py':
+                continue
+            if path.suffix.lower() in suffixes or path.name == '.env.example':
+                targets.append((path, rel))
+    for extra in EXTRA_FILES:
+        path = root / extra
+        if path.is_file():
+            targets.append((path, extra))
+    seen: set[str] = set()
+    for path, rel in targets:
+        if rel in seen:
             continue
-        rel = path.relative_to(root).as_posix()
-        if '__pycache__' in rel:
-            continue
-        if path.suffix.lower() not in TEXT_SUFFIXES and path.name not in ('.env.example',):
-            continue
+        seen.add(rel)
         checked += 1
         text = path.read_text(encoding='utf-8', errors='replace')
         for lineno, line in enumerate(text.splitlines(), 1):
@@ -74,12 +97,12 @@ def main() -> int:
                 errors.append('server/.env.example:%d placeholder must stay empty: %s' % (lineno, line.strip()))
 
     if errors:
-        print('FAIL: server/ is not safe to publish:', file=sys.stderr)
+        print('FAIL: repository is not safe to publish:', file=sys.stderr)
         for err in errors:
             print('  - ' + err, file=sys.stderr)
         return 1
 
-    print('OK: %d server file(s) carry no plaintext credentials or absolute paths' % checked)
+    print('OK: %d server/manager/script file(s) carry no plaintext credentials or absolute paths' % checked)
     return 0
 
 

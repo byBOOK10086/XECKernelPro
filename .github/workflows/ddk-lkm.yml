@@ -34,11 +34,15 @@ jobs:
     runs-on: ubuntu-latest
     container:
       image: ghcr.io/ylarod/ddk-min:${{ inputs.kmi }}-${{ inputs.ddk_release }}
+      # Kept --privileged because the DDK image's kernel build is not validated
+      # in an unprivileged container (upstream KernelSU's ddk-lkm.yml uses the
+      # same option); the flag is scoped to this build job's container only,
+      # which receives no repository secrets and is discarded with the job.
       options: --privileged
 
     steps:
     - name: Checkout source code
-      uses: actions/checkout@v7
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
     - name: Build kernelsu.ko
       env:
@@ -108,7 +112,7 @@ jobs:
         echo "Size after stripping: $(du -h "$OUT_DIR/$OUTPUT_NAME" | cut -f1)"
 
     - name: Upload kernelsu.ko artifact
-      uses: actions/upload-artifact@v7
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
       # Artifact storage quota is an account-level limit, not a compiler result:
       # let the x64 build and the other KMIs run even when the upload is refused.
       continue-on-error: true
@@ -216,7 +220,7 @@ jobs:
         echo "Size after stripping: $(du -h "$OUT_DIR/$OUTPUT_NAME" | cut -f1)"
         
     - name: Upload x64 kernelsu.ko artifact
-      uses: actions/upload-artifact@v7
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
       continue-on-error: true
       with:
         name: x86_64-${{ inputs.kmi }}-lkm

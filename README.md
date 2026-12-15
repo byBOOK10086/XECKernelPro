@@ -117,6 +117,7 @@ CI (`.github/workflows/build-xecpro.yml`) builds the eight `kernelsu.ko`, the SU
 
 ## Documentation
 
+- [Audit response and remediation (2026-12-16)](docs/audit-response-2026-12-16.md)
 - [Project-wide review and optimization plan (2026-12-16)](docs/project-review-2026-12-16.md)
 - [Maple 3.5.2 review and open engine issues](docs/maple-3.5.2-review-2026-12-15.md)
 - [TEE integration reliability](docs/tee-reliability-plan.md)

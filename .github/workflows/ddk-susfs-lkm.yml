@@ -28,11 +28,15 @@ jobs:
     runs-on: ubuntu-latest
     container:
       image: ghcr.io/ylarod/ddk-min:${{ inputs.kmi }}-${{ inputs.ddk_release }}
+      # Kept --privileged because this reuses the DDK kernel build image and is
+      # not validated in an unprivileged container (upstream KernelSU's
+      # ddk-lkm.yml uses the same option); scoped to this build job's container
+      # only, which receives no repository secrets and is discarded with the job.
       options: --privileged
 
     steps:
     - name: Checkout source code
-      uses: actions/checkout@v7
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
     - name: Build susfs_guard_lkm.ko
       run: |
@@ -104,7 +108,7 @@ jobs:
         echo "NOTE: modinfo/vermagic 必须和 kernelsu.ko 同一份 KDIR，否则内核拒绝加载。"
 
     - name: Upload susfs_guard_lkm.ko artifact
-      uses: actions/upload-artifact@v7
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
       with:
         name: aarch64-${{ inputs.kmi }}-susfs-lkm
         path: /github/workspace/out/aarch64/${{ inputs.kmi }}_susfs_guard_lkm.ko

@@ -65,9 +65,26 @@ def merge_config(file_cfg: dict, args: argparse.Namespace) -> dict:
         cfg["signing"]["keystore_path"] = args.keystore_path
     if args.key_alias:
         cfg["signing"]["key_alias"] = args.key_alias
-    if args.keystore_pass:
+    # 口令优先从环境变量读取，不进命令行 argv（/proc/<pid>/cmdline 同机可读，失败
+    # 日志也容易把它带出来）。CI 用 KEYSTORE_PASSWORD/KEY_PASSWORD；本地也可用
+    # XEC_STORE_PASS/XEC_KEY_PASS。显式 -P/-S 仅保留给兼容旧脚本，仍会警告。
+    env_store = first_env("KEYSTORE_PASSWORD", "SIGN_KEYSTORE_PASSWORD", "XEC_STORE_PASS")
+    env_key = first_env("KEY_PASSWORD", "SIGN_KEY_PASSWORD", "XEC_KEY_PASS")
+    if env_store:
+        cfg["signing"]["keystore_pass"] = env_store
+    elif args.keystore_pass:
+        print(
+            "[WARN] -P/--keystore-pass puts the password in argv; use KEYSTORE_PASSWORD or XEC_STORE_PASS instead",
+            file=sys.stderr,
+        )
         cfg["signing"]["keystore_pass"] = args.keystore_pass
-    if args.key_pass:
+    if env_key:
+        cfg["signing"]["key_pass"] = env_key
+    elif args.key_pass:
+        print(
+            "[WARN] -S/--key-pass puts the password in argv; use KEY_PASSWORD or XEC_KEY_PASS instead",
+            file=sys.stderr,
+        )
         cfg["signing"]["key_pass"] = args.key_pass
 
     cfg["arch"] = normalize_arch_values(cfg.get("arch", []))
@@ -157,10 +174,28 @@ def find_android_tool(tool_base_name: str) -> Optional[Path]:
     return candidates[0][1]
 
 
-def run_cmd(args: List[str], fail_msg: str) -> None:
-    proc = subprocess.run(args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+def first_env(*names: str) -> str:
+    for name in names:
+        value = os.environ.get(name, "").strip()
+        if value:
+            return value
+    return ""
+
+
+def run_cmd(
+    args: List[str],
+    fail_msg: str,
+    *,
+    env: Optional[Dict[str, str]] = None,
+    redact: Iterable[str] = (),
+) -> None:
+    proc = subprocess.run(args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=env)
     if proc.returncode != 0:
         output = proc.stdout.strip()
+        for secret in redact:
+            if secret:
+                output = output.replace(secret, "***")
+                args = [part.replace(secret, "***") for part in args]
         raise RuntimeError(f"{fail_msg}\nCommand: {' '.join(args)}\n{output}")
 
 
@@ -389,6 +424,14 @@ def do_repack(args: argparse.Namespace) -> int:
         if apksigner is None:
             raise FileNotFoundError("apksigner not found in PATH or Android SDK build-tools")
 
+        # `--ks-pass env:`/`--key-pass env:` keeps the passwords out of argv entirely:
+        # apksigner reads them from its own environment, and failure diagnostics are
+        # additionally scrubbed below. Works for locally supplied passwords too.
+        signer_store_env = "XEC_APKSIGNER_STORE_PASS"
+        signer_key_env = "XEC_APKSIGNER_KEY_PASS"
+        sign_env = os.environ.copy()
+        sign_env[signer_store_env] = str(signing["keystore_pass"])
+        sign_env[signer_key_env] = str(signing["key_pass"])
         run_cmd(
             [
                 str(apksigner),
@@ -406,14 +449,16 @@ def do_repack(args: argparse.Namespace) -> int:
                 "--ks-key-alias",
                 signing["key_alias"],
                 "--ks-pass",
-                f"pass:{signing['keystore_pass']}",
+                f"env:{signer_store_env}",
                 "--key-pass",
-                f"pass:{signing['key_pass']}",
+                f"env:{signer_key_env}",
                 "--out",
                 str(signed_path),
                 str(aligned_path),
             ],
             "apksigner failed",
+            env=sign_env,
+            redact=(str(signing["keystore_pass"]), str(signing["key_pass"])),
         )
     finally:
         # Remove intermediate files regardless of success/failure.

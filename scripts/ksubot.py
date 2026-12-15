@@ -4,8 +4,15 @@ import sys
 from telethon import TelegramClient
 import json
 
-API_ID = 611335
-API_HASH = "d524b414d21f4d37f08684c1df41ac9c"
+# API credentials are supplied by the calling workflow/environment; never commit
+# them to the repository or bake them into scripts.
+try:
+    API_ID = int(os.environ["TELEGRAM_API_ID"])
+    API_HASH = os.environ["TELEGRAM_API_HASH"]
+except (KeyError, ValueError) as error:
+    raise SystemExit(
+        "TELEGRAM_API_ID and TELEGRAM_API_HASH environment variables are required"
+    ) from error
 
 
 BOT_TOKEN = os.environ.get("BOT_TOKEN")
