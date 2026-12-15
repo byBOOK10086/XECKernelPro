@@ -359,6 +359,11 @@ XEC Project Team
     <string name="keybox_web_updated">Issued and written. Valid until %1$s (%2$d keys).</string>
     <string name="keybox_web_latest">Already the latest keybox; nothing to change.</string>
     <string name="keybox_web_no_candidate">No usable keybox on the cloud (network unreachable or validation failed).</string>
+    <string name="keybox_web_failed_ta">TA enhancement component was not found; the keybox was not written.</string>
+    <string name="keybox_web_failed_verify">The engine rejected this keybox (revoked or unsupported format).</string>
+    <string name="keybox_web_failed_config">Could not read or write the TA configuration; the keybox was not written.</string>
+    <string name="keybox_web_failed_omk">Could not write the OMK engine keybox copy.</string>
+    <string name="keybox_web_failed_stale">The candidate keybox has expired; try again.</string>
     <string name="keybox_web_gate_no_root">Root is required.</string>
     <string name="keybox_web_gate_boot">Bootloader reports locked; skipped (unlocked or fake relock).</string>
     <string name="keybox_web_feed_installed">Installed (waiting for engine confirmation)</string>

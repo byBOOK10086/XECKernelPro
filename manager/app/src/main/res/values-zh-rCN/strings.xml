@@ -339,6 +339,11 @@ XEC 项目组
     <string name="keybox_web_updated">已签发并写入，有效期至 %1$s（%2$d 个密钥）。</string>
     <string name="keybox_web_latest">云端已是最新箱子，无需更换。</string>
     <string name="keybox_web_no_candidate">云端没有可用箱子（网络不通或未通过校验）。</string>
+    <string name="keybox_web_failed_ta">未找到 TA 增强组件，未写入密钥箱。</string>
+    <string name="keybox_web_failed_verify">箱子未通过引擎校验（可能已吊销或格式不受支持）。</string>
+    <string name="keybox_web_failed_config">TA 配置读写失败，未写入密钥箱。</string>
+    <string name="keybox_web_failed_omk">写入 OMK 引擎密钥箱副本失败。</string>
+    <string name="keybox_web_failed_stale">候选箱子已过期，请重试。</string>
     <string name="keybox_web_gate_no_root">需要 root 权限。</string>
     <string name="keybox_web_gate_boot">bootloader 报「已锁」，已跳过（免解锁 / 伪回锁）。</string>
     <string name="keybox_web_feed_installed">已安装（等待引擎确认）</string>

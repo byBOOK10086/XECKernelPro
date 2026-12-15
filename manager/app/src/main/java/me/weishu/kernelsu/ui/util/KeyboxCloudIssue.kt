@@ -1,6 +1,7 @@
 package me.weishu.kernelsu.ui.util
 
 import android.content.Context
+import android.util.Log
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import me.weishu.kernelsu.ui.screen.tools.KeyboxAutoUpdater
@@ -18,6 +19,7 @@ import java.security.MessageDigest
  */
 object KeyboxCloudIssue {
 
+    private const val TAG = "KeyboxCloudIssue"
     private const val MIN_VALID_MS = 3L * 24 * 60 * 60 * 1000
 
     sealed interface Result {
@@ -33,21 +35,41 @@ object KeyboxCloudIssue {
 
         val now = System.currentTimeMillis()
         val candidates = runCatching { KeyboxPoolRepository.fetchCloudCandidates() }
-            .getOrElse { return@withContext Result.Failed(it.javaClass.simpleName) }
+            .getOrElse {
+                Log.e(TAG, "fetch cloud candidates failed: ${it.javaClass.simpleName}")
+                return@withContext Result.Failed("fetch:" + it.javaClass.simpleName)
+            }
         val newest = candidates
             .firstOrNull { it.isCurrent(now) && it.expiresAt - now >= MIN_VALID_MS }
-            ?: return@withContext Result.Failed("no-candidate")
+            ?: run {
+                Log.w(TAG, "no usable cloud candidate among ${candidates.size} parsed")
+                return@withContext Result.Failed("no-candidate")
+            }
 
         // OMK 1.3.0 只认 EC-only：池里的长期回退箱是 EC+RSA 双条目，整份写进去会被
         // OMK 判无效并退回 AOSP 模板。这里先剥掉 RSA，只留 EC 条目。
         val ecOnly = KeyboxPoolRepository.ecOnlyXml(newest.bytes())
             ?: return@withContext Result.Failed("omk-incompatible")
+        // OMK 引擎副本（/data/misc/keystore/omk/keybox.xml）与 carrier 的格式不同：
+        // carrier 是 PKCS#8 EC-only，OMK 是 SEC1 EC-only。判断“已经是最新”必须
+        // 两份都比：只看 carrier 会在“carrier 写成功、OMK 写失败”后误报成功，
+        // 引擎实际仍在用旧箱子。
+        val ecOnlySec1 = KeyboxPoolRepository.ecOnlySec1Xml(newest.bytes()) ?: ecOnly
         val live = KeyboxPoolRepository.liveKeyboxState()
-        val same = live?.sha256 != null && live.sha256 == sha256(ecOnly)
+        val same = live?.sha256 != null && live.sha256 == sha256(ecOnly) &&
+            live.omkSha256 != null && live.omkSha256 == sha256(ecOnlySec1)
         if (same) return@withContext Result.Latest
 
-        if (!KeyboxPoolRepository.apply(context, newest)) {
-            return@withContext Result.Failed("apply-failed")
+        val failure = runCatching { KeyboxPoolRepository.applyDetailed(context, newest) }
+            .getOrElse { error ->
+                // apply 内部已尽量把各类失败折成固定失败码；真正漏出来的异常只记录
+                // 类名，绝不把可能夹带路径/内容的异常消息写到日志。
+                Log.e(TAG, "apply threw ${error.javaClass.simpleName}")
+                return@withContext Result.Failed("exception:" + error.javaClass.simpleName)
+            }
+        if (failure != null) {
+            Log.e(TAG, "apply failed at $failure")
+            return@withContext Result.Failed(failure)
         }
         KeyboxAutoUpdater.onManualApply(context, newest.id)
         // 候选箱的 keyCount 是云端原始条目数（Yurikey58 为 EC+RSA=2）；OMK 实际写入的是

@@ -3,6 +3,7 @@ package me.weishu.kernelsu.ui.screen.tools
 import android.content.Context
 import android.util.Base64
 import android.util.Xml
+import com.topjohnwu.superuser.Shell
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -34,7 +35,42 @@ internal object KeyboxPoolRepository {
     /** 用户从本地文件导入时同样按这个上限截断，避免把任意大文件读进内存。 */
     internal const val MAX_BYTES = 1_048_576
     private const val LIMIT = 10
-    private const val CLI = "/data/adb/.xudc_secure/ta-enhanced/bin/ta-enhanced"
+
+    /**
+     * ta-enhanced 的可执行文件候选，顺序与 `engineconf.sh` 的 `_ta_enhanced_bin()`
+     * 保持一致。
+     *
+     * 管理器原来只认第一条（`.xudc_secure` 的 staging 副本）。只要 TA 模块还没把
+     * 二进制 stage 过去、或用户把 TA 装在模块目录，`ta-enhanced` 子命令就会以
+     * “文件不存在”失败，密钥签发页只剩一句没有原因的“请求失败”。开机脚本与 WebUI
+     * 状态页都承认这些位置，写入路径必须用同一套候选。
+     */
+    internal val TA_ENHANCED_CANDIDATES = listOf(
+        "/data/adb/.xudc_secure/ta-enhanced/bin/ta-enhanced",
+        "/data/adb/ksu/builtin/TA_enhanced/bin/arm64-v8a/ta-enhanced",
+        "/data/adb/ksu/builtin/TA_enhanced/bin/ta-enhanced",
+        "/data/adb/modules/TA_enhanced/bin/arm64-v8a/ta-enhanced",
+        "/data/adb/modules/TA_enhanced/bin/ta-enhanced",
+        "/data/adb/tricky_store/ta-enhanced/bin/ta-enhanced",
+    )
+
+    /**
+     * 一段 POSIX sh：把第一个可执行的候选路径存进 `$tool`（找不到时为空串）。
+     * 由调用方拼进 root shell 脚本；路径都经过 [shQuote] 转义。
+     */
+    internal fun taResolveShell(): String = buildString {
+        append("tool=\n")
+        append("for t in")
+        TA_ENHANCED_CANDIDATES.forEach { append(' ').append(shQuote(it)) }
+        append("; do\n")
+        append("    if [ -x \"\$t\" ]; then tool=\"\$t\"; break; fi\n")
+        append("done\n")
+    }
+
+    /** root shell 里解析并打印 ta-enhanced 路径；找不到时输出为空。 */
+    internal fun taResolveCommand(): String =
+        taResolveShell() + "[ -n \"\$tool\" ] && printf '%s\\n' \"\$tool\"\n"
+
     // 2026-11-18 用户要求：密钥池不再走任何上游 keybox 地址（Yurikey/Tricky 的
     // GitHub 路径全部删掉），只读我们自己的国内镜像。`_scratch/keybox_mirror.py`
     // 把当期 RKP 箱与一份长期有效的旧箱合并后上传到 `/keybox/xec`，客户端不再
@@ -510,7 +546,12 @@ internal object KeyboxPoolRepository {
         return byteArrayOf(tag.toByte()) + header + body
     }
 
-    data class LiveKeyboxState(val userManaged: Boolean, val sha256: String?)
+    data class LiveKeyboxState(
+        val userManaged: Boolean,
+        val sha256: String?,
+        /** OMK 引擎真正读取的那份（`/data/misc/keystore/omk/keybox.xml`）的 sha256。 */
+        val omkSha256: String? = null,
+    )
 
     /**
      * Read-only state of the live carrier keybox. Used only to decide whether an
@@ -530,31 +571,51 @@ internal object KeyboxPoolRepository {
                     else
                         echo sha=
                     fi
+                    if [ -f /data/misc/keystore/omk/keybox.xml ]; then
+                        omk=${'$'}(sha256sum /data/misc/keystore/omk/keybox.xml 2>/dev/null | cut -d' ' -f1)
+                        echo "omk=${'$'}omk"
+                    else
+                        echo omk=
+                    fi
                 """.trimIndent(),
             ).exec().out
         }.getOrNull() ?: return@withContext null
         var managed = false
         var sha: String? = null
+        var omkSha: String? = null
         for (line in out) {
             val text = line.trim()
             if (text == "managed=1") managed = true
             if (text.startsWith("sha=")) sha = text.removePrefix("sha=").takeIf { it.length == 64 }
+            if (text.startsWith("omk=")) omkSha = text.removePrefix("omk=").takeIf { it.length == 64 }
         }
-        LiveKeyboxState(managed, sha)
+        LiveKeyboxState(managed, sha, omkSha)
     }
 
     /** Only the explicit Apply action calls this; fetching never obtains root or writes live files. */
-    suspend fun apply(context: Context, candidate: Candidate): Boolean {
-        check(candidate.isCurrent())
+    suspend fun apply(context: Context, candidate: Candidate): Boolean =
+        applyDetailed(context, candidate) == null
+
+    /**
+     * 写入两条链路；返回 null 表示成功，否则返回固定失败码供 UI/日志定位：
+     * `stale-candidate`、`carrier:<stage>`（ta-enhanced / carrier 侧）或
+     * `omk:<stage>`（OMK 引擎副本侧）。失败码里不含密钥、证书或命令输出。
+     *
+     * 为什么需要区分阶段：carrier 写成功、OMK 写失败时，若只回一个布尔值，
+     * 下一次点击会看到 carrier 哈希已匹配而错误地报“已是最新”，引擎却仍拿着旧箱。
+     */
+    internal suspend fun applyDetailed(context: Context, candidate: Candidate): String? {
+        if (!candidate.isCurrent()) return "stale-candidate"
         // 两条写入链的格式不同：
         // - `ta-enhanced keybox set-custom`（carrier）只吃 PKCS#8；
         // - OMK 1.3.0 的 keymint 导入器只吃 SEC1（带 named-curve 参数）。
         // 所以 EC-only 版本要算两份，不能拿 PKCS#8 去喂 OMK。
         val ecOnly = ecOnlyXml(candidate.bytes()) ?: candidate.bytes()
-        if (!applyBytes(context, ecOnly)) return false
+        applyBytes(context, ecOnly)?.let { return "carrier:$it" }
         val ecOnlySec1 = ecOnlySec1Xml(candidate.bytes()) ?: ecOnly
         // carrier 的 keybox-omk.xml / OMK 真源一起更新，不能只写 live 让旧 EC-only 副本继续生效。
-        return installOmkCopy(context, ecOnlySec1)
+        installOmkCopy(context, ecOnlySec1)?.let { return "omk:$it" }
+        return null
     }
 
     /** 去掉 RSA 条目，只留 EC/ECDSA；没有 EC 条目时返回 null。 */
@@ -644,33 +705,44 @@ internal object KeyboxPoolRepository {
      * 模板，等于白装。云端池里的长期回退箱（Yurikey58）恰好是 EC+RSA 双条目，
      * 所以写 OMK 前必须把 RSA 条目剥掉。
      */
-    internal suspend fun applyBytes(context: Context, xml: ByteArray): Boolean = withContext(Dispatchers.IO) {
+    internal suspend fun applyBytes(context: Context, xml: ByteArray): String? = withContext(Dispatchers.IO) {
         val shell = awaitRootShell()
-        check(shell.isRoot)
-        val file = File.createTempFile("keybox_pool_", ".xml", context.cacheDir)
+        if (!shell.isRoot) return@withContext "no-root"
+        val file = runCatching { File.createTempFile("keybox_pool_", ".xml", context.cacheDir) }
+            .getOrNull() ?: return@withContext "temp-file"
         try {
-            check(file.setReadable(false, false) && file.setWritable(false, false))
-            check(file.setReadable(true, true) && file.setWritable(true, true))
-            file.writeBytes(xml)
+            val prepared = runCatching {
+                file.setReadable(false, false) && file.setWritable(false, false) &&
+                    file.setReadable(true, true) && file.setWritable(true, true) &&
+                    run { file.writeBytes(xml); true }
+            }.getOrDefault(false)
+            if (!prepared) return@withContext "temp-file"
             // Import API handles validation, backup, atomic write and mode 0600.
             // Suppress all daemon output: never render/log upstream text or private material.
-            shell.newJob().add(
-                """
-                    (
-                        tool=${shQuote(CLI)}
-                        previous=${'$'}(timeout 15 "${'$'}tool" config get keybox.enabled 2>/dev/null) || exit 1
-                        case "${'$'}previous" in true|false) ;; *) exit 1;; esac
-                        timeout 15 "${'$'}tool" config set keybox.enabled false >/dev/null 2>&1 || exit 1
-                        if timeout 60 "${'$'}tool" keybox set-custom ${shQuote(file.absolutePath)} >/dev/null 2>&1; then
-                            mkdir -p /data/adb/tricky_store 2>/dev/null
-                            : > /data/adb/tricky_store/.keybox-user-managed
-                            exit 0
-                        fi
-                        timeout 15 "${'$'}tool" config set keybox.enabled "${'$'}previous" >/dev/null 2>&1
-                        exit 1
-                    )
-                """.trimIndent(),
-            ).to(ArrayList<String>(), ArrayList<String>()).exec().isSuccess
+            // Only fixed `stage=...` markers may leave the script, so the caller can say
+            // *which* step failed without exposing keybox bytes.
+            val script = buildString {
+                append("(\n")
+                append(taResolveShell())
+                append("if [ -z \"\$tool\" ]; then echo \"stage=ta-missing\"; exit 20; fi\n")
+                append("command -v timeout >/dev/null 2>&1 || { echo \"stage=no-timeout\"; exit 19; }\n")
+                append("previous=\$(timeout 15 \"\$tool\" config get keybox.enabled 2>/dev/null) || { echo \"stage=config-get\"; exit 21; }\n")
+                append("case \"\$previous\" in true|false) ;; *) echo \"stage=config-invalid\"; exit 22 ;; esac\n")
+                append("timeout 15 \"\$tool\" config set keybox.enabled false >/dev/null 2>&1 || { echo \"stage=config-set-off\"; exit 23; }\n")
+                append("if timeout 60 \"\$tool\" keybox set-custom ${shQuote(file.absolutePath)} >/dev/null 2>&1; then\n")
+                append("    mkdir -p /data/adb/tricky_store 2>/dev/null\n")
+                append("    : > /data/adb/tricky_store/.keybox-user-managed 2>/dev/null || { echo \"stage=marker\"; exit 24; }\n")
+                append("    exit 0\n")
+                append("fi\n")
+                // 失败要把 keybox.enabled 还原；成功则保持 false，防止 ta-enhanced 自己的
+                // 后台换箱任务把用户刚签发的箱子覆盖掉（它不看 .keybox-user-managed）。
+                append("timeout 15 \"\$tool\" config set keybox.enabled \"\$previous\" >/dev/null 2>&1\n")
+                append("echo \"stage=set-custom\"\n")
+                append("exit 25\n")
+                append(")\n")
+            }
+            val stage = runShellStage(shell, script) ?: return@withContext "job"
+            if (stage.isEmpty()) null else stage
         } finally { file.delete() }
     }
 
@@ -681,32 +753,51 @@ internal object KeyboxPoolRepository {
      * （uid 1017、0600），不是 `/data/adb/tricky_store` 里的副本。这里按 service.sh
      * 同一套原子写/属主规则写，写完立刻生效，不等 15 秒对账。
      */
-    internal suspend fun installOmkCopy(context: Context, xml: ByteArray): Boolean = withContext(Dispatchers.IO) {
+    internal suspend fun installOmkCopy(context: Context, xml: ByteArray): String? = withContext(Dispatchers.IO) {
         val shell = awaitRootShell()
-        check(shell.isRoot)
-        val file = File.createTempFile("keybox_omk_", ".xml", context.cacheDir)
+        if (!shell.isRoot) return@withContext "no-root"
+        val file = runCatching { File.createTempFile("keybox_omk_", ".xml", context.cacheDir) }
+            .getOrNull() ?: return@withContext "temp-file"
         try {
-            check(file.setReadable(false, false) && file.setWritable(false, false))
-            check(file.setReadable(true, true) && file.setWritable(true, true))
-            file.writeBytes(xml)
-            shell.newJob().add(
-                """
-                    (
-                        src=${shQuote(file.absolutePath)}
-                        carrier=/data/adb/tricky_store/keybox-omk.xml
-                        target=/data/misc/keystore/omk/keybox.xml
-                        mkdir -p /data/misc/keystore/omk 2>/dev/null || exit 1
-                        cp -f "${'$'}src" "${'$'}carrier" || exit 1
-                        chmod 644 "${'$'}carrier" || exit 1
-                        tmp=/data/misc/keystore/omk/.keybox.xml.tmp.$$
-                        cp -f "${'$'}src" "${'$'}tmp" || exit 1
-                        chown 1017:1017 "${'$'}tmp" || { rm -f "${'$'}tmp"; exit 1; }
-                        chmod 0600 "${'$'}tmp" || { rm -f "${'$'}tmp"; exit 1; }
-                        mv -f "${'$'}tmp" "${'$'}target" || { rm -f "${'$'}tmp"; exit 1; }
-                        exit 0
-                    )
-                """.trimIndent(),
-            ).to(ArrayList<String>(), ArrayList<String>()).exec().isSuccess
+            val prepared = runCatching {
+                file.setReadable(false, false) && file.setWritable(false, false) &&
+                    file.setReadable(true, true) && file.setWritable(true, true) &&
+                    run { file.writeBytes(xml); true }
+            }.getOrDefault(false)
+            if (!prepared) return@withContext "temp-file"
+            val script = buildString {
+                append("(\n")
+                append("src=${shQuote(file.absolutePath)}\n")
+                append("carrier=/data/adb/tricky_store/keybox-omk.xml\n")
+                append("target=/data/misc/keystore/omk/keybox.xml\n")
+                append("mkdir -p /data/misc/keystore/omk 2>/dev/null || { echo \"stage=mkdir\"; exit 31; }\n")
+                append("cp -f \"\$src\" \"\$carrier\" || { echo \"stage=cp-carrier\"; exit 32; }\n")
+                append("chmod 644 \"\$carrier\" || { echo \"stage=chmod-carrier\"; exit 33; }\n")
+                append("tmp=/data/misc/keystore/omk/.keybox.xml.tmp.\$\$\n")
+                append("cp -f \"\$src\" \"\$tmp\" || { echo \"stage=cp-tmp\"; exit 34; }\n")
+                append("chown 1017:1017 \"\$tmp\" || { rm -f \"\$tmp\"; echo \"stage=chown\"; exit 35; }\n")
+                append("chmod 0600 \"\$tmp\" || { rm -f \"\$tmp\"; echo \"stage=chmod\"; exit 36; }\n")
+                append("mv -f \"\$tmp\" \"\$target\" || { rm -f \"\$tmp\"; echo \"stage=mv\"; exit 37; }\n")
+                append("exit 0\n")
+                append(")\n")
+            }
+            val stage = runShellStage(shell, script) ?: return@withContext "job"
+            if (stage.isEmpty()) null else stage
         } finally { file.delete() }
+    }
+
+    /**
+     * Run a fixed shell script and return the `stage=...` token it printed on failure.
+     * Returns `""` on success and `null` when the job could not be observed at all.
+     * Never returns command output beyond our own fixed stage marker.
+     */
+    private fun runShellStage(shell: Shell, script: String): String? {
+        val out = ArrayList<String>()
+        val err = ArrayList<String>()
+        val result = runCatching { shell.newJob().add(script).to(out, err).exec() }.getOrNull()
+            ?: return null
+        if (result.isSuccess) return ""
+        val marker = (out + err).asReversed().firstOrNull { it.trim().startsWith("stage=") }
+        return marker?.trim()?.removePrefix("stage=")?.takeIf { it.isNotEmpty() } ?: "job"
     }
 }

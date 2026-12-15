@@ -12,6 +12,7 @@ import androidx.webkit.WebViewAssetLoader
 import com.topjohnwu.superuser.ShellUtils
 import me.weishu.kernelsu.R
 import me.weishu.kernelsu.ui.screen.tools.KeyboxAutoUpdater
+import me.weishu.kernelsu.ui.screen.tools.KeyboxPoolRepository
 import me.weishu.kernelsu.ui.util.KeyboxCloudIssue
 import me.weishu.kernelsu.ui.util.awaitRootShell
 import org.json.JSONObject
@@ -129,11 +130,26 @@ class KeyboxWebUIActivity : Activity() {
             is KeyboxCloudIssue.Result.Skipped -> JSONObject().put("ok", false)
                 .put("message", getString(result.skip.label))
             is KeyboxCloudIssue.Result.Failed -> JSONObject().put("ok", false)
-                .put(
-                    "message",
-                    if (result.reason == "no-candidate") getString(R.string.keybox_web_no_candidate)
-                    else getString(R.string.keybox_web_failed),
-                ).also { android.util.Log.e("KeyboxWebUI", "issue failed: ${result.reason}") }
+                .put("message", failureMessage(result.reason))
+                .also { android.util.Log.e("KeyboxWebUI", "issue failed: ${result.reason}") }
+        }
+    }
+
+    /**
+     * 把 [KeyboxCloudIssue.Result.Failed] 的固定失败码映射成页面文案。
+     * 原因码只含阶段名（`carrier:set-custom`、`omk:chown` 等），不含密钥材料。
+     */
+    private fun failureMessage(reason: String): String {
+        val stage = reason.substringAfter(':', missingDelimiterValue = reason)
+        return when {
+            reason == "no-candidate" -> getString(R.string.keybox_web_no_candidate)
+            stage == "no-root" -> getString(R.string.keybox_web_gate_no_root)
+            stage == "stale-candidate" -> getString(R.string.keybox_web_failed_stale)
+            stage == "ta-missing" -> getString(R.string.keybox_web_failed_ta)
+            stage == "set-custom" -> getString(R.string.keybox_web_failed_verify)
+            reason.startsWith("omk:") -> getString(R.string.keybox_web_failed_omk)
+            stage.startsWith("config-") -> getString(R.string.keybox_web_failed_config)
+            else -> getString(R.string.keybox_web_failed)
         }
     }
 
@@ -161,9 +177,9 @@ class KeyboxWebUIActivity : Activity() {
         val last = run("cat /data/adb/tricky_store/.keybox-feed.last-install 2>/dev/null")
         val omk = run("[ -f /data/misc/keystore/omk/keybox.xml ] && echo 1 || echo 0")
         val tee = run("[ -d /data/adb/tricky_store/engine ] && echo 1 || echo 0")
-        val ta = run("for t in /data/adb/.xudc_secure/ta-enhanced/bin/ta-enhanced " +
-            "/data/adb/ksu/builtin/TA_enhanced/bin/arm64-v8a/ta-enhanced; do " +
-            "[ -x \"\$t\" ] && { echo \"\$t\"; break; }; done")
+        // 与 engineconf.sh、写入路径共用同一套候选；只认前两条会在 TA 装在模块
+        // 目录或尚未 stage 时把健康度显示成“—”。
+        val ta = run(KeyboxPoolRepository.taResolveCommand())
         val health = if (ta.isNotEmpty()) run("\"$ta\" keybox health 2>/dev/null | head -n1") else ""
         val healthFields = health.split(Regex("\\s+")).filter { it.isNotEmpty() }
         val days = healthFields.getOrNull(1) ?: "—"
