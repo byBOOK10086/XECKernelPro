@@ -59,6 +59,80 @@ class KeyboxPoolRepositoryTest {
         return Base64.decode(body, Base64.DEFAULT)
     }
 
+    private fun ecPrivateKeyDerOf(xml: String): ByteArray {
+        val block = Regex("-----BEGIN EC PRIVATE KEY-----(.*?)-----END EC PRIVATE KEY-----", RegexOption.DOT_MATCHES_ALL)
+            .find(xml)
+        assertNotNull("expected an SEC1 EC private key block", block)
+        val body = block!!.groupValues[1].filterNot { it.isWhitespace() }
+        return Base64.decode(body, Base64.DEFAULT)
+    }
+
+    private val curveMarker = byteArrayOf(
+        0xA0.toByte(), 0x0A, 0x06, 0x08, 0x2A, 0x86.toByte(), 0x48,
+        0xCE.toByte(), 0x3D, 0x03, 0x01, 0x07,
+    )
+
+    private fun containsCurveMarker(der: ByteArray): Boolean = der.indices.any { i ->
+        i + curveMarker.size <= der.size && curveMarker.indices.all { der[i + it] == curveMarker[it] }
+    }
+
+    private fun derBodyOffset(der: ByteArray): Int {
+        val first = der[1].toInt() and 0xFF
+        return 2 + if (first < 128) 0 else (first and 0x7F)
+    }
+
+    private fun derEndOffset(der: ByteArray, offset: Int): Int {
+        val first = der[offset + 1].toInt() and 0xFF
+        val body = offset + 2 + if (first < 128) 0 else (first and 0x7F)
+        var length = first
+        if (first >= 128) {
+            length = 0
+            for (i in offset + 2 until body) length = (length shl 8) or (der[i].toInt() and 0xFF)
+        }
+        return body + length
+    }
+
+    private fun tlv(tag: Int, body: ByteArray): ByteArray {
+        val out = ArrayList<Byte>()
+        out.add(tag.toByte())
+        if (body.size < 128) {
+            out.add(body.size.toByte())
+        } else {
+            val octets = ArrayList<Byte>()
+            var length = body.size
+            while (length > 0) {
+                octets.add(0, (length and 0xFF).toByte())
+                length = length ushr 8
+            }
+            out.add((0x80 or octets.size).toByte())
+            out.addAll(octets)
+        }
+        body.forEach { out.add(it) }
+        return out.toByteArray()
+    }
+
+    /** SEC1 去掉 `[0] parameters` 后剩下的内容（version + privateKey 等）。 */
+    private fun sec1KeyPrefix(sec1: ByteArray): ByteArray {
+        val body = derBodyOffset(sec1)
+        val keyEnd = derEndOffset(sec1, derEndOffset(sec1, body))
+        return sec1.copyOfRange(body, keyEnd)
+    }
+
+    private fun stripCurveParameters(sec1: ByteArray): ByteArray {
+        val body = sec1.copyOfRange(derBodyOffset(sec1), derEndOffset(sec1, 0))
+        val index = body.indices.firstOrNull { i ->
+            i + curveMarker.size <= body.size && curveMarker.indices.all { body[i + it] == curveMarker[it] }
+        }
+        assertNotNull("fixture must carry named-curve parameters", index)
+        val cleaned = body.copyOfRange(0, index!!) + body.copyOfRange(index + curveMarker.size, body.size)
+        return tlv(0x30, cleaned)
+    }
+
+    private fun ecPem(der: ByteArray): String =
+        "-----BEGIN EC PRIVATE KEY-----\n" +
+            Base64.encodeToString(der, Base64.NO_WRAP).chunked(64).joinToString("\n") +
+            "\n-----END EC PRIVATE KEY-----"
+
     /** 私钥能对固定挑战签名、叶证书公钥能验签，说明配对没被格式转换破坏。 */
     private fun assertKeyMatchesLeaf(xml: String) {
         val cert = certOf(xml)
@@ -124,6 +198,40 @@ class KeyboxPoolRepositoryTest {
         val text = stripped!!.toString(Charsets.UTF_8)
         assertFalse(text.contains("algorithm=\"rsa\""))
         assertEquals(1, Regex("<Key\\s").findAll(text).count())
+        assertTrue("bundled PKCS#8 must be converted for OMK", text.contains("BEGIN EC PRIVATE KEY"))
+        assertFalse(text.contains("BEGIN PRIVATE KEY"))
+    }
+
+    @Test
+    fun bundledPkcs8BecomesOmkSec1WithCurveParameters() {
+        val rawXml = bundledKeybox().toString(Charsets.UTF_8)
+        val originalPkcs8 = privateKeyDerOf(rawXml)
+        val sec1Xml = KeyboxPoolRepository.ecOnlySec1Xml(bundledKeybox())
+        assertNotNull(sec1Xml)
+        val text = sec1Xml!!.toString(Charsets.UTF_8)
+        val sec1 = ecPrivateKeyDerOf(text)
+        assertTrue("OMK requires SEC1 [0] named-curve parameters", containsCurveMarker(sec1))
+        // 私钥材料必须逐字节保留（version + privateKey 两段）。
+        val inner = pkcs8InnerPrivateKey(originalPkcs8)
+        assertArrayEquals(sec1KeyPrefix(inner), sec1KeyPrefix(sec1))
+    }
+
+    @Test
+    fun sec1WithoutCurveParametersGetsThemRestored() {
+        val fixture = omkFixture()
+        assumeTrue("repository keybox-omk.xml fixture not found", fixture != null)
+        val originalXml = fixture!!.readText(Charsets.UTF_8)
+        val originalSec1 = ecPrivateKeyDerOf(originalXml)
+        assertTrue(containsCurveMarker(originalSec1))
+        val noParams = ecPem(stripCurveParameters(originalSec1))
+        val strippedXml = originalXml.replace(
+            Regex("(?s)-----BEGIN EC PRIVATE KEY-----.*?-----END EC PRIVATE KEY-----"),
+            noParams,
+        )
+        val out = KeyboxPoolRepository.ecOnlySec1Xml(strippedXml.toByteArray(Charsets.UTF_8))
+        assertNotNull(out)
+        val restored = ecPrivateKeyDerOf(out!!.toString(Charsets.UTF_8))
+        assertArrayEquals("missing SEC1 parameters must be restored from the leaf certificate", originalSec1, restored)
     }
 
     @Test
@@ -155,5 +263,13 @@ class KeyboxPoolRepositoryTest {
             KeyboxPoolRepository.applyDetailed(RuntimeEnvironment.getApplication(), candidate)
         }
         assertEquals("stale-candidate", failure)
+    }
+
+    /** PKCS#8 PrivateKeyInfo 里的 ECPrivateKey 原始 SEC1 字节。 */
+    private fun pkcs8InnerPrivateKey(pkcs8: ByteArray): ByteArray {
+        val content = derBodyOffset(pkcs8)
+        val afterVersion = derEndOffset(pkcs8, content)
+        val afterAlgorithm = derEndOffset(pkcs8, afterVersion)
+        return pkcs8.copyOfRange(derBodyOffset(pkcs8.copyOfRange(afterAlgorithm, pkcs8.size)) + afterAlgorithm, derEndOffset(pkcs8, afterAlgorithm))
     }
 }

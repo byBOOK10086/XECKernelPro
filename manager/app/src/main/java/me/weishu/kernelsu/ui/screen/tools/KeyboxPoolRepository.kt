@@ -502,7 +502,17 @@ internal object KeyboxPoolRepository {
         serializer.setOutput(writer)
         fun emit(node: Node) {
             serializer.startTag(null, node.name)
-            node.attrs.forEach { (name, value) -> serializer.attribute(null, name, value) }
+            node.attrs.forEach { (name, value) ->
+                // Downstream writers match algorithm="ec"/"ecdsa"/"rsa" literally;
+                // validation already folded the value, so serialise the folded form
+                // instead of preserving a legal-but-unmatched "ECDSA"/"RSA".
+                val folded = if (node.name == "Key" && name == "algorithm") {
+                    value.lowercase(java.util.Locale.ROOT)
+                } else {
+                    value
+                }
+                serializer.attribute(null, name, folded)
+            }
             if (node.text.isNotBlank()) serializer.text(node.text.toString())
             node.children.forEach { emit(it) }
             serializer.endTag(null, node.name)
@@ -632,14 +642,26 @@ internal object KeyboxPoolRepository {
         return normalizeEcPrivateKey(ecOnly).toByteArray(Charsets.UTF_8)
     }
 
-    /** 只剥 RSA，保持原 SEC1 私钥格式；给 OMK 真源用。 */
+    /**
+     * 剥掉 RSA 并把 EC 私钥统一成 OMK 1.3.0 能导入的 SEC1（带 named-curve
+     * `[0] parameters`）；给 OMK 真源用。
+     *
+     * 云端池的 EC 私钥本来就是带参数的 SEC1，但随包/本地/用户导入的候选是
+     * PKCS#8。OMK 的 keybox 导入器只调 `import_sec1_private_key`，收到 PKCS#8
+     * 会退回旧箱或 AOSP 模板，所以这里不能只删 RSA，必须把 PKCS#8 还原成带曲线
+     * 参数的 SEC1；反过来，缺参数的 SEC1 也要补回参数。
+     */
     internal fun ecOnlySec1Xml(xml: ByteArray): ByteArray? {
         val text = xml.toString(Charsets.UTF_8)
-        if (!text.contains("algorithm=\"rsa\"")) {
-            return if (text.contains("algorithm=\"ec")) xml else null
+        val ecOnly = if (!text.contains("algorithm=\"rsa\"")) {
+            if (!text.contains("algorithm=\"ec")) return null
+            text
+        } else {
+            val stripped = Regex("(?s)<Key\\s+algorithm=\"rsa\"[^>]*>.*?</Key>").replace(text, "")
+            if (!stripped.contains("algorithm=\"ec")) return null
+            stripped
         }
-        val stripped = Regex("(?s)<Key\\s+algorithm=\"rsa\"[^>]*>.*?</Key>").replace(text, "")
-        return if (stripped.contains("algorithm=\"ec")) stripped.toByteArray(Charsets.UTF_8) else null
+        return normalizeEcPrivateKeySec1(ecOnly).toByteArray(Charsets.UTF_8)
     }
 
     /**
@@ -649,7 +671,7 @@ internal object KeyboxPoolRepository {
      * 拼出 PKCS#8 外壳，避免“私钥存在但无法匹配”导致整个 Apply 失败。
      */
     private fun normalizeEcPrivateKey(xml: String): String {
-        val keyBlock = Regex("(?s)<Key\\s+algorithm=\"ecdsa\">.*?</Key>").find(xml) ?: return xml
+        val keyBlock = Regex("(?s)<Key\\s+algorithm=\"ec(?:dsa)?\">.*?</Key>").find(xml) ?: return xml
         val privateKey = Regex("(?s)(<PrivateKey[^>]*>)(.*?)(</PrivateKey>)").find(keyBlock.value) ?: return xml
         val pemText = privateKey.groupValues[2]
         if (pemText.contains("BEGIN PRIVATE KEY") || !pemText.contains("BEGIN EC PRIVATE KEY")) return xml
@@ -696,6 +718,63 @@ internal object KeyboxPoolRepository {
         if (index == null) return sec1
         val cleaned = body.copyOfRange(0, index) + body.copyOfRange(index + marker.size, body.size)
         return der(0x30, cleaned)
+    }
+
+    /**
+     * 把 EC 私钥统一成 OMK 要求的 SEC1：`ECPrivateKey` 必须带 `[0] parameters`
+     * （named-curve OID）。PKCS#8 输入取内层 SEC1 并按叶证书 SPKI 补回曲线参数；
+     * 带参数的 SEC1 原样保留。
+     */
+    private fun normalizeEcPrivateKeySec1(xml: String): String {
+        val keyBlock = Regex("(?s)<Key\\s+algorithm=\"ec(?:dsa)?\">.*?</Key>").find(xml) ?: return xml
+        val privateKey = Regex("(?s)(<PrivateKey[^>]*>)(.*?)(</PrivateKey>)").find(keyBlock.value) ?: return xml
+        val pemText = privateKey.groupValues[2]
+        val isPkcs8 = pemText.contains("BEGIN PRIVATE KEY")
+        val isSec1 = pemText.contains("BEGIN EC PRIVATE KEY")
+        if (!isPkcs8 && !isSec1) return xml
+        val certificate = Regex("(?s)<Certificate\\s+[^>]*>(.*?)</Certificate>").find(keyBlock.value) ?: return xml
+        return runCatching {
+            val cert = CertificateFactory.getInstance("X.509")
+                .generateCertificate(pem(certificate.groupValues[1]).inputStream()) as X509Certificate
+            val encoded = pem(pemText)
+            val sec1 = if (isPkcs8) sec1FromPkcs8(encoded, cert) else withCurveParameters(encoded, cert)
+            if (sec1.contentEquals(encoded)) return@runCatching xml
+            val wrapped = "-----BEGIN EC PRIVATE KEY-----\n" +
+                Base64.encodeToString(sec1, Base64.NO_WRAP).chunked(64).joinToString("\n") +
+                "\n-----END EC PRIVATE KEY-----"
+            xml.replace(privateKey.value, privateKey.groupValues[1] + "\n" + wrapped + "\n" + privateKey.groupValues[3])
+        }.getOrDefault(xml)
+    }
+
+    /** 从 PKCS#8 PrivateKeyInfo 取出内层 ECPrivateKey，并保证带 `[0] parameters`。 */
+    private fun sec1FromPkcs8(pkcs8: ByteArray, cert: X509Certificate): ByteArray {
+        val contentStart = derBody(pkcs8, 0)
+        val afterVersion = derEnd(pkcs8, contentStart)
+        val afterAlgorithm = derEnd(pkcs8, afterVersion)
+        val keyStart = derBody(pkcs8, afterAlgorithm)
+        val keyEnd = derEnd(pkcs8, afterAlgorithm)
+        return withCurveParameters(pkcs8.copyOfRange(keyStart, keyEnd), cert)
+    }
+
+    /** 给 SEC1 `ECPrivateKey` 补上 `[0] parameters`；已有参数时原样返回。 */
+    private fun withCurveParameters(sec1: ByteArray, cert: X509Certificate): ByteArray {
+        val bodyStart = derBody(sec1, 0)
+        val bodyEnd = derEnd(sec1, 0)
+        val keyEnd = derEnd(sec1, derEnd(sec1, bodyStart))
+        if (keyEnd < bodyEnd && (sec1[keyEnd].toInt() and 0xFF) == 0xA0) return sec1
+        val params = curveParameters(cert)
+        return der(0x30, sec1.copyOfRange(bodyStart, keyEnd) + params + sec1.copyOfRange(keyEnd, bodyEnd))
+    }
+
+    /** 叶证书 SubjectPublicKeyInfo 里 id-ecPublicKey 之后的曲线 OID，包成 `[0] EXPLICIT`。 */
+    private fun curveParameters(cert: X509Certificate): ByteArray {
+        val spki = cert.publicKey.encoded
+        val algorithmStart = derBody(spki, 0)
+        val algorithmEnd = derEnd(spki, algorithmStart)
+        val algorithmBody = derBody(spki, algorithmStart)
+        val keyTypeEnd = derEnd(spki, algorithmBody)
+        check(keyTypeEnd < algorithmEnd) { "EC certificate has no named-curve parameter" }
+        return der(0xA0, spki.copyOfRange(keyTypeEnd, algorithmEnd))
     }
 
     /**
