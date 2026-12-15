@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""XECKernel Pro 官网生成器
+"""XECKernel Ultra 官网生成器
 输入: _scratch/releases_all.json (GitHub releases 全量，可用 XEC_RELEASES_JSON 覆盖) + OpenList /gki 实时列表
 输出: server/www/index.html (单文件站点, 数据内嵌；可用 XEC_SITE_OUT 覆盖)
 """
@@ -18,13 +18,17 @@ ADMIN = (os.environ.get("XEC_OPENLIST_USER", "admin").strip(),
          os.environ.get("XEC_OPENLIST_PASS", "").strip())
 GKI_DIRS = [
     ("android12-5.10", "Android 12", "5.10"),
+    ("android13-5.10", "Android 13", "5.10"),
     ("android13-5.15", "Android 13", "5.15"),
+    ("android14-5.15", "Android 14", "5.15"),
     ("android14-6.1", "Android 14", "6.1"),
     ("android15-6.6", "Android 15", "6.6"),
     ("android16-6.12", "Android 16", "6.12"),
 ]
-KMI_KERNEL = {"android12-5.10": "5.10", "android13-5.15": "5.15",
-              "android14-6.1": "6.1", "android15-6.6": "6.6", "android16-6.12": "6.12"}
+KMI_KERNEL = {"android12-5.10": "5.10", "android13-5.10": "5.10",
+              "android13-5.15": "5.15", "android14-5.15": "5.15",
+              "android14-6.1": "6.1", "android15-6.6": "6.6",
+              "android16-6.12": "6.12"}
 
 # 团队成员 QQ（用于从 QQ 头像 CDN 实时取头像；留空 = 继续用本地 assets/avN.jpg）。
 # QQ 头像接口只认 QQ 号，不认昵称——要“全部对接”，把每个人的 QQ 号补进这张表即可。
@@ -193,6 +197,7 @@ def main():
         "__APK_SIZE__": f"{apk_bytes / 1048576:.2f}",
         "__APK_FILE__": apk_name,
         "__N_REL__": str(len(normal)),
+        "__N_GKI_REL__": str(len(rel) - len(normal)),
         "__N_PKGS__": str(total_pkgs),
         "__N_KMI__": str(len(gki)),
         "__ANN_FIRST__": str(n_ann),
@@ -217,8 +222,8 @@ TEMPLATE = r"""<!DOCTYPE html>
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0b0e16" media="(prefers-color-scheme: dark)">
-<title>XECKernel Pro — 内核级 Root 方案</title>
-<meta name="description" content="XECKernel Pro：基于KernelSU开发的内核级方案，旨在做到更稳定，更实用的管理器。">
+<title>XECKernel Ultra — 内核级 Root 与 TEE 引擎</title>
+<meta name="description" content="XECKernel Ultra：内核级 Root，以 Oh My Keymint + TA_enhanced TEE 引擎为核心，内置密钥箱池与证明一致性；内核、守护与管理器从源码构建。">
 <link rel="icon" type="image/webp" href="assets/logo.webp">
 <style>
 :root{
@@ -305,6 +310,7 @@ section.alt{background:var(--bg-soft)}
 
 /* cards */
 .cards{display:grid;grid-template-columns:repeat(3,1fr);gap:20px}
+.engine-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:20px}
 .card{background:var(--card);border:1px solid var(--border);border-radius:16px;padding:26px;box-shadow:var(--shadow);
   transition:.22s;display:flex;flex-direction:column}
 .card:hover{box-shadow:var(--shadow-hover);transform:translateY(-3px);border-color:color-mix(in srgb,var(--acc) 30%,var(--border))}
@@ -418,7 +424,7 @@ footer p{margin:4px 0}
 .reveal.on{opacity:1;transform:none}
 
 @media (max-width:860px){
-  .cards,.grid2,.repo-grid{grid-template-columns:1fr}
+  .cards,.engine-grid,.grid2,.repo-grid{grid-template-columns:1fr}
   #build-table .bsum{display:none}
   .ptier{flex-direction:column;align-items:stretch}
   .ptier.t1,.ptier.t2,.ptier.t3{max-width:430px}
@@ -459,8 +465,9 @@ footer p{margin:4px 0}
 
 <header>
   <nav class="nav">
-    <a class="brand" href="#top"><img src="assets/logo.webp" alt="logo"><span>XECKernel&nbsp;<b>Pro</b></span></a>
+    <a class="brand" href="#top"><img src="assets/logo.webp" alt="logo"><span>XECKernel&nbsp;<b>Ultra</b></span></a>
     <div class="links">
+      <a href="#engine">引擎</a>
       <a href="#products">产品</a>
       <a href="#announce">更新公告</a>
       <a href="#allbuilds">全部版本</a>
@@ -474,6 +481,7 @@ footer p{margin:4px 0}
 </header>
 
 <div class="mobile-menu" id="mobile-menu">
+  <a href="#engine">引擎</a>
   <a href="#products">产品</a>
   <a href="#announce">更新公告</a>
   <a href="#allbuilds">全部版本</a>
@@ -488,20 +496,58 @@ footer p{margin:4px 0}
 <!-- ======================== 主页介绍 ======================== -->
 <div class="hero wrap">
   <span class="badge"><span class="dot"></span>最新版本&nbsp;__LATEST_TAG__&nbsp;·&nbsp;__LATEST_DATE__</span>
-  <h1>XECKernel <span class="grad">Pro</span></h1>
-  <p class="tagline">XECKernel Pro：基于KernelSU开发的内核级方案，旨在做到更稳定，更实用的管理器</p>
+  <h1>XECKernel <span class="grad">Ultra</span></h1>
+  <p class="tagline">内核级 Root，以 TEE 引擎为核心：Oh My Keymint + TA_enhanced、密钥箱池与证明一致性；内核、守护与管理器全部从源码构建。</p>
   <div class="cta">
     <a class="btn btn-pri" href="__APK_CN__">⬇&nbsp;下载最新版管理器</a>
+    <a class="btn btn-gho" href="#engine">了解引擎</a>
     <a class="btn btn-gho" href="https://github.com/byBOOK10086/XECKernelPro" target="_blank" rel="noopener">GitHub 仓库</a>
   </div>
   <p class="dl-hint">国内直链 __APK_SIZE__ MB（arm64）· 也可从 <a href="__APK_GH__" target="_blank" rel="noopener">GitHub Releases</a> 下载</p>
   <div class="stats reveal">
     <div><b>__N_REL__</b><span>个正式版本</span></div>
     <div><b>__N_PKGS__</b><span>个 GKI 内核包</span></div>
-    <div><b>__N_KMI__</b><span>大 KMI 全覆盖</span></div>
+    <div><b>__N_KMI__</b><span>大 GKI KMI 镜像</span></div>
     <div><b>8</b><span>个 KMI 的 LKM 支持</span></div>
   </div>
 </div>
+
+<!-- ======================== 引擎 ======================== -->
+<section id="engine">
+  <div class="wrap">
+    <div class="sec-head reveal">
+      <div class="kicker">Engine First</div>
+      <h2>TEE 引擎，而不是附带功能</h2>
+      <p>内置运行期引擎是 Oh My Keymint（OMK）与 TA_enhanced。它由 <code>xudc</code> 内置树带到设备，注入 <code>keystore2</code>，再与密钥箱池、检测路由和启动状态视图对齐。</p>
+    </div>
+    <div class="engine-grid">
+      <div class="card reveal">
+        <span class="tag">核心引擎</span>
+        <h3>Oh My Keymint + TA_enhanced</h3>
+        <div class="meta">OMK 1.3.0 原样载荷 · TA 源码构建 · 嵌入 xudc 内置树</div>
+        <p><code>tricky_store</code> 内置树携带 OMK 的 <code>keymint</code>/<code>inject</code>/<code>daemon</code>，<code>TA_enhanced</code> 携带 <code>ta-enhanced</code> 与 <code>resetprop-rs</code>。管理器提供引擎健康、诊断、重启/修复与 WebUI；已有第三方 TEE 引擎不再阻止密钥箱签发或引擎启动。</p>
+      </div>
+      <div class="card reveal">
+        <span class="tag green">Keybox</span>
+        <h3>密钥箱池与云端签发</h3>
+        <div class="meta">内置箱 · 设备已有箱 · 国内镜像 · 完整校验</div>
+        <p>汇总内置、设备上已有与云端箱子，校验结构、链签名、私钥配对、有效期、Google 根与吊销；载体用 PKCS#8，OMK 用 EC-only SEC1。支持立即拉取签发与定时刷新，随包池以长期回退箱收尾。</p>
+      </div>
+      <div class="card reveal">
+        <span class="tag violet">证明一致性</span>
+        <h3>bootstate、路由与加固</h3>
+        <div class="meta">属性 / cmdline / bootconfig 同源 · 检测项按箱子健康度路由</div>
+        <p>启动状态伪装与证明声明对齐；只有选中的箱子通过链/根/有效期检查，检测工具才会被路由进引擎，否则移除而不是递出坏证明。源码构建还隐藏 late-load/file-SID 符号并强制关闭安全模式。</p>
+      </div>
+      <div class="card reveal">
+        <span class="tag">边界</span>
+        <h3>不承诺“过全检测”</h3>
+        <div class="meta">软件 KeyMint / 证明引擎，不是硬件 TEE</div>
+        <p>OMK 不修复厂商 RPMB/SOTER，内置链路不带 SOTER 中继；解锁的 bootloader 仍然是解锁设备，SOTER/银行类检查仍可能察觉环境。当前源码改动仍需真机验证，详见仓库的 Maple 3.5.2 审查与复测清单。</p>
+      </div>
+    </div>
+  </div>
+</section>
 
 <!-- ======================== 产品 ======================== -->
 <section id="products" class="alt">
@@ -509,14 +555,14 @@ footer p{margin:4px 0}
     <div class="sec-head reveal">
       <div class="kicker">Products</div>
       <h2>产品</h2>
-      <p>管理器的所有版本下载地址</p>
+      <p>管理器与 GKI 内核的下载入口</p>
     </div>
     <div class="cards">
       <div class="card reveal">
         <span class="tag">最新版本</span>
-        <h3>XECKernel Pro 管理器</h3>
+        <h3>XECKernel Ultra 管理器</h3>
         <div class="meta">__LATEST_TAG__ · __LATEST_DATE__ · __APK_SIZE__ MB · arm64-v8a</div>
-        <p>一体化 Root 管理器：内核 / LKM 双形态，模块仓库与上传分享，TEE 状态看板，超级密钥安全锁，主题商店与液态玻璃 UI。</p>
+        <p>一体化 Root 管理器：内核 / LKM 双形态，内置 OMK TEE 引擎与 Keybox 签发，模块仓库与上传分享，XEC Score，主题商店与液态玻璃 UI。</p>
         <div class="acts">
           <a class="btn btn-pri btn-sm" href="__APK_CN__">国内直链下载</a>
           <a class="btn btn-gho btn-sm" href="__APK_GH__" target="_blank" rel="noopener">GitHub</a>
@@ -526,7 +572,7 @@ footer p{margin:4px 0}
         <span class="tag violet">持续更新</span>
         <h3>GKI 内核卡刷包</h3>
         <div class="meta">__N_KMI__ 大 KMI · __N_PKGS__ 个构建</div>
-        <p>内置 Root 与 SUSFS 的 GKI 2.0 内核，AnyKernel3 卡刷包 Recovery 直刷，支持 Android 12 – 16（内核 5.10 – 6.12），按 <code>uname -r</code> 选包。</p>
+        <p>内置 Root 与 SUSFS 的 GKI 2.0 内核，AnyKernel3 卡刷包 Recovery 直刷，覆盖 Android 12 – 16（内核 5.10 – 6.12，共 __N_KMI__ 个 KMI），按 <code>uname -r</code> 选包。</p>
         <div class="acts">
           <a class="btn btn-gho btn-sm" href="#gki">前往下载</a>
         </div>
@@ -563,7 +609,7 @@ footer p{margin:4px 0}
         </table>
       </div>
     </div>
-    <p style="text-align:center;margin-top:18px;font-size:13.5px"><a href="https://github.com/byBOOK10086/XECKernelPro/releases" target="_blank" rel="noopener">在 GitHub 查看全部 __N_REL__ 个正式版本与 10 个 GKI 内核内测版 →</a></p>
+    <p style="text-align:center;margin-top:18px;font-size:13.5px"><a href="https://github.com/byBOOK10086/XECKernelPro/releases" target="_blank" rel="noopener">在 GitHub 查看全部 __N_REL__ 个正式版本与 __N_GKI_REL__ 个 GKI 内核构建记录 →</a></p>
   </div>
 </section>
 
@@ -672,7 +718,7 @@ footer p{margin:4px 0}
 
     <div class="dev-group reveal" style="max-width:920px;margin:24px auto 0">
       <h4>致谢</h4>
-      <div class="names"><span>tiann/KernelSU（weishu）</span><span>TEESimulator-RS</span><span>Tricky Addon</span><span>susfs4ksu</span><span>HMA-OSS</span><span>GhostLock</span><span>KPatch-Next</span><span>LSPosed</span></div>
+      <div class="names"><span>tiann/KernelSU（weishu）</span><span>Oh My Keymint</span><span>TA_enhanced</span><span>TEESimulator-RS</span><span>Tricky Addon</span><span>susfs4ksu</span><span>HMA-OSS</span><span>GhostLock</span><span>KPatch-Next</span><span>LSPosed</span></div>
     </div>
     <div class="qun reveal">官方交流群：941895988</div>
   </div>
@@ -689,12 +735,12 @@ footer p{margin:4px 0}
     <div class="repo-grid">
       <a class="repo reveal" href="https://github.com/byBOOK10086/XECKernelPro" target="_blank" rel="noopener">
         <div class="rname"><svg width="18" height="18" viewBox="0 0 16 16" fill="currentColor"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/></svg>byBOOK10086/XECKernelPro</div>
-        <p>主仓库：内核（KSU / SUSFS 适配）+ 管理器 + 用户态守护 xudc，发版在此发布。</p>
-        <div class="lic">GPL-3.0（继承上游 KernelSU）· fresh-main 分支</div>
+        <p>主仓库：内核（KSU / SUSFS 适配）+ 管理器 + 用户态守护 xudc + 内置 TEE 引擎，发版在此发布。</p>
+        <div class="lic">AGPL-3.0-or-later（自有代码）/ GPL-3.0（KernelSU 衍生）</div>
       </a>
       <a class="repo reveal" href="https://github.com/byBOOK10086/AnyKernel3" target="_blank" rel="noopener">
         <div class="rname"><svg width="18" height="18" viewBox="0 0 16 16" fill="currentColor"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/></svg>byBOOK10086/AnyKernel3</div>
-        <p>GKI 内核构建仓：五大 KMI 矩阵（Android 12 – 16）在 GitHub Actions 自动构建 AnyKernel3 卡刷包。</p>
+        <p>GKI 内核构建仓：七大 KMI 矩阵（Android 12 – 16，内核 5.10 – 6.12）在 GitHub Actions 自动构建 AnyKernel3 卡刷包。</p>
         <div class="lic">GPL-2.0 · main 分支</div>
       </a>
       <a class="repo reveal" href="https://github.com/byBOOK10086/XECKernelPro-Modules" target="_blank" rel="noopener">
@@ -721,9 +767,9 @@ footer p{margin:4px 0}
       <a href="http://42.193.123.248/upload.html">模块上传页</a>
       <a href="http://42.193.123.248:5244">文件仓库</a>
     </div>
-    <p>本站为 XECKernel Pro 项目官网，基于开源项目 <a href="https://github.com/tiann/KernelSU" target="_blank" rel="noopener">KernelSU</a> 二次开发，感谢上游与所有贡献者。</p>
-    <p>Root 与刷机有风险（变砖 / 失保 / 安全暴露），操作前请备份数据并阅读仓库文档；使用本项目造成的一切后果由使用者自行承担。</p>
-    <p>© 2026 XEC · XECKernel Pro · 页面由构建流水线于 __BUILT__ 生成</p>
+    <p>本站为 XECKernel Ultra 项目官网，基于开源项目 <a href="https://github.com/tiann/KernelSU" target="_blank" rel="noopener">KernelSU</a> 二次开发，感谢上游与所有贡献者。</p>
+    <p>内置 TEE 引擎是软件 KeyMint/证明载体，不修复厂商 RPMB/SOTER；解锁的 bootloader 仍为解锁设备，不承诺通过所有检测。Root 与刷机有风险（变砖 / 失保 / 安全暴露），操作前请备份数据并阅读仓库文档；使用本项目造成的一切后果由使用者自行承担。</p>
+    <p>© 2026 XEC · XECKernel Ultra · 页面由构建流水线于 __BUILT__ 生成</p>
   </div>
 </footer>
 
