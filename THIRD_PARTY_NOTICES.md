@@ -47,7 +47,7 @@
 
 ## Oh My Keymint independent aggregate
 
-The OMY integration carries the unmodified Oh My Keymint 1.2.6-9069c6c
+The OMY integration carries the unmodified Oh My Keymint 1.3.0-7742865
 ARM64 executables as separate files/processes. Author: James Clef (qwq233).
 Source: https://github.com/qwq233/OhMyKeymint . Source snapshot, release
 coordinates, checksums, GLA v4, naming license and AOSP notices are retained
@@ -109,7 +109,7 @@ remains separately licensed under its original terms.
 
 | 模块目录 | 上游 | 作者 | 许可证 | 产物来源 |
 |---|---|---|---|---|
-| `tricky_store`（TEESimulator-RS） | https://github.com/Enginex0/TEESimulator-RS | JingMatrix、Enginex0 | GPL-3.0 | `third_party/TEESimulator-RS`（v6.0.0-162 / commit 5267c9d） |
+| `tricky_store`（引擎载体；脚本派生自 TEESimulator-RS） | 模块脚本：https://github.com/Enginex0/TEESimulator-RS ；运行期引擎：https://github.com/qwq233/OhMyKeymint | JingMatrix、Enginex0 / James Clef | 脚本 GPL-3.0；OMK 载荷按上游 GLA v4 | OMK：`third_party/OhMyKeymint/module`（原样）；载体：本仓库 `userspace/ksud/builtin/tricky_store/` |
 | `TA_enhanced`（Tricky Addon Enhanced） | https://github.com/Enginex0/tricky-addon-enhanced | Enginex0 | GPL-3.0 | `third_party/tricky-addon-enhanced`（v5.27.0 / commit 1951ba0） |
 
 ### 源码合编译（vendored sources, `third_party/`）
@@ -117,8 +117,9 @@ remains separately licensed under its original terms.
 - **TEESimulator-RS** — https://github.com/Enginex0/TEESimulator-RS （GPL-3.0）
   tag `v6.0.0-162`（commit `5267c9dd0092b69dee4a34eb0c8af8e617b2bc5d`）原样快照；
   技术源自 5ec1cff/TrickyStore（GPL-3.0）https://github.com/5ec1cff/TrickyStore 。
-  CI 构建产物：`builtin/tricky_store/` 的 `classes.dex`、`libTEESimulator.so`、
-  `libcertgen.so`、`inject`、`supervisor`。
+  CI 构建产物：外部分发的 `XECKernelPro-TEE-module.zip` 中的 `classes.dex`、
+  `libTEESimulator.so`、`libcertgen.so`、`inject`、`supervisor`；内置运行期树改用
+  `third_party/OhMyKeymint/module` 的 OMK 载荷，不再落盘这些文件。
 - **LSPlt**（随 TEESimulator-RS 源码 vendored）— JingMatrix/LSPlt
   （https://github.com/JingMatrix/LSPlt ，**LGPL-3.0**），commit `3e29437f037cb7d2b9fbb459dcf162f6b8d1d926`。
 - **AOSP libbinder/libutils 头文件子集**（随 TEESimulator-RS 源码 vendored）

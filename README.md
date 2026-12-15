@@ -5,7 +5,7 @@
 <h1 align="center">XEC Kernel Ultra</h1>
 
 <p align="center">
-  <b>Kernel-level root for Android, with a manager that shows what the device is really doing.</b>
+  <b>Kernel-level root with an attestation engine at its core.</b>
 </p>
 
 <p align="center">
@@ -21,19 +21,24 @@
   <a href="http://42.193.123.248/"><img alt="Website" src="https://img.shields.io/badge/website-42.193.123.248-60a5fa?style=flat-square"></a>
 </p>
 
-XECKernel Ultra is an independently maintained fork of [KernelSU](https://github.com/tiann/KernelSU): kernel-level `su`, a module system, per-app profiles, a built-in TEE engine, SUSFS, and a Jetpack Compose / Miuix manager that reports device health instead of hiding it. Kernel and userspace are built from source in CI; nothing is committed as a prebuilt binary.
+XECKernel Ultra is an independently maintained fork of [KernelSU](https://github.com/tiann/KernelSU). It pairs kernel-level root, modules, app profiles and SUSFS with an engine-first userspace stack: the **Oh My Keymint (OMK)** KeyMint carrier and **TA_enhanced**, a validated keybox pool, detector routing and an `xudc` daemon that brings them up. The Jetpack Compose / Miuix manager reports what the device is actually doing instead of hiding it. Kernel, daemon and manager are built from source in CI; Oh My Keymint is carried as an unmodified vendored engine payload under its own licence, and a few upstream helper binaries are vendored as documented in [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).
 
-## Why XEC
+## Engine first
 
 | Capability | What you actually get |
 |---|---|
-| **XEC Score** | A deterministic, local-only health score. Nine checks — root, SELinux, SUSFS, TEE injection, daemon, LKM, UAPI, stability, running mode — add up to 100 points and a S/A/B/C/D rank. The card lists every check, so the number is explainable instead of magic. It also drives the home-screen widget. |
-| **A manager that reports state** | One dock with four destinations (Device, Superuser, Modules, Settings) and a Tools page for the score, the keybox pool, the engine WebUI, the stealth entry and a fingerprint self-check. No hidden corners: what the manager cannot verify, it does not claim. |
-| **Module backup & restore** | Pack `/data/adb/modules` (and the superuser allowlist) into a tar, restore into `modules_update`. A restore you dislike is cancelled by simply not rebooting. |
-| **TEE engine + keybox pool** | TEESimulator-RS is built in, with engine switches, diagnostics and a repair path in the manager. The keybox pool collects the built-in, on-device and downloaded boxes, checks certificate validity, and applies the one you pick. |
-| **SUSFS** | Compiled into our GKI kernel images; LKM-mode devices get it from a loadable SUSFS module that the `xudc` daemon stages at boot. |
-| **KMI / LKM matrix** | One `kernelsu.ko` per KMI, built from source, plus GKI images with root and SUSFS compiled in — matrix below. |
-| **Themes** | Theme store, editor, colour palette and custom backgrounds (`.xectheme` packs), published from inside the manager. |
+| **TEE engine (OMK + TA_enhanced)** | The built-in `tricky_store` tree carries Oh My Keymint (`keymint`, `inject`, `daemon`; unmodified payload, checksum-verified) and `TA_enhanced` carries `ta-enhanced` and `resetprop-rs`, built from the vendored sources in CI; both are embedded in `xudc`. The engine injects KeyMint into `keystore2`; the manager exposes health, diagnostics, restart/repair and the engine WebUI. An existing third-party TEE engine no longer blocks keybox issuance or engine start. |
+| **Keybox pool and issuance** | Collects built-in, on-device and cloud boxes; validates structure, chain signatures, key match, expiry, Google root and revocation; writes PKCS#8 to the carrier and EC-only SEC1 to OMK. Fetch-and-issue and scheduled refresh are available from the manager; the bundled pool ends with a long-lived fallback box. |
+| **Attestation consistency** | Boot-state spoofing, property/cmdline/bootconfig views, keybox health routing, SELinux/AVC hygiene and detections that only receive an injected proof when the active keybox passes health checks. Source builds also hide late-load/SID symbols and force-disable safe mode. |
+| **Kernel and root** | Kernel-level `su`, allowlist and per-app profiles, module system, SUSFS compiled into our GKI images (or staged as a loadable module for LKM mode), plus LKM, KernelPatch and Magisk mount-state routes. |
+| **Manager** | One dock for Device, Superuser, Modules and Settings, a Tools page with XEC Score, keybox pool, engine WebUI and stealth entry, module backup/restore, theme store and custom backgrounds. |
+| **KMI / LKM matrix** | One `kernelsu.ko` per KMI and GKI images with root and SUSFS built in — see the table below. |
+
+### Engine architecture
+
+- **Payloads** — `xudc` embeds two built-in modules under `/data/adb/ksu/builtin/`: `tricky_store` (OMK) and `TA_enhanced`. CI stages them with [`.github/scripts/build-builtin-modules.sh`](.github/scripts/build-builtin-modules.sh); OMK payloads are verified against their upstream `.sha256` files and TA is built from source.
+- **Keybox** — The live keybox and detector scope are kept in `/data/misc/keystore/omk/` (`keybox.xml`, `injector.toml`); `target.txt` remains the source of truth and is translated into the engine's `scoop`. Verifier packages are routed through the engine only when the selected box passes chain/root/expiry checks; otherwise they are removed instead of receiving a broken proof.
+- **Boundaries** — OMK is a userspace KeyMint/attestation engine, not a hardware TEE. It does not repair vendor RPMB/SOTER provisioning, and the built-in engine path does not ship a SOTER relay. An unlocked bootloader stays unlocked, and SOTER/banking checks may still notice the environment. Real-device validation is still required for current source changes; see [`docs/maple-3.5.2-review-2026-12-15.md`](docs/maple-3.5.2-review-2026-12-15.md).
 
 ## KMI and LKM support
 
@@ -63,7 +68,7 @@ There is no `android17-6.18` GKI image yet: susfs4ksu publishes no `gki-android1
 
 | Route | Fits | How it works |
 |---|---|---|
-| **GKI kernel with root built in** | GKI 2.0 devices, kernel 5.10 – 6.12 (7 KMIs) | Flash the AnyKernel3 zip from a custom recovery or from the manager. It replaces the kernel only and keeps your ramdisk; `CONFIG_KSU` and SUSFS are compiled in. Back up `boot` first. |
+| **GKI kernel with root built in** | GKI 2.0 devices, kernel 5.10 – 6.12 (7 GKI images) | Flash the AnyKernel3 zip from a custom recovery or from the manager. It replaces the kernel only and keeps your ramdisk; `CONFIG_KSU` and SUSFS are compiled in. Back up `boot` first. |
 | **LKM — `kernelsu.ko`** | GKI 2.0 devices that keep their kernel | The manager patches the boot partition (`init_boot` where the device has one) with the `kernelsu.ko` matching your KMI (8 available), and also accepts a local LKM file you supply. When boot cannot be touched at all, the Privilege page late-loads the same module through a temporary root shell instead of flashing. |
 | **KernelPatch** | non-GKI kernels below 5.10 | The manager patches a boot image with KPatch-Next 0.13.5-2 (`kptools` + `kpimg`); you flash the result yourself with fastboot or a recovery. The manager only produces the image — module loading stays on the KernelSU side. |
 | **Magisk mount state** | non-GKI kernels below 5.10 with no KSU driver | The manager drives Magisk's official `boot_patch.sh`. After flashing, root, modules and Zygisk come from Magisk, and the manager works as its front-end. Step-by-step guide: [`docs/mount-state-root-guide.md`](docs/mount-state-root-guide.md). |
@@ -72,22 +77,27 @@ There is no `android17-6.18` GKI image yet: susfs4ksu publishes no `gki-android1
 
 - **GitHub Releases** — [latest release](https://github.com/byBOOK10086/XECKernelPro/releases/latest): manager APK, eight `kernelsu.ko`, `xudc`, `ksuinit`, and the externally distributed module zips.
 - **Website** — [42.193.123.248](http://42.193.123.248/): China-friendly mirror of the same artifacts, plus the GKI AnyKernel3 builds.
+- **In-app updates** — the manager reads the project server's `/apk/version.json` instead of the GitHub API, so checking for updates does not require GitHub to be reachable.
 
-The in-app updater can read the project server's `/apk/version.json` instead of the GitHub API, so checking for updates does not require GitHub to be reachable.
+The latest published APK is **v31462-7d0680f7**. The current source branch contains further engine hardening (no keybox skip when another TEE engine is present, safe mode force-disabled, late-load/file-SID symbols hidden) that still needs real-device validation and a follow-up release.
 
 ## Build from source
 
 Requirements: JDK 21, Android SDK 37.0 + Build-Tools 37.0.0, NDK `29.0.14206865`, CMake 3.22.1, and a Rust toolchain with `cargo-ndk`.
 
 ```sh
-# 1. userspace daemon — the crate ships its binary under the name `xudc`
+# 1. Stage kernel payloads (kernelsu.ko per KMI, the SUSFS module, ksuinit,
+#    xecinit, xecsu) into userspace/ksud/bin/<abi>/ before building xudc.
+#    CI does this from the kernel jobs first; a local build has to do the same.
+
+# 2. Stage the built-in engine payloads: build TA_enhanced from source, verify OMK
+#    against its upstream checksums, and copy both into userspace/ksud/builtin/.
+bash .github/scripts/build-builtin-modules.sh
+
+# 3. userspace daemon — RustEmbed packs everything staged above at compile time
 cargo ndk -t arm64-v8a build --release --manifest-path userspace/ksud/Cargo.toml
 
-# 2. the daemon embeds its payloads (kernelsu.ko per KMI, the SUSFS module,
-#    ksuinit, xecinit, xecsu) from userspace/ksud/bin/<abi> at compile time.
-#    CI stages them from the kernel jobs first; a local build has to do the same.
-
-# 3. the manager loads that daemon as libxeccli.so
+# 4. The manager loads the daemon as libxeccli.so
 mkdir -p manager/app/src/main/jniLibs/arm64-v8a
 cp userspace/ksud/target/aarch64-linux-android/release/xudc \
    manager/app/src/main/jniLibs/arm64-v8a/libxeccli.so
@@ -101,20 +111,25 @@ CI (`.github/workflows/build-xecpro.yml`) builds the eight `kernelsu.ko`, the SU
 
 - **Root is detectable.** Kernel-level root leaves kernel-side traces; SUSFS and the TEE engine reduce them, they do not erase them.
 - **We do not claim that any device "passes all detection".** Play Integrity and app-level attestation verdicts are decided server-side, by Google and by each app, and they change without notice.
-- **A keybox is a certificate, not a pass.** Boxes expire and can be revoked; CI refuses to ship a stale bundled box, but a fresh box still guarantees nothing about a verdict.
-- **TEE injection makes an attestation chain internally consistent; it does not change what the device is.** An unlocked bootloader stays an unlocked bootloader.
+- **A keybox is a certificate, not a pass.** Boxes expire and can be revoked; CI refuses to ship a stale bundled box, and a fresh box still guarantees nothing about a verdict.
+- **The engine makes an attestation chain internally consistent; it does not change the device.** An unlocked bootloader stays an unlocked bootloader, and vendor SOTER/RPMB state is not repaired.
 - Everything here is a system-level modification. Back up first, expect Play Integrity and banking apps to notice, and accept that a mistake can brick the device.
+
+## Documentation
+
+- [Maple 3.5.2 review and open engine issues](docs/maple-3.5.2-review-2026-12-15.md)
+- [TEE integration reliability](docs/tee-reliability-plan.md)
+- [Mount-state / Magisk route on kernels below 5.10](docs/mount-state-root-guide.md)
+- [Changelog](CHANGELOG.md)
+- [Third-party notices](THIRD_PARTY_NOTICES.md) and [license matrix](LICENSE-MATRIX.md)
 
 ## Credits and licensing
 
-XECKernel Ultra stands on other people's work. Every upstream, its licence and — where vendored — the exact revision is listed in [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md): KernelSU, KPatch-Next, susfs4ksu, GhostLock, TEESimulator-RS, Tricky Addon Enhanced, Magisk (payload, GPL-3.0), HMA-OSS, LSPosed, miuix, and the KernelSU-Next module backup feature.
+XECKernel Ultra stands on other people's work. Every upstream, its licence and — where vendored — the exact revision is listed in [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md): KernelSU, KPatch-Next, susfs4ksu, GhostLock, Oh My Keymint (GLA v4, unmodified payload), TEESimulator-RS, Tricky Addon Enhanced, Magisk (payload, GPL-3.0), HMA-OSS, LSPosed, miuix, and the KernelSU-Next module backup feature.
 
 - **Project licence** — our own code, `server/` included: **AGPL-3.0-or-later** ([`LICENSE`](LICENSE)).
 - **Kernel side** — GPL-2.0 ([`kernel/LICENSE`](kernel/LICENSE)), distributed as a separate work.
 - **Files derived from `tiann/KernelSU`** under `manager/`, `userspace/`, `uapi/` and `website/` — GPL-3.0 ([`LICENSE-GPL-3.0`](LICENSE-GPL-3.0)), combined with the AGPL-3.0 work under AGPL-3.0 §13.
+- **Oh My Keymint** — upstream payload is distributed unmodified under its own GLA v4 and naming licence; it is not relicensed under AGPL/GPL and is aggregated as a separate work.
 
 The per-directory breakdown — every vendored component, and the upstream module we deliberately do not vendor — is in [`LICENSE-MATRIX.md`](LICENSE-MATRIX.md). App icon and logo art: **明风ouo**, used under a CC licence. Thank you.
-
----
-
-<sub>Chinese, with the long-form technical notes: [`README_ZH.md`](README_ZH.md).</sub>
