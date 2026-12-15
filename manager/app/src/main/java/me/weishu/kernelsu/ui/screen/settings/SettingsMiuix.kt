@@ -404,7 +404,6 @@ fun SettingPagerMiuix(
                                     )
                                 },
                             )
-                            // 分区保护（partition_guard）已下线：入口移除，内核侧保持 disabled。
                             val susfsAvailable = uiState.isSusfsEnabled != null
                             // TEE 引擎 / 软重启都依赖管理器侧 root shell；没有 root
                             // 时整行置灰，避免“点了才失败”的假可用。

@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 use std::fs::{self, File, OpenOptions};
-use std::io::{ErrorKind, Read, Write};
+use std::io::{Read, Write};
 use std::path::Path;
 
 /// Decode the existing little-endian feature-config format.
@@ -95,18 +95,6 @@ pub fn sync_config_dir(path: &Path) {
     }
 }
 
-pub fn read_partition_guard_strict(path: &Path) -> anyhow::Result<bool> {
-    match fs::read_to_string(path) {
-        Ok(value) => match value.trim().to_ascii_lowercase().as_str() {
-            "1" | "on" | "true" | "yes" | "enable" | "enabled" => Ok(true),
-            "0" | "off" | "false" | "no" | "disable" | "disabled" => Ok(false),
-            _ => anyhow::bail!("invalid partition guard strict-mode marker"),
-        },
-        Err(error) if error.kind() == ErrorKind::NotFound => Ok(false),
-        Err(error) => Err(error).context("Failed to read partition guard strict-mode marker"),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -151,19 +139,6 @@ mod tests {
             1,
             "atomic replacement leaves no sibling temporary files"
         );
-    }
-
-    #[test]
-    fn strict_marker_distinguishes_absent_valid_and_corrupt_values() {
-        let directory = tempfile::tempdir().unwrap();
-        let path = directory.path().join(".partition_guard_strict");
-        assert!(!read_partition_guard_strict(&path).unwrap());
-        fs::write(&path, b"enabled\n").unwrap();
-        assert!(read_partition_guard_strict(&path).unwrap());
-        fs::write(&path, b"disabled\n").unwrap();
-        assert!(!read_partition_guard_strict(&path).unwrap());
-        fs::write(&path, b"corrupt\n").unwrap();
-        assert!(read_partition_guard_strict(&path).is_err());
     }
 
     #[test]

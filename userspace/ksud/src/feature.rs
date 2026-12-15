@@ -11,6 +11,12 @@ use crate::feature_id::{FeatureId, parse_feature_id};
 
 const FEATURE_CONFIG_PATH: &str = concatcp!(defs::WORKING_DIR, ".feature_config");
 const FEATURE_CONFIG_LOCK_PATH: &str = concatcp!(defs::WORKING_DIR, ".feature_config.lock");
+/// Retired in 31464 when the boot-partition guard was removed. The id and the
+/// strict-mode marker are purged on the first boot of the new build so an
+/// upgraded device always starts with the guard disabled.
+const RETIRED_PARTITION_GUARD_ID: u32 = 8;
+const LEGACY_PARTITION_GUARD_STRICT_PATH: &str =
+    concatcp!(defs::WORKING_DIR, ".partition_guard_strict");
 #[allow(clippy::unreadable_literal)]
 const FEATURE_MAGIC: u32 = 0x7f4b5355;
 const FEATURE_VERSION: u32 = 1;
@@ -24,46 +30,7 @@ fn on_feature_applied(feature_id: FeatureId, value: u64) {
     }
 }
 
-/// Strict mode: refuse to arm with live writable mappings and deny every caller.
-fn read_partition_guard_strict(path: &Path) -> Result<bool> {
-    crate::feature_config::read_partition_guard_strict(path)
-}
-
-fn partition_guard_strict_enabled() -> Result<bool> {
-    read_partition_guard_strict(Path::new(defs::PARTITION_GUARD_STRICT_PATH))
-}
-
 fn set_kernel_feature(feature_id: FeatureId, value: u64) -> Result<()> {
-    if feature_id == FeatureId::PartitionGuard && value != 0 {
-        // A previous enable may already have armed it; do not replace the
-        // live path table (the kernel intentionally returns EBUSY for that).
-        if crate::ksucalls::get_feature(feature_id as u32).is_ok_and(|state| state.value != 0) {
-            return Ok(());
-        }
-        // `1` is the boolean feature ABI and means "the complete default set";
-        // any larger value is read as an explicit KSU_PARTITION_GUARD_* mask so
-        // `force_feature=partition_guard:0x203` keeps its meaning instead of
-        // silently arming everything.
-        let mask = if value > 1 {
-            if value & !crate::ksucalls::DEFAULT_PARTITION_GUARD_MASK != 0 {
-                bail!(
-                    "partition guard mask {value:#x} contains unknown bits (known mask {:#x})",
-                    crate::ksucalls::DEFAULT_PARTITION_GUARD_MASK
-                );
-            }
-            value
-        } else {
-            crate::ksucalls::DEFAULT_PARTITION_GUARD_MASK
-        };
-        // One SET(enabled=1) is mandatory here. The kernel rejects a
-        // non-manager configure (enabled=0), and ksud runs as root, not as the
-        // manager app. The authenticated manager uses its own JNI path.
-        crate::ksucalls::enable_partition_guard(mask, partition_guard_strict_enabled()?)
-            .context("Failed to enable partition guard")?;
-        log::info!("partition guard: enabled mask {mask:#x}");
-        on_feature_applied(feature_id, value);
-        return Ok(());
-    }
     crate::ksucalls::set_feature(feature_id as u32, value)
         .with_context(|| format!("Failed to set feature {} to {value}", feature_id.name()))?;
 
@@ -186,55 +153,6 @@ pub fn get_feature_config(id: &str) -> Result<()> {
         println!("Not set in config");
     }
 
-    Ok(())
-}
-
-/// Persist the partition-guard enable intent without touching the kernel.
-///
-/// Enabling the guard can freeze filesystem writes, so the manager must write
-/// the reboot intent first and only then issue the authenticated SET ioctl.
-/// Disabling uses the reverse order; this command is therefore intentionally
-/// limited to the boolean partition-guard feature.
-pub fn persist_partition_guard_intent(id: &str, value: u64) -> Result<()> {
-    let feature_id = parse_feature_id(id)?;
-    if feature_id != FeatureId::PartitionGuard {
-        bail!("feature '{id}' does not support persisted intent changes");
-    }
-    if value > 1 {
-        bail!("partition_guard intent must be 0 or 1");
-    }
-
-    let _lock = lock_config()?;
-    let mut features = load_binary_config()?;
-    features.insert(feature_id as u32, value);
-    save_binary_config(&features)?;
-    println!(
-        "Partition guard intent persisted: {}",
-        if value != 0 { "enabled" } else { "disabled" }
-    );
-    Ok(())
-}
-
-pub fn set_partition_guard_strict(value: &str) -> Result<()> {
-    let on = match value.trim().to_ascii_lowercase().as_str() {
-        "1" | "on" | "true" | "yes" | "enable" | "enabled" => true,
-        "0" | "off" | "false" | "no" | "disable" | "disabled" => false,
-        other => bail!("unknown strict-mode value: {other} (use on/off)"),
-    };
-    let _lock = lock_config()?;
-    let path = Path::new(defs::PARTITION_GUARD_STRICT_PATH);
-    if on {
-        crate::feature_config::write_config_file(path, b"1\n")?;
-    } else {
-        match fs::remove_file(path) {
-            Ok(()) => crate::feature_config::sync_config_dir(
-                path.parent().context("Strict-mode path has no parent")?,
-            ),
-            Err(error) if error.kind() == ErrorKind::NotFound => {}
-            Err(error) => return Err(error.into()),
-        }
-    }
-    println!("partition_guard strict: {}", if on { "on" } else { "off" });
     Ok(())
 }
 
@@ -372,14 +290,11 @@ pub fn save_config() -> Result<()> {
     // the boot config no longer forces them.
     let _lock = lock_config()?;
     let mut features = load_binary_config()?;
+    if features.remove(&RETIRED_PARTITION_GUARD_ID).is_some() {
+        log::info!("Dropped retired partition_guard intent while saving feature config");
+    }
 
     for feature_id in &FeatureId::ALL {
-        if *feature_id == FeatureId::PartitionGuard {
-            // The guard is boot-scoped: a physical safe-mode bypass or a
-            // disabled runtime must not overwrite the user's next-boot intent.
-            log::info!("Preserving persisted partition guard intent");
-            continue;
-        }
         let id = *feature_id as u32;
         if let Ok(state) = crate::ksucalls::get_feature(id)
             && state.supported
@@ -450,40 +365,25 @@ pub fn init_forced_features() {
     }
 }
 
-/// Arm the full partition guard at the very end of post-fs-data, after every
-/// /data writer has finished. The remaining features keep their existing order.
-pub fn init_partition_guard() {
-    // The persisted value is either the boolean intent (1) or an explicit
-    // KSU_PARTITION_GUARD_* mask; both must be replayed, otherwise a subset
-    // configured through `feature set partition_guard 0x203` would silently arm
-    // the full default set on the next boot.
-    if crate::utils::is_safe_mode() {
-        log::warn!("partition guard: safe mode leaves protected partitions writable for this boot");
-        return;
-    }
-    if let Err(error) = apply_partition_guard_intent() {
-        log::error!("failed to arm partition guard at end of post-fs-data: {error:#}");
-    }
-}
-
-fn apply_partition_guard_intent() -> Result<()> {
-    let _lock = lock_config()?;
-    let features = load_binary_config()?;
-    let id = FeatureId::PartitionGuard as u32;
-    if let Some(&value) = features.get(&id)
-        && value != 0
-        && !is_forced(id)
-    {
-        set_kernel_feature(FeatureId::PartitionGuard, value)?;
-    }
-    Ok(())
-}
-
 pub fn init_features() -> Result<()> {
     log::info!("Initializing features from config...");
 
     let lock = lock_config()?;
     let mut features = load_binary_config()?;
+
+    // The boot-partition guard was removed in 31464. Purge any persisted enable
+    // intent and the old strict-mode marker so an upgraded device boots with the
+    // guard off instead of replaying a feature the kernel no longer implements.
+    let retired_intent = features.remove(&RETIRED_PARTITION_GUARD_ID).is_some();
+    if retired_intent {
+        log::info!("Removed retired partition_guard intent from feature config");
+    }
+    match fs::remove_file(LEGACY_PARTITION_GUARD_STRICT_PATH) {
+        Ok(()) => log::info!("Removed retired partition_guard strict-mode marker"),
+        Err(error) if error.kind() == ErrorKind::NotFound => {}
+        Err(error) => log::warn!("Failed to remove retired partition_guard marker: {error}"),
+    }
+
     let original_count = features.len();
 
     // Get managed features from active modules and skip them during init
@@ -530,29 +430,15 @@ pub fn init_features() -> Result<()> {
 
     if features.is_empty() {
         log::info!("No features to apply, skipping initialization");
+        if retired_intent {
+            save_binary_config(&features)?;
+        }
         return Ok(());
     }
 
-    // PartitionGuard is armed by init_partition_guard() at the very end of
-    // post-fs-data. Applying it here would freeze /data before module install,
-    // preinit regeneration and builtin setup finish. Keep the original map
-    // (including the guard intent) for the save below.
-    let mut features_to_apply = features.clone();
-    if features_to_apply
-        .remove(&(FeatureId::PartitionGuard as u32))
-        .is_some()
-    {
-        log::info!("partition guard deferred until all /data writers finish");
-    }
+    apply_config(&features);
 
-    if features_to_apply.is_empty() {
-        log::info!("No non-deferred features to apply");
-        return Ok(());
-    }
-
-    apply_config(&features_to_apply);
-
-    let saved = if features.len() == original_count {
+    let saved = if features.len() == original_count && !retired_intent {
         Ok(())
     } else {
         save_binary_config(&features)

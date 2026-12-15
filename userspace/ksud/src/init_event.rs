@@ -234,13 +234,6 @@ pub fn post_fs_data() -> Result<bool> {
         crate::kmi_modules::mark_boot_ready();
     }
 
-    // Arm the guard only after every /data writer above has finished. Enabling
-    // earlier would make ksud's own module setup, builtin install and preinit
-    // refresh fail with EPERM once the full-file protection includes /data.
-    if !mount_state {
-        crate::feature::init_partition_guard();
-    }
-
     Ok(true)
 }
 

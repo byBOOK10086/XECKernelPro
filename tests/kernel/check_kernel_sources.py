@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Reject lexically broken kernel sources before they reach a KMI build.
 
-The partition guard lives in kernel/ and is only compiled by the DDK/GKI build
-jobs, which run far less often than this cheap check. A stray literal newline
-inside a C string literal is a hard syntax error on every compiler, so catching
-it here turns a silent broken push into a red check within seconds.
+Most kernel/ code is only compiled by the DDK/GKI build jobs, which run far less
+often than this cheap check. A stray literal newline inside a C string literal
+is a hard syntax error on every compiler, so catching it here turns a silent
+broken push into a red check within seconds.
 
 This is deliberately not a C parser: it only tokenises comments, string and
 character literals and reports a literal that spans a raw newline or reaches
@@ -87,51 +87,6 @@ def scan(path):
     return problems
 
 
-def check_guard_api():
-    """Every ksu_partition_guard_* function call must resolve inside the tree.
-
-    The file layer once called ksu_partition_guard_enabled() without any
-    definition anywhere in the tree: implicit declaration on gnu11 and an
-    undefined symbol at module link time, which the host tests do not see
-    because they never compile partition_guard_files.c. Requiring every call in
-    that namespace to be declared in the public guard header (or defined as a
-    local function in one of the guard sources) makes the class of bug a red
-    check instead of a kernel build failure.
-    """
-    header = os.path.join(KERNEL, "feature", "partition_guard.h")
-    if not os.path.exists(header):
-        return 0
-    with open(header, "r", encoding="utf-8", errors="replace") as handle:
-        declared = set(re.findall(r"ksu_partition_guard_[a-z0-9_]+", handle.read()))
-
-    sources = []
-    for dirpath, _dirnames, filenames in os.walk(KERNEL):
-        for name in sorted(filenames):
-            if name.endswith(SUFFIXES):
-                sources.append(os.path.join(dirpath, name))
-
-    defined = set()
-    definition_re = re.compile(
-        r"^[A-Za-z_][A-Za-z0-9_ \t\*]*\b(ksu_partition_guard_[a-z0-9_]+)\s*\(", re.MULTILINE
-    )
-    for path in sources:
-        with open(path, "r", encoding="utf-8", errors="replace") as handle:
-            defined.update(definition_re.findall(handle.read()))
-
-    call_re = re.compile(r"\b(ksu_partition_guard_[a-z0-9_]+)\s*\(")
-    failures = 0
-    for path in sources:
-        with open(path, "r", encoding="utf-8", errors="replace") as handle:
-            used = set(call_re.findall(handle.read()))
-        missing = sorted(used - declared - defined)
-        if not missing:
-            continue
-        failures += 1
-        rel = os.path.relpath(path, ROOT).replace(os.sep, "/")
-        print("FAIL {0}: unresolved guard symbol(s): {1}".format(rel, ", ".join(missing)))
-    return failures
-
-
 def main():
     checked = 0
     failed = 0
@@ -148,7 +103,6 @@ def main():
             rel = os.path.relpath(path, ROOT).replace(os.sep, "/")
             for line, message in problems:
                 print("FAIL {0}:{1}: {2}".format(rel, line, message))
-    failed += check_guard_api()
     if failed:
         print("{0} kernel source file(s) failed the source checks".format(failed))
         return 1

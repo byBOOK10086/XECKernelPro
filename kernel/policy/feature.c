@@ -18,7 +18,6 @@ static const char *const feature_names[KSU_FEATURE_MAX] = {
     // Registered by policy/superkey.c; keep the name so force_feature= and the
     // numeric/name lookup agree with the kernel's actual handler set.
     [KSU_FEATURE_SUPERKEY_GUARD] = "superkey_guard",
-    [KSU_FEATURE_PARTITION_GUARD] = "partition_guard",
 };
 
 // Features forced by boot config. Written only while parsing module params

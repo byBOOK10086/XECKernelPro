@@ -202,7 +202,7 @@
 - `third_party/TEESimulator-RS` 及其 Soter 代码：仍是 vendored 上游/外部分发模块来源，受 GPL-3.0 约束；不是当前内置运行期引擎，但不能按“未引用”删除。
 - `keybox_web_gate_no_root`/`keybox_web_gate_boot` 字符串：仍用于 `KeyboxGate.Skip` 的 native 消息；只删了未消费的 JSON labels 字段。
 - `keybox_web_saved`/`updated`/`latest`/`no_candidate` 等字符串：仍由 native 消息使用，不能因删 labels 字段而删资源。
-- 安全模式相关分支（如 `partition_guard.c` 中对 `ksu_is_safe_mode()` 的判断）：`ksu_is_safe_mode()` 强制返回 false 是产品策略开关；保留调用点便于未来恢复策略，不属于无调用死代码。
+- 安全模式相关分支：`ksu_is_safe_mode()` 强制返回 false 是产品策略开关。原先调用它的 `partition_guard.c` 已于 2026-12-16 随分区保护功能整体下线并删除（见 `docs/project-review-2026-12-16.md`）。
 - TEESimulator-RS 的 Soter relay 代码保留在 vendor 树，但**未接入内置引擎**；不要为了消 Soter 项重新启用它（见 §2.4）。
 
 ## 5. 更广的死代码/无用代码审计结论

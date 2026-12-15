@@ -40,8 +40,8 @@ pub enum Restart {
 }
 
 fn state_dir() -> PathBuf {
-    // Coordination state is scoped to the running kernel. /dev remains
-    // writable when the user enables partition guard's filesystem protection.
+    // Coordination state is scoped to the running kernel; /dev is tmpfs and is
+    // not persisted across reboot.
     PathBuf::from("/dev/xec-lifecycle")
 }
 

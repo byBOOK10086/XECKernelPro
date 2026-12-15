@@ -38,7 +38,6 @@
 #include "sulog/fd.h"
 #include "supercall/supercall.h"
 #include "feature/uts_spoof.h"
-#include "feature/partition_guard.h"
 #include "infra/symbol_resolver.h"
 #include "preinit/preinit.h"
 
@@ -1106,16 +1105,6 @@ static int do_get_uts_spoof(void __user *arg)
     return ksu_uts_spoof_get(arg);
 }
 
-static int do_get_partition_guard(void __user *arg)
-{
-    return ksu_partition_guard_get(arg);
-}
-
-static int do_set_partition_guard(void __user *arg)
-{
-    return ksu_partition_guard_set(arg);
-}
-
 // IOCTL handlers mapping table
 // clang-format off
 static const struct ksu_ioctl_cmd_map ksu_ioctl_handlers[] = {
@@ -1159,18 +1148,6 @@ static const struct ksu_ioctl_cmd_map ksu_ioctl_handlers[] = {
         .cmd = KSU_IOCTL_GET_UTS_SPOOF,
         .name = "GET_UTS_SPOOF",
         .handler = do_get_uts_spoof,
-        .perm_check = manager_or_root
-    },
-    {
-        .cmd = KSU_IOCTL_GET_PARTITION_GUARD,
-        .name = "GET_PARTITION_GUARD",
-        .handler = do_get_partition_guard,
-        .perm_check = manager_or_root
-    },
-    {
-        .cmd = KSU_IOCTL_SET_PARTITION_GUARD,
-        .name = "SET_PARTITION_GUARD",
-        .handler = do_set_partition_guard,
         .perm_check = manager_or_root
     },
     { 
@@ -1368,7 +1345,7 @@ static bool cmd_is_superkey_guarded(unsigned int cmd)
 {
     return cmd == KSU_IOCTL_SET_APP_PROFILE || cmd == KSU_IOCTL_SET_SEPOLICY ||
            cmd == KSU_IOCTL_SET_FEATURE || cmd == KSU_IOCTL_SET_EXEC_POLICY ||
-           cmd == KSU_IOCTL_SET_UTS_SPOOF || cmd == KSU_IOCTL_SET_PARTITION_GUARD;
+           cmd == KSU_IOCTL_SET_UTS_SPOOF;
 }
 
 long ksu_supercall_handle_ioctl(const struct file *filp, unsigned int cmd, void __user *argp)

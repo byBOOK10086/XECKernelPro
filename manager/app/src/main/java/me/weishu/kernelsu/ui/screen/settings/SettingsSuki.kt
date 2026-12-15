@@ -372,7 +372,6 @@ fun SettingPagerSuki(
                                 onClick = { actions.onSetAdbRootEnabled(!uiState.isAdbRootEnabled) },
                             )
 
-                    // 分区保护（partition_guard）已下线：入口移除，内核侧保持 disabled。
                             val susfsAvailable = uiState.isSusfsEnabled != null
                             // TEE engine / soft reboot need a manager-side root shell; without
                             // root the whole row is greyed out instead of failing on tap.

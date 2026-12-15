@@ -569,20 +569,6 @@ enum Feature {
         value: u64,
     },
 
-    /// Persist an intent without changing kernel state (partition_guard only)
-    Persist {
-        /// Feature ID or name; only partition_guard is accepted
-        id: String,
-        /// Persisted intent (0=disabled, 1=enabled)
-        value: u64,
-    },
-
-    /// Persist the partition-guard strict-mode intent (on/off)
-    Strict {
-        /// on or off
-        value: String,
-    },
-
     /// List all available features
     List,
 
@@ -1183,10 +1169,6 @@ pub fn run() -> Result<()> {
                 }
             }
             Feature::Set { id, value } => crate::feature::set_feature(&id, value),
-            Feature::Persist { id, value } => {
-                crate::feature::persist_partition_guard_intent(&id, value)
-            }
-            Feature::Strict { value } => crate::feature::set_partition_guard_strict(&value),
             Feature::List => {
                 crate::feature::list_features();
                 Ok(())
