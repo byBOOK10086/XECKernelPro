@@ -4,6 +4,7 @@ import android.content.Context
 import com.topjohnwu.superuser.Shell
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import me.weishu.kernelsu.ui.screen.tools.KeyboxPoolRepository
 import me.weishu.kernelsu.ui.util.TeeEngineHealth
 import me.weishu.kernelsu.ui.util.awaitRootShell
 import me.weishu.kernelsu.ui.util.getKsuDaemonPath
@@ -18,7 +19,6 @@ object TeeDiagnostics {
 
     private const val TS = "/data/adb/tricky_store"
     private const val SEC = "/data/adb/.xudc_secure"
-    private const val BIN = "$SEC/ta-enhanced/bin/ta-enhanced"
     private const val LOG = "$SEC/ta-enhanced/logs/main.log"
 
 
@@ -76,6 +76,8 @@ object TeeDiagnostics {
         val targetAuto: Int,
         /** 内置验机工具（wu.keyChain.test）是否在拦截表里 —— 不在表里它看到的是真实 TEE。 */
         val targetHasVerifier: Boolean,
+        /** engineconf 写给检测器的路由结论：`on ...` 才会让检测工具拿到软件证明链。 */
+        val detectorRoute: String?,
         val patchLine: String?,
         val bootStateProp: String?,
         val flashLockedProp: String?,
@@ -101,7 +103,27 @@ object TeeDiagnostics {
 
     // ------------------------------------------------------------------ 探测
 
-    suspend fun probe(): Snapshot = withContext(Dispatchers.IO) {
+    @Volatile
+    private var lastProbe: Pair<Long, Snapshot>? = null
+    private const val PROBE_CACHE_MS = 10_000L
+
+    /**
+     * 首页刷新会连续触发多次（root 就绪、探测落定、下拉刷新）；完整探测含一次
+     * keybox 校验（最长 8s），默认复用 10 秒内的结果，诊断弹窗/修复后用 fresh=true。
+     */
+    suspend fun probe(fresh: Boolean = false): Snapshot {
+        val now = System.currentTimeMillis()
+        if (!fresh) {
+            lastProbe?.let { (at, snapshot) ->
+                if (now - at in 0..PROBE_CACHE_MS) return snapshot
+            }
+        }
+        val snapshot = probeNow()
+        lastProbe = System.currentTimeMillis() to snapshot
+        return snapshot
+    }
+
+    private suspend fun probeNow(): Snapshot = withContext(Dispatchers.IO) {
         val shell = awaitRootShell()
         if (!shell.isRoot) {
             return@withContext empty("没有 root，读不到 /data/adb（请先确认管理器已授权）")
@@ -121,7 +143,8 @@ object TeeDiagnostics {
             // 直到 keystore2 重启才失效。把这件事显式探出来，UI 才能说人话。
             append(injectionProbe)
             append("echo \"ENGINE_INJECTED=\$I\";")
-            append(" if [ -x '$BIN' ]; then echo 'DAEMON_BIN=1'; else echo 'DAEMON_BIN=0'; fi;")
+            append(KeyboxPoolRepository.taResolveShell())
+            append(" if [ -n \"\$tool\" ]; then echo 'DAEMON_BIN=1'; else echo 'DAEMON_BIN=0'; fi;")
             append(" echo \"DAEMON_PID=\$(pidof ta-enhanced 2>/dev/null | cut -d' ' -f1)\";")
             append(" if [ -f '$TS/keybox.xml' ]; then echo 'KEYBOX=1';")
             append("   echo \"KEYBOX_SIZE=\$(stat -c %s '$TS/keybox.xml' 2>/dev/null)\";")
@@ -133,6 +156,7 @@ object TeeDiagnostics {
             append(" echo \"TARGET_FORGE=\$(grep -cE '!\$' '$TS/target.txt' 2>/dev/null)\";")
             append(" echo \"TARGET_PATCH=\$(grep -cE '\\?\$' '$TS/target.txt' 2>/dev/null)\";")
             append(" if grep -qE '^[[:space:]]*wu\\.keyChain\\.test[!?]?[[:space:]]*$' '$TS/target.txt' 2>/dev/null; then echo 'TARGET_VERIFIER=1'; else echo 'TARGET_VERIFIER=0'; fi;")
+            append(" echo \"DETECTOR_ROUTE=\$(head -n1 '$TS/.detector_route' 2>/dev/null)\";")
             append(" echo \"PATCH_LINE=\$(head -n1 '$TS/security_patch.txt' 2>/dev/null)\";")
             append(" echo \"P_VBS=\$(getprop ro.boot.verifiedbootstate)\";")
             append(" echo \"P_FLASH_LOCKED=\$(getprop ro.boot.flash.locked)\";")
@@ -196,6 +220,7 @@ object TeeDiagnostics {
                 (values["TARGET_FORGE"]?.toIntOrNull() ?: 0) -
                 (values["TARGET_PATCH"]?.toIntOrNull() ?: 0)).coerceAtLeast(0),
             targetHasVerifier = values["TARGET_VERIFIER"] == "1",
+            detectorRoute = values["DETECTOR_ROUTE"]?.takeIf { it.isNotEmpty() },
             patchLine = values["PATCH_LINE"]?.takeIf { it.isNotEmpty() },
             bootStateProp = values["P_VBS"]?.takeIf { it.isNotEmpty() },
             flashLockedProp = values["P_FLASH_LOCKED"]?.takeIf { it.isNotEmpty() },
@@ -227,6 +252,7 @@ object TeeDiagnostics {
         targetPatch = 0,
         targetAuto = 0,
         targetHasVerifier = false,
+        detectorRoute = null,
         patchLine = null,
         bootStateProp = null,
         flashLockedProp = null,
@@ -242,7 +268,13 @@ object TeeDiagnostics {
 
     /** 让守护进程自己校验现场 keybox */
     private fun validateKeybox(shell: Shell, errors: MutableList<String>): KeyboxReport? {
-        val result = runCatching { shell.newJob().add("'$BIN' keybox validate 2>&1").to(ArrayList<String>(), ArrayList<String>()).exec() }
+        // 有界等待：离线/网络被劫持时在线吊销查询最多会等 12 秒，首页不应被拖住；
+        // 超时按“校验不可用”处理，宁可保守报异常也不把过期/吊销箱报成绿色。
+        val command = KeyboxPoolRepository.taResolveShell() +
+            "if [ -z \"\$tool\" ]; then echo 'ta-missing'; exit 1; fi\n" +
+            "if command -v timeout >/dev/null 2>&1; then timeout 8 \"\$tool\" keybox validate 2>&1; " +
+            "else \"\$tool\" keybox validate 2>&1; fi"
+        val result = runCatching { shell.newJob().add(command).to(ArrayList<String>(), ArrayList<String>()).exec() }
             .getOrElse {
                 errors += "keybox validate 执行失败：${it.javaClass.simpleName}"
                 return null
@@ -285,6 +317,9 @@ object TeeDiagnostics {
 
     /** 「一键修复」里的一步：UI 逐行显示，失败也能看出停在哪一步。 */
     data class RepairStep(val label: String, val ok: Boolean, val detail: String)
+
+    /** 修复流程走完但关键步骤未通过；携带全部步骤供 UI 展示，不再伪装成 Result.success。 */
+    class RepairFailed(val steps: List<RepairStep>, message: String) : IllegalStateException(message)
 
     /** 引擎进程那一步的固定标签 —— [restartEngine] 靠它把结果折回 Boolean。 */
     private const val STEP_ENGINE = "引擎进程"
@@ -440,7 +475,16 @@ object TeeDiagnostics {
             ok = injected,
             detail = if (injected) "inject 载荷已在 keystore2 的 maps 里" else "keystore2 里还没有注入（引擎没接管）",
         )
-        Result.success(steps)
+        if (pid > 0 && injected) {
+            Result.success(steps)
+        } else {
+            Result.failure(
+                RepairFailed(
+                    steps,
+                    "引擎未就绪：keymint pid=$pid，keystore2 injected=$injected",
+                ),
+            )
+        }
     }
 
     private fun value(lines: List<String>, key: String): String? =
@@ -449,7 +493,10 @@ object TeeDiagnostics {
     suspend fun refreshKeybox(): Result<String> = withContext(Dispatchers.IO) {
         val shell = awaitRootShell()
         if (!shell.isRoot) return@withContext Result.failure(IllegalStateException("没有 root"))
-        val result = runCatching { shell.newJob().add("'$BIN' keybox fetch 2>&1").to(ArrayList<String>(), ArrayList<String>()).exec() }
+        val command = KeyboxPoolRepository.taResolveShell() +
+            "if [ -z \"\$tool\" ]; then echo 'ta-missing'; exit 1; fi\n" +
+            "timeout 20 \"\$tool\" keybox fetch 2>&1"
+        val result = runCatching { shell.newJob().add(command).to(ArrayList<String>(), ArrayList<String>()).exec() }
             .getOrElse { return@withContext Result.failure(it) }
         val text = result.out.joinToString(" ").trim()
         if (result.isSuccess) {
@@ -457,21 +504,6 @@ object TeeDiagnostics {
         } else {
             Result.failure(IllegalStateException(text.ifEmpty { "拉取失败（可能是网络）" }))
         }
-    }
-
-    /** 清空 AndroidKeyStore 与引擎生成的持久密钥 */
-    suspend fun clearKeyStore(): Result<Unit> = withContext(Dispatchers.IO) {
-        val shell = awaitRootShell()
-        if (!shell.isRoot) return@withContext Result.failure(IllegalStateException("没有 root"))
-        val script = buildString {
-            append("rm -rf $TS/persistent_keys/* 2>/dev/null; ")
-            append("rm -rf /data/misc/keystore/* 2>/dev/null; ")
-            append("echo done")
-        }
-        val result = runCatching { shell.newJob().add(script).to(ArrayList<String>(), ArrayList<String>()).exec() }.getOrNull()
-            ?: return@withContext Result.failure(IllegalStateException("执行失败"))
-        if (result.isSuccess) Result.success(Unit)
-        else Result.failure(IllegalStateException(result.err.joinToString(" ").ifBlank { "清理失败" }))
     }
 
     /**
@@ -541,7 +573,13 @@ object TeeDiagnostics {
                 onSuccess = { steps += RepairStep("重新拉取 keybox", true, it.take(160)) },
                 onFailure = { steps += RepairStep("重新拉取 keybox", false, it.message.orEmpty().take(160)) },
             )
-            repairEngine(onPhase).map { repairSteps -> steps + repairSteps }
+            repairEngine(onPhase).fold(
+                onSuccess = { repairSteps -> Result.success(steps + repairSteps) },
+                onFailure = { error ->
+                    val combined = if (error is RepairFailed) steps + error.steps else steps
+                    Result.failure(RepairFailed(combined, error.message ?: "一键修复失败"))
+                },
+            )
         }
 
     /**

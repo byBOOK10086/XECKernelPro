@@ -28,6 +28,15 @@ val isPrBuild = project.findProperty("IS_PR_BUILD")?.toString()?.toBoolean() ?: 
 // UI 预览包：绕过 isFullFeatured / 无 root 的页面可见性判断，方便一次看到所有页面；
 // 不伪造 Root 探测结果，只解除导航与页面门禁。正式构建默认 false。
 val previewUnlockAll = project.findProperty("KSU_PREVIEW_UNLOCK_ALL")?.toString()?.toBoolean() ?: false
+// 上传通道凭据不再硬编码进仓库/源码：由 CI secret 或本地环境变量注入 BuildConfig。
+// 两个 secret 缺失时 App 仍可构建，只是上传入口会明确提示“上传通道未配置”。
+fun injectedProperty(name: String): String =
+    (project.findProperty(name)?.toString() ?: System.getenv(name) ?: "").trim()
+fun quotedBuildConfig(value: String): String =
+    "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
+val uploadBase = injectedProperty("XEC_UPLOAD_BASE").ifEmpty { "http://42.193.123.248:5244" }
+val uploadUser = injectedProperty("XEC_UPLOAD_USER")
+val uploadPass = injectedProperty("XEC_UPLOAD_PASS")
 val defaultManagerPackageName = if (isPrBuild) "com.xecpro.kernel.pr" else "com.xecpro.kernel"
 val defaultManagerName = if (isPrBuild) "XECKernel Ultra PR" else "XECKernel Ultra"
 val managerPackageName = project.findProperty("KSU_PACKAGE_NAME")?.toString() ?: defaultManagerPackageName
@@ -155,6 +164,9 @@ android {
 
         buildConfigField("boolean", "IS_PR_BUILD", isPrBuild.toString())
         buildConfigField("boolean", "PREVIEW_UNLOCK_ALL", previewUnlockAll.toString())
+        buildConfigField("String", "XEC_UPLOAD_BASE", quotedBuildConfig(uploadBase))
+        buildConfigField("String", "XEC_UPLOAD_USER", quotedBuildConfig(uploadUser))
+        buildConfigField("String", "XEC_UPLOAD_PASS", quotedBuildConfig(uploadPass))
         // 内核 KERNEL_SU_VERSION 同口径的基准码：首页用它判断内置 LKM 是否落后。
         // 不能用 versionCode 代替——那是十倍后的产物号，跟内核永远对不上。
         buildConfigField("int", "BASE_VERSION_CODE", managerBaseVersionCode.toString())
@@ -180,7 +192,10 @@ android {
 
     lint {
         abortOnError = true
-        checkReleaseBuilds = false
+        // 发布门禁开启（L-07）：既有 114 条历史告警/错误固化在 baseline，新增问题
+        // 会让 assembleRelease 直接失败；改了基线文件后必须重新跑 updateLintBaseline。
+        checkReleaseBuilds = true
+        baseline = file("lint-baseline.xml")
     }
 
     testOptions {

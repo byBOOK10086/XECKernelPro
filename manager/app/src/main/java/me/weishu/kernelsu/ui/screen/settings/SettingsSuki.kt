@@ -207,6 +207,7 @@ fun SettingPagerSuki(
                     UiLayerPicker { open ->
                         SukiRow(
                             title = stringResource(R.string.settings_ui_mode),
+                            subtitle = stringResource(R.string.settings_ui_mode_summary),
                             // 这一页只在第二层渲染，所以值就是第二层自己的名字；
                             // 沿用 settings_miuix 会在这里显示成「当前是 MiuiX」。
                             value = stringResource(R.string.settings_suki),
@@ -397,6 +398,12 @@ fun SettingPagerSuki(
                                 trailing = SukiTrailing.Toggle(uiState.isTeeEngineEnabled),
                                 enabled = advancedAvailable,
                                 onClick = { actions.onSetTeeEngineEnabled(!uiState.isTeeEngineEnabled) },
+                            )
+                            // TEE diagnostics & repair: engine, injection, keybox, route, attestation.
+                            SukiRow(
+                                title = stringResource(id = R.string.settings_tee_diag),
+                                leading = Icons.Rounded.Tune,
+                                onClick = actions.onOpenTeeDiagnostics,
                             )
                             // Soft reboot is unavailable under late-load (the kernel has not
                             // taken over yet): switch and row are disabled together.

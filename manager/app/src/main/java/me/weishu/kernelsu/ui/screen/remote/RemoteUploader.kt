@@ -3,25 +3,55 @@ package me.weishu.kernelsu.ui.screen.remote
 import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
+import me.weishu.kernelsu.BuildConfig
 import org.json.JSONObject
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
+import java.security.MessageDigest
 
 private fun sanitizeName(name: String): String =
     name.replace(Regex("[^A-Za-z0-9._-]"), "_").ifBlank { "module.zip" }
 
 /**
  * XEC 模块仓库上传通道：服务器 OpenList（:5244）+ 专用上传账号。
- * 该账号权限仅限「写入 /uploads」——不能读仓库其余部分，也不能删除文件，
- * 即使凭据被提取也不会波及已有内容。
+ *
+ * 凭据不再写死在仓库里：由 CI secret（`XEC_UPLOAD_USER` / `XEC_UPLOAD_PASS`）或
+ * 本地环境变量在构建时注入 `BuildConfig`；缺失时上传会明确失败而不是静默。
+ * 服务端仍应把该账号权限限制为仅写入 `/uploads`（不能读其余部分/删除），
+ * 并在凭据轮换后撤销旧会话；客户端内置口令只能做到“不公开进仓库”，不能当保密边界。
  */
 object RemoteUploader {
-    private const val BASE = "http://42.193.123.248:5244"
-    private const val USER = "xupload"
-    private const val PASS = "Xup-YRAvmDxs8f45NL87"
+    private val BASE: String get() = BuildConfig.XEC_UPLOAD_BASE.trimEnd('/')
+    private val USER: String get() = BuildConfig.XEC_UPLOAD_USER
+    private val PASS: String get() = BuildConfig.XEC_UPLOAD_PASS
     private const val PUBLIC_DIR = "/d/uploads"
+
+    internal fun isConfigured(): Boolean = USER.isNotBlank() && PASS.isNotBlank()
+
+    private fun requireConfigured() {
+        if (!isConfigured()) {
+            throw IOException("上传通道未配置（构建时未注入 XEC_UPLOAD_USER / XEC_UPLOAD_PASS）")
+        }
+    }
+
+    /** 文件或字节流的 SHA-256（hex，小写）；分享码用它绑定下载内容。 */
+    fun sha256Hex(context: Context, uri: Uri): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        context.contentResolver.openInputStream(uri)?.use { input ->
+            val buf = ByteArray(64 * 1024)
+            while (true) {
+                val n = input.read(buf)
+                if (n < 0) break
+                digest.update(buf, 0, n)
+            }
+        } ?: throw IOException("cannot open selected file")
+        return digest.digest().joinToString("") { "%02x".format(it.toInt() and 0xff) }
+    }
+
+    fun sha256Hex(bytes: ByteArray): String =
+        MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it.toInt() and 0xff) }
 
     fun displayName(context: Context, uri: Uri): String {
         context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
@@ -53,6 +83,7 @@ object RemoteUploader {
         onProgress: (Long, Long) -> Unit,
         dir: String,
     ): String {
+        requireConfigured()
         val token = login()
         val clean = dir.trim('/').replace(Regex("[^A-Za-z0-9._-]"), "")
         if (clean.isNotEmpty()) ensureDir(token, clean)
@@ -115,6 +146,7 @@ object RemoteUploader {
      * `contentResolver`——背景图已经在应用私有目录里，没必要再绕一次 Uri。
      */
     fun uploadBytes(rawName: String, bytes: ByteArray, dir: String, onProgress: (Long, Long) -> Unit): String {
+        requireConfigured()
         val token = login()
         val clean = dir.trim('/').replace(Regex("[^A-Za-z0-9._-]"), "")
         if (clean.isNotEmpty()) ensureDir(token, clean)
@@ -179,6 +211,7 @@ object RemoteUploader {
             ?.use { c -> if (c.moveToFirst()) c.getLong(0) else -1L } ?: -1L
 
     private fun login(): String {
+        requireConfigured()
         val conn = URL("$BASE/api/auth/login").openConnection() as HttpURLConnection
         try {
             conn.requestMethod = "POST"

@@ -312,6 +312,8 @@ object RemoteKeyPresets {
 data class RemoteEntry(
     val url: String,
     val planText: String,
+    /** 发送端绑定的 zip 内容 SHA-256（hex，小写）；缺失时拒绝刷入。 */
+    val sha256: String? = null,
 ) {
     val plan: RemoteKeyPlan get() = RemoteKeyPlan.parse(planText).getOrDefault(RemoteKeyPlan.EMPTY)
 
@@ -320,29 +322,43 @@ data class RemoteEntry(
 
     companion object {
         private const val FRAGMENT_KEY = "xec"
+        private const val SHA256_KEY = "sha256"
+        private val SHA256_RE = Regex("^[0-9a-fA-F]{64}$")
 
-        /** 把脚本挂到链接上（空脚本原样返回，不留痕迹）。 */
-        fun annotate(url: String, planText: String): String {
+        /** 把脚本/摘要挂到链接上；两者都为空时原样（或保留已有 fragment）。 */
+        fun annotate(url: String, planText: String, sha256: String = ""): String {
             val clean = url.trim()
-            if (planText.isBlank()) return clean
             val base = clean.substringBefore('#')
-            val encoded = URLEncoder.encode(planText.trim(), "UTF-8")
-            return "$base#$FRAGMENT_KEY=$encoded"
+            val existing = parse(clean)
+            val digest = sha256.trim().lowercase().takeIf { SHA256_RE.matches(it) } ?: existing.sha256
+            val plan = planText.trim()
+            if (plan.isEmpty() && digest == null) return base
+            val parts = mutableListOf<String>()
+            if (plan.isNotEmpty()) parts += "$FRAGMENT_KEY=" + URLEncoder.encode(plan, "UTF-8")
+            if (digest != null) parts += "$SHA256_KEY=$digest"
+            return "$base#" + parts.joinToString("&")
         }
 
         /** 从链接上摘出脚本并去掉 fragment；返回的 url 可以直接丢给下载器。 */
         fun parse(raw: String): RemoteEntry {
             val trimmed = raw.trim()
             val hash = trimmed.indexOf('#')
-            if (hash < 0) return RemoteEntry(trimmed, "")
+            if (hash < 0) return RemoteEntry(trimmed, "", null)
             val url = trimmed.substring(0, hash)
             val fragment = trimmed.substring(hash + 1)
-            val planText = fragment.split('&')
+            val pairs = fragment.split('&')
+            val planText = pairs
                 .firstOrNull { it.startsWith("$FRAGMENT_KEY=") }
                 ?.substringAfter('=')
                 ?.let { runCatching { URLDecoder.decode(it, "UTF-8") }.getOrNull() }
                 .orEmpty()
-            return RemoteEntry(url, planText)
+            val sha256 = pairs
+                .firstOrNull { it.startsWith("$SHA256_KEY=") }
+                ?.substringAfter('=')
+                ?.trim()
+                ?.lowercase()
+                ?.takeIf { SHA256_RE.matches(it) }
+            return RemoteEntry(url, planText, sha256)
         }
     }
 }

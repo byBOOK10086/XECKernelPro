@@ -1036,8 +1036,12 @@ private fun DeviceSection(state: HomeUiState, onRefresh: () -> Unit, showLabel: 
         // 值必须来自真实探针：无 root / 探针未落定时不能继续报「内置 · OMK」。
         val teeText = when {
             !state.isRootAvailable -> stringResource(R.string.home_tee_engine_unknown)
-            state.teeInjected == true -> stringResource(R.string.home_tee_engine_value)
-            state.teeInjected == false -> stringResource(R.string.home_tee_engine_inactive)
+            state.teeHealthy == true -> stringResource(R.string.home_tee_engine_value)
+            state.teeHealthy == false -> if (state.teeHealthIssues.isEmpty()) {
+                stringResource(R.string.home_tee_engine_inactive)
+            } else {
+                stringResource(R.string.home_tee_engine_unhealthy, state.teeHealthIssues.first())
+            }
             else -> stringResource(R.string.home_tee_engine_unknown)
         }
         Xc8Row(

@@ -1,4 +1,4 @@
-package me.weishu.kernelsu.ui.screen.settings
+﻿package me.weishu.kernelsu.ui.screen.settings
 
 import androidx.compose.runtime.Immutable
 import com.materialkolor.PaletteStyle
@@ -68,6 +68,19 @@ data class SettingsUiState(
     val isSusfsEnabled: Boolean? = null,
     val isTeeEngineEnabled: Boolean = true,
 
+    // TEE 诊断与修复弹窗（S-04）：探测快照、修复步骤、硬件证明与厂商 RKP 重签结果。
+    val teeDiagnosticsOpen: Boolean = false,
+    val teeDiagnostics: TeeDiagnostics.Snapshot? = null,
+    val teeDiagnosticsBusy: Boolean = false,
+    val teeRepairBusy: Boolean = false,
+    val teeRepairSteps: List<TeeDiagnostics.RepairStep> = emptyList(),
+    val teeRepairMessage: String? = null,
+    val teeAttestationBusy: Boolean = false,
+    val teeAttestationSummary: String? = null,
+    val teeVendorRepairAvailable: Boolean = false,
+    val teeVendorRepairBusy: Boolean = false,
+    val teeVendorRepairMessage: String? = null,
+
     // Soft Reboot
     val useSoftReboot: Boolean = false
 )
@@ -104,6 +117,12 @@ data class SettingsScreenActions(
     val onSetAutoJailbreak: (Boolean) -> Unit,
     val onSetSusfsEnabled: (Boolean) -> Unit,
     val onSetTeeEngineEnabled: (Boolean) -> Unit,
+    val onOpenTeeDiagnostics: () -> Unit,
+    val onCloseTeeDiagnostics: () -> Unit,
+    val onRefreshTeeDiagnostics: () -> Unit,
+    val onRunTeeRepair: () -> Unit,
+    val onRunTeeAttestation: () -> Unit,
+    val onRunTeeRkpRepair: () -> Unit,
     val onSetUseSoftReboot: (Boolean) -> Unit,
     val onOpenAbout: () -> Unit,
 )

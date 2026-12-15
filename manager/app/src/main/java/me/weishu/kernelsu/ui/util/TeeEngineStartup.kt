@@ -101,11 +101,18 @@ object TeeEngineStartup {
             // 安全闸门：未解锁（含免解/环境隐藏TEE/临时）时引擎全部关闭，
             // 管理器不再尝试修复；SUSFS 不在引擎表里、不受影响。闸门文件缺失
             // 也按未解锁处理（保守侧永远是"关"）。
+            // 与 rust boot_gate::state() 同口径：不仅 unlocked=1，还必须 boot_id 与本轮
+            // 启动一致；上电残留的旧 gate 不能驱动自动修复重试。
             val gate = runCatching {
-                shell.newJob().add("grep -m1 '^unlocked=' /data/adb/ksu/.boot_gate 2>/dev/null")
-                    .to(ArrayList<String>(), ArrayList<String>()).exec()
+                shell.newJob().add(
+                    "G=/data/adb/ksu/.boot_gate; " +
+                        "U=\$(grep -m1 '^unlocked=' \"\$G\" 2>/dev/null | cut -d= -f2); " +
+                        "B=\$(grep -m1 '^boot_id=' \"\$G\" 2>/dev/null | cut -d= -f2-); " +
+                        "N=\$(cat /proc/sys/kernel/random/boot_id 2>/dev/null); " +
+                        "[ \"\$U\" = \"1\" ] && [ -n \"\$B\" ] && [ \"\$B\" = \"\$N\" ] && echo -n ok",
+                ).to(ArrayList<String>(), ArrayList<String>()).exec()
             }.getOrNull()
-            if (gate == null || !gate.isSuccess || gate.out.none { it.trim() == "unlocked=1" }) {
+            if (gate == null || !gate.isSuccess || gate.out.none { it.trim() == "ok" }) {
                 Log.i("TeeEngineStartup", "bootloader gate: locked, engine stays off")
                 _state.value = State.Unknown
                 return@withLock

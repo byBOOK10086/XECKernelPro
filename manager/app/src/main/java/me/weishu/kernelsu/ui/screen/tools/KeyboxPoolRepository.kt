@@ -109,7 +109,12 @@ internal object KeyboxPoolRepository {
         val expiresAt: Long,
         val keyCount: Int,
         private val xml: ByteArray,
+        /** 信任根类型：`google`（RSA 根）或 `google_rkp`（Key Attestation CA1）。 */
+        val rootType: String = "unknown",
     ) {
+        /** RKP 硬件链优先于旧的 Google RSA 根；自动选箱和管理器列表遵循同一规则。 */
+        val isRkp: Boolean get() = rootType == "google_rkp"
+
         fun isCurrent(now: Long = System.currentTimeMillis()) = now in validFrom..expiresAt
         internal fun bytes() = xml
     }
@@ -124,6 +129,24 @@ internal object KeyboxPoolRepository {
     // 旧箱合并写进 assets，随包发布。断网、没有 root 时它也能直接应用，池子不会
     // 再出现「0 份」——这是不走上游路径之后的第一条来源。
     private const val ASSET_KEYBOX = "xec_keybox.xml"
+
+    // 与引擎侧 `third_party/tricky-addon-enhanced/rust/src/keybox/roots/{google,google_rkp}.pem`
+    // 相同的 SPKI（SubjectPublicKeyInfo DER 的 base64）。校验通过自签根还不够：
+    // 任何自签根都能过，必须把链末证书的公钥钉到 Google 的两把信任锚上，否则
+    // 管理器会把自签箱当成“通过校验”，引擎再把它判 invalid 并回退真实 TEE。
+    private const val GOOGLE_ROOT_SPKI =
+        "MIICIjANBgkqhkiG9w0BAQEFAAOCAg8AMIICCgKCAgEAr7bHgiuxpwHsK7Qui8xUFmOr75gvMsd/dTEDDJdSSxtf6An7xyqpRR90PL2abxM1dEqlXnf2tqw1Ne4Xwl5jlRfdnJLmN0pTy/4lj4/7tv0Sk3iiKkypnEUtR6WfMgH0QZfKHM1+di+y9TFRtv6y//0rb+T+W8a9nsNL/ggjnar86461qO0rOs2cXjp3kOG1FEJ5MVmFmBGtnrKpa73XpXyTqRxB/M0n1n/W9nGqC4FSYa04T6N5RIZGBN2z2MT5IKGbFlbC8UrW0DxW7AYImQQcHtGl/m00QLVWutHQoVJYnFPlXTcHYvASLu+RhhsbDmxMgJJ0mcDpvsC4PjvB+TxywElgS70vE0XmLD+OJtvsBslHZvPBKCOdT0MS+tgSOIfga+z1Z1g7+DVagf7quvmag8jfPioyKvxnK/EgsTUVi2ghzq8wm27ud/mIM7AY2qEORR8Go3TVB4HzWQgpZrt3i5MIlCaY504LzSRiigHCzAPlHws+W0rB5N+er5/2pJKnfBSDiCiFAVtCLOZ7gLiMm0jhO2B6tUXHI/+MRPjy02i59lINMRRev56GKtcd9qO/0kUJWdZTdA2XoS82ixPvZtXQpUpuL12ab+9EaDK8Z4RHJYYfCT3Q5vNAXaiWQ+8PTWm2QgBR/bkwSWc+NpUFgNPN9PvQi8WEg5UmAGMCAwEAAQ=="
+    private const val GOOGLE_RKP_ROOT_SPKI =
+        "MHYwEAYHKoZIzj0CAQYFK4EEACIDYgAEI9ojcU7fPlsFCjxy6IRqzgeOoK0b+YsV9FPQywiyw8EQRTkJ9u3qwfnI4DGoSLlBqClTXJfgfCcZvs60FikNMHnu4fkRzObfgDkU2KNXezT9/RQ+XvNslxPHrHCowhGr"
+
+    internal fun rootKindFor(cert: X509Certificate): String {
+        val spki = cert.publicKey.encoded
+        return when {
+            spki.contentEquals(Base64.decode(GOOGLE_ROOT_SPKI, Base64.DEFAULT)) -> "google"
+            spki.contentEquals(Base64.decode(GOOGLE_RKP_ROOT_SPKI, Base64.DEFAULT)) -> "google_rkp"
+            else -> "unknown"
+        }
+    }
 
     // 设备上已经装好的 keybox。内置引擎随包带了一份（userspace/ksud/builtin/
     // tricky_store/keybox.xml 会装进模块目录），TrickyStore 系引擎还有自己的拷贝。
@@ -427,6 +450,7 @@ internal object KeyboxPoolRepository {
         check(algorithms.distinct().size == algorithms.size)
         check(algorithms.any { it == "ec" || it == "ecdsa" })
         val certificates = mutableListOf<X509Certificate>()
+        val rootKinds = mutableListOf<String>()
         for ((index, key) in keys.withIndex()) {
             val algorithm = when (algorithms[index]) { "ec", "ecdsa" -> "EC"; "rsa" -> "RSA"; else -> error("Algorithm") }
             check(key.text.isBlank() && key.attrs.keys.all { it == "algorithm" })
@@ -462,6 +486,8 @@ internal object KeyboxPoolRepository {
             }
             check(chain.last().issuerX500Principal == chain.last().subjectX500Principal)
             chain.last().verify(chain.last().publicKey)
+            val rootType = rootKindFor(chain.last())
+            check(rootType != "unknown") { "根证书不是 Google 信任根" }
             val privatePem = key.only("PrivateKey").text.toString()
             val raw = pem(privatePem)
             try {
@@ -493,6 +519,7 @@ internal object KeyboxPoolRepository {
                 if (pkcs8 !== raw) pkcs8.fill(0)
             } finally { raw.fill(0) }
             certificates += chain
+            rootKinds += rootType
         }
         val digest = MessageDigest.getInstance("SHA-256")
         certificates.map { it.encoded }.sortedBy { Base64.encodeToString(it, Base64.NO_WRAP) }.forEach { digest.update(it) }
@@ -525,9 +552,12 @@ internal object KeyboxPoolRepository {
         val safeModified = modified?.takeIf {
             it.matches(Regex("[A-Za-z]{3}, [0-9]{2} [A-Za-z]{3} [0-9]{4} [0-9]{2}:[0-9]{2}:[0-9]{2} GMT"))
         }
+        // 同一份 keybox 里多条链必须挂在同一类 Google 根上；混根文档会被引擎按
+        // 单条链分别判定，管理器直接拒绝，避免列表与引擎结论不一致。
+        check(rootKinds.distinct().size == 1) { "同一份 keybox 混用了不同的信任根" }
         return Candidate(id, sourceName, sourceUrl, System.currentTimeMillis(), safeModified,
             certificates.maxOf { it.notBefore.time }, certificates.minOf { it.notAfter.time }, keys.size,
-            writer.toString().toByteArray(Charsets.UTF_8))
+            writer.toString().toByteArray(Charsets.UTF_8), rootKinds.first())
     }
 
     private fun pem(value: String): ByteArray {

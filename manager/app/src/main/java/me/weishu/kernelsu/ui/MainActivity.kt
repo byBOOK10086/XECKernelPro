@@ -84,7 +84,6 @@ import kotlinx.coroutines.withContext
 import me.weishu.kernelsu.Natives
 import me.weishu.kernelsu.R
 import me.weishu.kernelsu.BuildConfig
-import me.weishu.kernelsu.ui.component.bottombar.BottomBar
 import me.weishu.kernelsu.ui.component.bottombar.MainPagerState
 import me.weishu.kernelsu.ui.component.bottombar.NavigationBadgeState
 import me.weishu.kernelsu.ui.component.bottombar.SideRail
@@ -162,8 +161,6 @@ import me.weishu.kernelsu.ui.viewmodel.ModuleViewModel
 import me.weishu.kernelsu.ui.viewmodel.SuperUserViewModel
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.blur.layerBackdrop
-import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
  * 壁纸池：亮色原版与深色适配版各四张（`bg_light_1..4` / `bg_dark_1..4`，暗版由
@@ -742,9 +739,7 @@ fun MainScreen(
     val navController = LocalNavigator.current
     val context = LocalContext.current
     val uiLayer by remember(context) { UiLayerStore.state(context) }.collectAsStateWithLifecycle()
-    val enableBlur = LocalEnableBlur.current
     val enableFloatingBottomBar = LocalEnableFloatingBottomBar.current
-    val enableFloatingBottomBarBlur = LocalEnableFloatingBottomBarBlur.current
     val isFullFeatured = Natives.isFullFeatured() || BuildConfig.PREVIEW_UNLOCK_ALL
     val useNavigationRail = useNavigationRail(enableFloatingBottomBar) && isFullFeatured
     // 无 root / 驱动未应答时隐藏超级用户与模块两页；已保存的 1/2 页码不能
@@ -825,14 +820,6 @@ fun MainScreen(
     } else {
         NavigationBadgeState()
     }
-    val surfaceColor = MiuixTheme.colorScheme.surface.copy(alpha = 1f)
-    val blurBackdrop = rememberBlurBackdrop(enableBlur)
-
-    val backdrop = rememberLayerBackdrop {
-        drawRect(surfaceColor)
-        drawContent()
-    }
-
     val settledPage = mainPagerState.pagerState.settledPage
     LaunchedEffect(settledPage) {
         onPageChanged(settledPage)
@@ -854,15 +841,14 @@ fun MainScreen(
     ) {
         val contentReady = rememberContentReady()
         val pagerContent = @Composable { bottomInnerPadding: Dp ->
-            Box(modifier = if (blurBackdrop != null) Modifier.layerBackdrop(blurBackdrop) else Modifier) {
-                    HorizontalPager(
-                        modifier = Modifier
-                            .then(if (enableFloatingBottomBar && enableFloatingBottomBarBlur) Modifier.layerBackdrop(backdrop) else Modifier),
-                        state = mainPagerState.pagerState,
-                        beyondViewportPageCount = if (contentReady) 3 else 0,
-                        overscrollEffect = null,
-                        userScrollEnabled = userScrollEnabled && !mainPagerState.isGestureLocked,
-                    ) { page ->
+            // 旧的底栏/玻璃采样链已删除：不再为不存在的消费者录制整页 layer。
+            HorizontalPager(
+                modifier = Modifier,
+                state = mainPagerState.pagerState,
+                beyondViewportPageCount = if (contentReady) 3 else 0,
+                overscrollEffect = null,
+                userScrollEnabled = userScrollEnabled && !mainPagerState.isGestureLocked,
+            ) { page ->
                     val isCurrentPage = page == settledPage
                     when (page) {
                         0 -> if (contentReady || isCurrentPage) HomePager(navController, bottomInnerPadding, isCurrentPage)
@@ -870,7 +856,6 @@ fun MainScreen(
                         2 -> if (contentReady || isCurrentPage) ModulePager(bottomInnerPadding, isCurrentPage)
                         3 -> if (contentReady || isCurrentPage) SettingPager(navController, bottomInnerPadding, isCurrentPage)
                     }
-                }
             }
         }
 

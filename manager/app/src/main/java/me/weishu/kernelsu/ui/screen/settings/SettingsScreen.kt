@@ -83,6 +83,12 @@ fun SettingPager(
         onSetAutoJailbreak = viewModel::setAutoJailbreak,
         onSetSusfsEnabled = viewModel::setSusfsEnabled,
         onSetTeeEngineEnabled = viewModel::setTeeEngineEnabled,
+        onOpenTeeDiagnostics = viewModel::openTeeDiagnostics,
+        onCloseTeeDiagnostics = viewModel::closeTeeDiagnostics,
+        onRefreshTeeDiagnostics = viewModel::refreshTeeDiagnostics,
+        onRunTeeRepair = viewModel::runTeeRepair,
+        onRunTeeAttestation = viewModel::runTeeAttestation,
+        onRunTeeRkpRepair = viewModel::runTeeRkpRepair,
         onSetUseSoftReboot = viewModel::setUseSoftReboot,
         onOpenAbout = { navigator.push(Route.About) },
     )
@@ -95,4 +101,5 @@ fun SettingPager(
     } else {
         SettingPagerMiuix(uiState, actions, bottomInnerPadding)
     }
+    TeeDiagnosticsDialog(uiState = uiState, actions = actions)
 }

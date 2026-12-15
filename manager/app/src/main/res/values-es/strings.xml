@@ -257,12 +257,8 @@
     <string name="select_file_tip_nogki">¡Selecciona el archivo de imagen GKI del dispositivo que quieres parchar!</string>
     <string name="current_kmi">Versión de KMI de este dispositivo: %s</string>
     <string name="current_device_kmi">KMI de este dispositivo</string>
-    <string name="settings_enable_blur">Desenfoque</string>
-    <string name="settings_enable_blur_summary">Activa el efecto de desenfoque en las barras superior e inferior.</string>
     <string name="settings_floating_bottom_bar">Barra inferior flotante</string>
     <string name="settings_floating_bottom_bar_summary">Usa una barra inferior flotante al estilo de Apple.</string>
-    <string name="settings_enable_glass">Liquid Glass</string>
-    <string name="settings_enable_glass_summary">Activa el efecto Liquid Glass en la barra inferior flotante.</string>
     <string name="show_only_primary_user_apps">Mostrar solo aplicaciones del usuario principal</string>
     <string name="settings_auto_jailbreak">Jailbreak automático</string>
     <string name="settings_auto_jailbreak_summary">Usa Magica automáticamente para escalar privilegios cuando se detecte SELinux en modo permisivo al arrancar. Requiere conceder a esta aplicación el permiso de inicio automático.</string>

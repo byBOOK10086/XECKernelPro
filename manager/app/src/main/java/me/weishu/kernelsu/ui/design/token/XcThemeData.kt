@@ -115,9 +115,16 @@ fun XcShapes.withOverrides(overrides: Map<String, Int>): XcShapes {
     )
 }
 
-/** 玻璃参数名 -> 默认倍率（1.0 = 今天的样子）。 */
+/**
+ * 编辑器里可调的玻璃参数（1.0 = 默认）。
+ *
+ * MIUI 8 扁平化后玻璃主动模糊/折射分支不再渲染：`blurRadius`/`refraction`/`specular`/
+ * `shadeAlpha`/`sheenAlpha` 已无消费者，继续摆滑块只会让用户以为"调了没反应"。
+ * 这里只保留仍有实际渲染效果的 `rimAlpha`（描边浓度）与 `tintAlpha`（透明玻璃颜色
+ * 非全透明时的染色浓度）；主题包仍可携带旧键，代码兼容不变。
+ */
 val XC_GLASS_TOKENS = listOf(
-    "blurRadius", "refraction", "tintAlpha", "rimAlpha", "specular", "shadeAlpha", "sheenAlpha",
+    "tintAlpha", "rimAlpha",
 )
 
 fun XcGlass.withOverrides(overrides: Map<String, Float>): XcGlass {

@@ -18,8 +18,6 @@ import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import me.weishu.kernelsu.ui.component.PagerNavigationSpringSpec
 import me.weishu.kernelsu.ui.util.shouldShowSplitPane
-import top.yukonga.miuix.kmp.blur.Backdrop
-import top.yukonga.miuix.kmp.blur.LayerBackdrop
 import kotlin.math.abs
 
 class MainPagerState(
@@ -174,16 +172,6 @@ internal fun badgeFor(index: Int, state: NavigationBadgeState): NavBadge? = when
 @Composable
 fun useNavigationRail(enableFloatingBottomBar: Boolean): Boolean {
     return shouldShowSplitPane() && !enableFloatingBottomBar
-}
-
-@Composable
-fun BottomBar(
-    blurBackdrop: LayerBackdrop?,
-    backdrop: Backdrop,
-    navigationBadge: NavigationBadgeState,
-    modifier: Modifier = Modifier,
-) {
-    BottomBarMiuix(blurBackdrop, backdrop, navigationBadge, modifier)
 }
 
 @Composable

@@ -228,9 +228,10 @@ private suspend fun flashFromUrl(
     }
     val target = File(dir, sanitizeName(name))
     log("→ $name")
+    val digest: String
     try {
         var lastMark = 0L
-        RemoteDownloader.downloadTo(url, target) { read, total ->
+        digest = RemoteDownloader.downloadTo(url, target) { read, total ->
             val mark = if (total > 0) read * 100 / total / 25 else read / (10L * 1024 * 1024)
             if (mark > lastMark) {
                 lastMark = mark
@@ -242,6 +243,21 @@ private suspend fun flashFromUrl(
         target.delete()
         return "下载 $name"
     }
+
+    // 先校验完整性再碰模块：没有 SHA-256 摘要的旧分享码/裸链接一律拒绝刷入，
+    // 摘要不匹配（传输损坏或被替换）同样拒绝。发送端新版上传/出码会自动附带摘要。
+    val expected = entry.sha256
+    if (expected == null) {
+        log("✗ $name 链接未携带 SHA-256 校验值，已拒绝刷入；请让发送端用新版管理器重新上传/生成分享码")
+        target.delete()
+        return "校验 $name"
+    }
+    if (!expected.equals(digest, ignoreCase = true)) {
+        log("✗ $name SHA-256 不匹配（期望 ${expected.take(12)}…，实际 ${digest.take(12)}…），已拒绝刷入")
+        target.delete()
+        return "校验 $name"
+    }
+    log("  ✓ SHA-256 校验通过 ${digest.take(16)}…")
 
     val moduleId = readModuleId(target)
     val resolver = KeyPlanResolver(context, forcedPlanText)
@@ -582,11 +598,13 @@ fun RemoteAssistantScreen() {
                                 context.getString(R.string.remote_upload_oversize, name)
                             )
                         }
+                        // 摘要绑定到分享链接上；接收端只刷入校验通过的 zip。
+                        val digest = RemoteUploader.sha256Hex(context, uri)
                         val link = RemoteUploader.upload(context, uri, name) { read, total ->
                             val pct = if (total > 0) "${read * 100 / total}%" else "${read / 1024 / 1024} MB"
                             mainHandler.post { uploadStatus = "$name（${i + 1}/${uris.size}）$pct" }
                         }
-                        uploaded.add(link)
+                        uploaded.add(RemoteEntry.annotate(link, "", digest))
                     } catch (e: Exception) {
                         error = "$name：${e.message}"
                     }

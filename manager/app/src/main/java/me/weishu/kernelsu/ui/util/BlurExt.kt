@@ -10,7 +10,6 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import me.weishu.kernelsu.ui.design.clear.ClearGlassBar
-import me.weishu.kernelsu.ui.design.liquid.xJellyBar
 import me.weishu.kernelsu.ui.design.token.Xc
 import top.yukonga.miuix.kmp.blur.LayerBackdrop
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
@@ -38,15 +37,13 @@ fun rememberBlurBackdrop(enableBlur: Boolean): LayerBackdrop? {
 /**
  * 全局玻璃栏（顶栏 / 底栏 / 导航轨的内容底）。
  *
- * 现在是 [ClearGlassBar]（透明液态玻璃）加果冻过渡（[xJellyBar]）的一层薄包装——
- * 玻璃画法、圆角取值、三档降级全部由 `ui/design/clear` 一处说了算
- * （见 `ClearGlassSurface` 的 KDoc）。这里只保留三件壳层语义：
+ * 现在是 [ClearGlassBar] 的一层薄包装——玻璃画法、圆角取值、三档降级全部由
+ * `ui/design/clear` 一处说了算（见 `ClearGlassSurface` 的 KDoc）。这里保留三件壳层语义：
  *
  * 1. **全宽**：贴满可用宽度。
  * 2. **悬浮内缩** [inset]：左右缩进，让圆角露出来，形成一条悬浮的玻璃条，
  *    而不是贴边的色块。这也是"每个方形框角都要圆滑"在顶/底栏上的落点。
- * 3. **果冻过渡**：栏体高度随大标题折叠/展开变化时，按变化速度压扁/拉伸，
- *    欠阻尼弹簧回弹——iOS 式的果冻过渡。
+ * 3. 旧的果冻过渡（xJellyBar）已随停用的模糊链一起删除，不再参与渲染。
  *
  * 历史坑（不要再犯）：这里曾经传 `RectangleShape`。除了四角是直角，它还让
  * miuix 的 `lens()` 静默失效（`Lens.kt` 里 `shape as? CornerBasedShape ?: return`），
@@ -85,13 +82,12 @@ fun BlurredBar(
     // 栏是压在滚动内容最上层的，一旦半透明，文字就会和下面的列表糊在一起。
     // 所以只有「真的能模糊」时才用玻璃上覆色；其余情况由玻璃层提供一个不透明底，
     // 取 `surface` 的实色正好等于调用方原本自己画的 barColor，叠加后完全一致。
-    val glassOn = blurActive && backdrop != null
+    val glassOn = blurActive
     ClearGlassBar(
         backdrop = backdrop,
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = inset)
-            .xJellyBar(),
+            .padding(horizontal = inset),
         shape = shape,
         tint = if (glassOn) tint else solidTint,
         glassEnabled = glassOn,

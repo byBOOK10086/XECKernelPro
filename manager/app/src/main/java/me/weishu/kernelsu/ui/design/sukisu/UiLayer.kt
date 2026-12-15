@@ -8,8 +8,9 @@ import kotlinx.coroutines.flow.asStateFlow
 /**
  * 当前用哪一层 UI。
  *
- * - [MIUIX]：现有的「深色流体玻璃 / Xc8 面板」那一层，默认值。
- * - [SUKI]：第二层（浅色卡片 + SukiSU 信息架构），见 `artifacts/sukisu-layer-*.png`。
+ * - [MIUIX]：现有的扁平 Xc8 面板那一层，默认值，覆盖全部页面。
+ * - [SUKI]：**实验性第二层**（浅色卡片 + SukiSU 信息架构），目前只覆盖首页、设置页与
+ *   手机底栏（含转场）；超级用户、模块、工具与所有二级页仍是 MIUIX。见 `artifacts/sukisu-layer-*.png`。
  *
  * 两层是**并行**的：第二层没有覆盖第一层的能力，也没有改写它的令牌；
  * 切换只决定渲染时走哪条路径，所以任何一层出问题都能立刻切回去。

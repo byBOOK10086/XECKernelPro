@@ -31,7 +31,7 @@ internal object KeyboxAutoUpdater {
     private const val CACHE_DIR = "cloud_keybox"
     private const val CACHE_FILE = "latest.xml"
     private const val DEFAULT_INTERVAL_HOURS = 6
-    private const val MIN_VALID_MS = 3L * 24 * 60 * 60 * 1000
+    internal const val MIN_VALID_MS = 3L * 24 * 60 * 60 * 1000
 
     @Volatile
     private var checkedThisProcess = false
@@ -80,20 +80,23 @@ internal object KeyboxAutoUpdater {
      * 全程静默，任何异常都不冒泡到首页。
      */
     suspend fun maybeUpdate(context: Context): String? = withContext(Dispatchers.IO) {
+        if (!isAutoEnabled(context)) return@withContext null
         if (checkedThisProcess) return@withContext null
         checkedThisProcess = true
-        if (!isAutoEnabled(context)) return@withContext null
         val prefs = prefs(context)
         val now = System.currentTimeMillis()
         val intervalMs = intervalHours(context) * 60L * 60L * 1000L
         if (now - prefs.getLong(KEY_LAST_CHECK, 0L) < intervalMs) return@withContext null
 
-        val candidates = runCatching { KeyboxPoolRepository.fetchCloudCandidates() }
-            .getOrDefault(emptyList())
+        // 拉取失败/为空只推迟一个短重试窗口，不占用完整检查间隔：开机早期网络
+        // 未就绪时的一次失败，不应该把接下来 6 小时的全部自动换箱都抑制掉。
+        val candidates = runCatching { KeyboxPoolRepository.fetchCloudCandidates() }.getOrNull()
+        val newest = pickAutoCandidate(candidates.orEmpty(), now)
+        if (newest == null) {
+            prefs.edit().putLong(KEY_LAST_CHECK, now - intervalMs + FAILURE_RETRY_MS).apply()
+            return@withContext null
+        }
         prefs.edit().putLong(KEY_LAST_CHECK, now).apply()
-        val newest = candidates
-            .filter { it.isCurrent(now) && it.expiresAt - now >= MIN_VALID_MS }
-            .maxByOrNull { it.expiresAt } ?: return@withContext null
         runCatching { cache(context, prefs, newest) }
 
         val manual = prefs.getBoolean(KEY_USER_MANAGED, false)
@@ -147,4 +150,25 @@ internal object KeyboxAutoUpdater {
 
     private fun prefs(context: Context) =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+    /** 拉取/筛选失败后的短重试间隔（默认检查间隔仍由设置决定）。 */
+    private const val FAILURE_RETRY_MS = 30L * 60L * 1000L
 }
+
+/**
+ * 自动换箱的候选选择（纯函数，供单测固定语义）。
+ *
+ * 与引擎 `keybox-feed.sh` 一致：Google RKP（硬件链）优先于旧的 Google RSA 根；
+ * 同根类型再比到期时间，避免自动更新把 RKP 降级成旧根；候选必须当前有效且剩余
+ * 时间不少于 [MIN_VALID_MS]。
+ */
+internal fun pickAutoCandidate(
+    candidates: List<KeyboxPoolRepository.Candidate>,
+    now: Long,
+): KeyboxPoolRepository.Candidate? = candidates
+    .filter { it.isCurrent(now) && it.expiresAt - now >= KeyboxAutoUpdater.MIN_VALID_MS }
+    .sortedWith(
+        compareByDescending<KeyboxPoolRepository.Candidate> { it.isRkp }
+            .thenByDescending { it.expiresAt },
+    )
+    .firstOrNull()

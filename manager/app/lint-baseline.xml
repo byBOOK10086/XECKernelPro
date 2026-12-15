@@ -1,0 +1,4121 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<issues format="6" by="lint 9.4.0" type="baseline" client="gradle" dependencies="false" name="AGP (9.4.0)" variant="all" version="9.4.0">
+
+    <issue
+        id="ApplySharedPref"
+        message="Consider using `apply()` instead; `commit` writes its data to persistent storage immediately, whereas `apply` will handle it in the background"
+        errorLine1="        editor.putString(SAVED, saved).putBoolean(ENABLED, previous[ENABLED] == true).commit()"
+        errorLine2="                                                                                      ~~~~~~~~">
+        <location
+            file="src/main/java/me/weishu/kernelsu/data/home/HomeCanvasStore.kt"
+            line="152"
+            column="87"/>
+    </issue>
+
+    <issue
+        id="DefaultLocale"
+        message="Implicitly using the default locale is a common source of bugs: Use `toLowerCase(Locale)` instead. For strings meant to be internal use `Locale.ROOT`, otherwise `Locale.getDefault()`."
+        errorLine1="        final String extension = fileName.substring(finalFullStop + 1).toLowerCase();"
+        errorLine2="                                                                       ~~~~~~~~~~~">
+        <location
+            file="src/main/java/me/weishu/kernelsu/ui/webui/MimeUtil.java"
+            line="52"
+            column="72"/>
+    </issue>
+
+    <issue
+        id="PrivateApi"
+        message="Accessing internal APIs via reflection is not supported and may not work on all devices or in the future"
+        errorLine1="        val cls = Class.forName(&quot;android.os.SystemProperties&quot;)"
+        errorLine2="                  ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/me/weishu/kernelsu/ui/util/KeyboxGate.kt"
+            line="52"
+            column="19"/>
+    </issue>
+
+    <issue
+        id="SdCardPath"
+        message="Do not hardcode &quot;/sdcard/&quot;; use `Environment.getExternalStorageDirectory().getPath()` instead"
+        errorLine1="                                &quot;/sdcard/Android/data/$pkg&quot;,"
+        errorLine2="                                 ~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/me/weishu/kernelsu/ui/screen/susfs/SusfsScreen.kt"
+            line="852"
+            column="34"/>
+    </issue>
+
+    <issue
+        id="CustomSplashScreen"
+        message="The application should not provide its own launch screen"
+        errorLine1="class StealthLaunchActivity : MainActivity()"
+        errorLine2="      ~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/me/weishu/kernelsu/ui/StealthLaunchActivity.kt"
+            line="11"
+            column="7"/>
+    </issue>
+
+    <issue
+        id="MissingOnRenderProcessGone"
+        message="WebViewClient should implement `onRenderProcessGone` to handle render process crashes or out-of-memory errors. Otherwise, the app will crash when the render process is shut down."
+        errorLine1="                    webViewClient = object : WebViewClient() {"
+        errorLine2="                                    ~~~~~~">
+        <location
+            file="src/main/java/me/weishu/kernelsu/ui/component/markdown/GithubMarkdown.kt"
+            line="140"
+            column="37"/>
+    </issue>
+
+    <issue
+        id="MissingOnRenderProcessGone"
+        message="WebViewClient should implement `onRenderProcessGone` to handle render process crashes or out-of-memory errors. Otherwise, the app will crash when the render process is shut down."
+        errorLine1="                    webViewClient = object : WebViewClient() {"
+        errorLine2="                                    ~~~~~~">
+        <location
+            file="src/main/java/me/weishu/kernelsu/ui/component/markdown/GithubMarkdown.kt"
+            line="140"
+            column="37"/>
+    </issue>
+
+    <issue
+        id="MissingOnRenderProcessGone"
+        message="WebViewClient should implement `onRenderProcessGone` to handle render process crashes or out-of-memory errors. Otherwise, the app will crash when the render process is shut down."
+        errorLine1="                    webViewClient = object : WebViewClient() {"
+        errorLine2="                                             ~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/me/weishu/kernelsu/ui/component/markdown/GithubMarkdown.kt"
+            line="140"
+            column="46"/>
+    </issue>
+
+    <issue
+        id="MissingOnRenderProcessGone"
+        message="WebViewClient should implement `onRenderProcessGone` to handle render process crashes or out-of-memory errors. Otherwise, the app will crash when the render process is shut down."
+        errorLine1="                    webViewClient = object : WebViewClient() {"
+        errorLine2="                                             ~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/me/weishu/kernelsu/ui/component/markdown/GithubMarkdown.kt"
+            line="140"
+            column="46"/>
+    </issue>
+
+    <issue
+        id="MissingOnRenderProcessGone"
+        message="WebViewClient should implement `onRenderProcessGone` to handle render process crashes or out-of-memory errors. Otherwise, the app will crash when the render process is shut down."
+        errorLine1="            webViewClient = object : WebViewClient() {"
+        errorLine2="                            ~~~~~~">
+        <location
+            file="src/main/java/me/weishu/kernelsu/ui/webui/KeyboxWebUIActivity.kt"
+            line="68"
+            column="29"/>
+    </issue>
+
+    <issue
+        id="MissingOnRenderProcessGone"
+        message="WebViewClient should implement `onRenderProcessGone` to handle render process crashes or out-of-memory errors. Otherwise, the app will crash when the render process is shut down."
+        errorLine1="            webViewClient = object : WebViewClient() {"
+        errorLine2="                            ~~~~~~">
+        <location
+            file="src/main/java/me/weishu/kernelsu/ui/webui/KeyboxWebUIActivity.kt"
+            line="68"
+            column="29"/>
+    </issue>
+
+    <issue
+        id="MissingOnRenderProcessGone"
+        message="WebViewClient should implement `onRenderProcessGone` to handle render process crashes or out-of-memory errors. Otherwise, the app will crash when the render process is shut down."
+        errorLine1="            webViewClient = object : WebViewClient() {"
+        errorLine2="                                     ~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/me/weishu/kernelsu/ui/webui/KeyboxWebUIActivity.kt"
+            line="68"
+            column="38"/>
+    </issue>
+
+    <issue
+        id="MissingOnRenderProcessGone"
+        message="WebViewClient should implement `onRenderProcessGone` to handle render process crashes or out-of-memory errors. Otherwise, the app will crash when the render process is shut down."
+        errorLine1="            webViewClient = object : WebViewClient() {"
+        errorLine2="                                     ~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/me/weishu/kernelsu/ui/webui/KeyboxWebUIActivity.kt"
+            line="68"
+            column="38"/>
+    </issue>
+
+    <issue
+        id="MissingOnRenderProcessGone"
+        message="WebViewClient should implement `onRenderProcessGone` to handle render process crashes or out-of-memory errors. Otherwise, the app will crash when the render process is shut down."
+        errorLine1="            webViewClient = object : WebViewClient() {"
+        errorLine2="                            ~~~~~~">
+        <location
+            file="src/main/java/me/weishu/kernelsu/ui/webui/OmyWebUIActivity.kt"
+            line="45"
+            column="29"/>
+    </issue>
+
+    <issue
+        id="MissingOnRenderProcessGone"
+        message="WebViewClient should implement `onRenderProcessGone` to handle render process crashes or out-of-memory errors. Otherwise, the app will crash when the render process is shut down."
+        errorLine1="            webViewClient = object : WebViewClient() {"
+        errorLine2="                            ~~~~~~">
+        <location
+            file="src/main/java/me/weishu/kernelsu/ui/webui/OmyWebUIActivity.kt"
+            line="45"
+            column="29"/>
+    </issue>
+
+    <issue
+        id="MissingOnRenderProcessGone"
+        message="WebViewClient should implement `onRenderProcessGone` to handle render process crashes or out-of-memory errors. Otherwise, the app will crash when the render process is shut down."
+        errorLine1="            webViewClient = object : WebViewClient() {"
+        errorLine2="                                     ~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/me/weishu/kernelsu/ui/webui/OmyWebUIActivity.kt"
+            line="45"
+            column="38"/>
+    </issue>
+
+    <issue
+        id="MissingOnRenderProcessGone"
+        message="WebViewClient should implement `onRenderProcessGone` to handle render process crashes or out-of-memory errors. Otherwise, the app will crash when the render process is shut down."
+        errorLine1="            webViewClient = object : WebViewClient() {"
+        errorLine2="                                     ~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/me/weishu/kernelsu/ui/webui/OmyWebUIActivity.kt"
+            line="45"
+            column="38"/>
+    </issue>
+
+    <issue
+        id="MissingOnRenderProcessGone"
+        message="WebViewClient should implement `onRenderProcessGone` to handle render process crashes or out-of-memory errors. Otherwise, the app will crash when the render process is shut down."
+        errorLine1="            webView.webViewClient = object : WebViewClient() {"
+        errorLine2="                                    ~~~~~~">
+        <location
+            file="src/main/java/me/weishu/kernelsu/ui/webui/WebViewHelper.kt"
+            line="121"
+            column="37"/>
+    </issue>
+
+    <issue
+        id="MissingOnRenderProcessGone"
+        message="WebViewClient should implement `onRenderProcessGone` to handle render process crashes or out-of-memory errors. Otherwise, the app will crash when the render process is shut down."
+        errorLine1="            webView.webViewClient = object : WebViewClient() {"
+        errorLine2="                                    ~~~~~~">
+        <location
+            file="src/main/java/me/weishu/kernelsu/ui/webui/WebViewHelper.kt"
+            line="121"
+            column="37"/>
+    </issue>
+
+    <issue
+        id="MissingOnRenderProcessGone"
+        message="WebViewClient should implement `onRenderProcessGone` to handle render process crashes or out-of-memory errors. Otherwise, the app will crash when the render process is shut down."
+        errorLine1="            webView.webViewClient = object : WebViewClient() {"
+        errorLine2="                                             ~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/me/weishu/kernelsu/ui/webui/WebViewHelper.kt"
+            line="121"
+            column="46"/>
+    </issue>
+
+    <issue
+        id="MissingOnRenderProcessGone"
+        message="WebViewClient should implement `onRenderProcessGone` to handle render process crashes or out-of-memory errors. Otherwise, the app will crash when the render process is shut down."
+        errorLine1="            webView.webViewClient = object : WebViewClient() {"
+        errorLine2="                                             ~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/me/weishu/kernelsu/ui/webui/WebViewHelper.kt"
+            line="121"
+            column="46"/>
+    </issue>
+
+    <issue
+        id="AndroidGradlePluginVersion"
+        message="A newer version of Gradle than 9.7.1 is available: 9.9.4"
+        errorLine1="distributionUrl=https\://services.gradle.org/distributions/gradle-9.7.1-bin.zip"
+        errorLine2="                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="$HOME/Desktop/kernelSU/_wt/next-31455/manager/gradle/wrapper/gradle-wrapper.properties"
+            line="3"
+            column="17"/>
+    </issue>
+
+    <issue
+        id="NewerVersionAvailable"
+        message="A newer version of org.robolectric:robolectric than 4.16.1 is available: 4.18.1"
+        errorLine1="    testImplementation(&quot;org.robolectric:robolectric:4.16.1&quot;)"
+        errorLine2="                       ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="build.gradle.kts"
+            line="242"
+            column="24"/>
+    </issue>
+
+    <issue
+        id="NewerVersionAvailable"
+        message="A newer version of com.typesafe:config than 1.4.3 is available: 1.4.10"
+        errorLine1="    implementation(&quot;com.typesafe:config:1.4.3&quot;)"
+        errorLine2="                   ~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="build.gradle.kts"
+            line="303"
+            column="20"/>
+    </issue>
+
+    <issue
+        id="NewerVersionAvailable"
+        message="A newer version of org.jetbrains.kotlin.android than 2.4.10 is available: 2.5.0"
+        errorLine1="kotlin = &quot;2.4.10&quot;"
+        errorLine2="         ~~~~~~~~">
+        <location
+            file="$HOME/Desktop/kernelSU/_wt/next-31455/manager/gradle/libs.versions.toml"
+            line="3"
+            column="10"/>
+    </issue>
+
+    <issue
+        id="NewerVersionAvailable"
+        message="A newer version of org.jetbrains.kotlin.plugin.compose than 2.4.10 is available: 2.5.0"
+        errorLine1="kotlin = &quot;2.4.10&quot;"
+        errorLine2="         ~~~~~~~~">
+        <location
+            file="$HOME/Desktop/kernelSU/_wt/next-31455/manager/gradle/libs.versions.toml"
+            line="3"
+            column="10"/>
+    </issue>
+
+    <issue
+        id="NewerVersionAvailable"
+        message="A newer version of org.jetbrains.kotlin.plugin.serialization than 2.4.10 is available: 2.5.0"
+        errorLine1="kotlin = &quot;2.4.10&quot;"
+        errorLine2="         ~~~~~~~~">
+        <location
+            file="$HOME/Desktop/kernelSU/_wt/next-31455/manager/gradle/libs.versions.toml"
+            line="3"
+            column="10"/>
+    </issue>
+
+    <issue
+        id="NewerVersionAvailable"
+        message="A newer version of org.commonmark:commonmark than 0.30.0 is available: 0.33.0"
+        errorLine1="commonmark = &quot;0.30.0&quot;"
+        errorLine2="             ~~~~~~~~">
+        <location
+            file="$HOME/Desktop/kernelSU/_wt/next-31455/manager/gradle/libs.versions.toml"
+            line="11"
+            column="14"/>
+    </issue>
+
+    <issue
+        id="NewerVersionAvailable"
+        message="A newer version of org.commonmark:commonmark-ext-autolink than 0.30.0 is available: 0.33.0"
+        errorLine1="commonmark = &quot;0.30.0&quot;"
+        errorLine2="             ~~~~~~~~">
+        <location
+            file="$HOME/Desktop/kernelSU/_wt/next-31455/manager/gradle/libs.versions.toml"
+            line="11"
+            column="14"/>
+    </issue>
+
+    <issue
+        id="NewerVersionAvailable"
+        message="A newer version of org.commonmark:commonmark-ext-gfm-strikethrough than 0.30.0 is available: 0.33.0"
+        errorLine1="commonmark = &quot;0.30.0&quot;"
+        errorLine2="             ~~~~~~~~">
+        <location
+            file="$HOME/Desktop/kernelSU/_wt/next-31455/manager/gradle/libs.versions.toml"
+            line="11"
+            column="14"/>
+    </issue>
+
+    <issue
+        id="NewerVersionAvailable"
+        message="A newer version of org.commonmark:commonmark-ext-gfm-tables than 0.30.0 is available: 0.33.0"
+        errorLine1="commonmark = &quot;0.30.0&quot;"
+        errorLine2="             ~~~~~~~~">
+        <location
+            file="$HOME/Desktop/kernelSU/_wt/next-31455/manager/gradle/libs.versions.toml"
+            line="11"
+            column="14"/>
+    </issue>
+
+    <issue
+        id="NewerVersionAvailable"
+        message="A newer version of org.commonmark:commonmark-ext-task-list-items than 0.30.0 is available: 0.33.0"
+        errorLine1="commonmark = &quot;0.30.0&quot;"
+        errorLine2="             ~~~~~~~~">
+        <location
+            file="$HOME/Desktop/kernelSU/_wt/next-31455/manager/gradle/libs.versions.toml"
+            line="11"
+            column="14"/>
+    </issue>
+
+    <issue
+        id="NewerVersionAvailable"
+        message="A newer version of org.lsposed.libcxx:libcxx than 29.0.14206865 is available: 30.0.16248370"
+        errorLine1="ndk = &quot;29.0.14206865&quot;"
+        errorLine2="      ~~~~~~~~~~~~~~~">
+        <location
+            file="$HOME/Desktop/kernelSU/_wt/next-31455/manager/gradle/libs.versions.toml"
+            line="16"
+            column="7"/>
+    </issue>
+
+    <issue
+        id="NewerVersionAvailable"
+        message="A newer version of org.lsposed.lsplugin.apksign than 1.4 is available: 1.5"
+        errorLine1="apksign = &quot;1.4&quot;"
+        errorLine2="          ~~~~~">
+        <location
+            file="$HOME/Desktop/kernelSU/_wt/next-31455/manager/gradle/libs.versions.toml"
+            line="18"
+            column="11"/>
+    </issue>
+
+    <issue
+        id="NewerVersionAvailable"
+        message="A newer version of top.yukonga.miuix.kmp:miuix-blur-android than 0.9.3 is available: 0.9.4"
+        errorLine1="miuix = &quot;0.9.3&quot;"
+        errorLine2="        ~~~~~~~">
+        <location
+            file="$HOME/Desktop/kernelSU/_wt/next-31455/manager/gradle/libs.versions.toml"
+            line="19"
+            column="9"/>
+    </issue>
+
+    <issue
+        id="NewerVersionAvailable"
+        message="A newer version of top.yukonga.miuix.kmp:miuix-icons-android than 0.9.3 is available: 0.9.4"
+        errorLine1="miuix = &quot;0.9.3&quot;"
+        errorLine2="        ~~~~~~~">
+        <location
+            file="$HOME/Desktop/kernelSU/_wt/next-31455/manager/gradle/libs.versions.toml"
+            line="19"
+            column="9"/>
+    </issue>
+
+    <issue
+        id="NewerVersionAvailable"
+        message="A newer version of top.yukonga.miuix.kmp:miuix-preference-android than 0.9.3 is available: 0.9.4"
+        errorLine1="miuix = &quot;0.9.3&quot;"
+        errorLine2="        ~~~~~~~">
+        <location
+            file="$HOME/Desktop/kernelSU/_wt/next-31455/manager/gradle/libs.versions.toml"
+            line="19"
+            column="9"/>
+    </issue>
+
+    <issue
+        id="NewerVersionAvailable"
+        message="A newer version of top.yukonga.miuix.kmp:miuix-ui-android than 0.9.3 is available: 0.9.4"
+        errorLine1="miuix = &quot;0.9.3&quot;"
+        errorLine2="        ~~~~~~~">
+        <location
+            file="$HOME/Desktop/kernelSU/_wt/next-31455/manager/gradle/libs.versions.toml"
+            line="19"
+            column="9"/>
+    </issue>
+
+    <issue
+        id="NewerVersionAvailable"
+        message="A newer version of com.squareup.okhttp3:okhttp-bom than 5.5.0 is available: 5.5.1"
+        errorLine1="okhttp = &quot;5.5.0&quot;"
+        errorLine2="         ~~~~~~~">
+        <location
+            file="$HOME/Desktop/kernelSU/_wt/next-31455/manager/gradle/libs.versions.toml"
+            line="20"
+            column="10"/>
+    </issue>
+
+    <issue
+        id="NewerVersionAvailable"
+        message="A newer version of org.lsposed.hiddenapibypass:hiddenapibypass than 6.1 is available: 6.2"
+        errorLine1="hiddenapibypass = &quot;6.1&quot;"
+        errorLine2="                  ~~~~~">
+        <location
+            file="$HOME/Desktop/kernelSU/_wt/next-31455/manager/gradle/libs.versions.toml"
+            line="21"
+            column="19"/>
+    </issue>
+
+    <issue
+        id="NewerVersionAvailable"
+        message="A newer version of com.google.protobuf:protobuf-kotlin-lite than 4.36.1 is available: 4.37.0"
+        errorLine1="protobuf = &quot;4.36.1&quot;"
+        errorLine2="           ~~~~~~~~">
+        <location
+            file="$HOME/Desktop/kernelSU/_wt/next-31455/manager/gradle/libs.versions.toml"
+            line="23"
+            column="12"/>
+    </issue>
+
+    <issue
+        id="NewerVersionAvailable"
+        message="A newer version of com.google.protobuf:protoc than 4.36.1 is available: 4.37.0"
+        errorLine1="protobuf = &quot;4.36.1&quot;"
+        errorLine2="           ~~~~~~~~">
+        <location
+            file="$HOME/Desktop/kernelSU/_wt/next-31455/manager/gradle/libs.versions.toml"
+            line="23"
+            column="12"/>
+    </issue>
+
+    <issue
+        id="NewerVersionAvailable"
+        message="A newer version of org.tukaani:xz than 1.12 is available: 1.13"
+        errorLine1="xz = &quot;1.12&quot;"
+        errorLine2="     ~~~~~~">
+        <location
+            file="$HOME/Desktop/kernelSU/_wt/next-31455/manager/gradle/libs.versions.toml"
+            line="25"
+            column="6"/>
+    </issue>
+
+    <issue
+        id="NewerVersionAvailable"
+        message="A newer version of com.google.protobuf than 0.10.0 is available: 0.10.1"
+        errorLine1="protobuf = { id = &quot;com.google.protobuf&quot;, version = &quot;0.10.0&quot; }"
+        errorLine2="                                                   ~~~~~~~~">
+        <location
+            file="$HOME/Desktop/kernelSU/_wt/next-31455/manager/gradle/libs.versions.toml"
+            line="35"
+            column="52"/>
+    </issue>
+
+    <issue
+        id="ComposableNaming"
+        message="Composable functions that return Unit should start with an uppercase letter"
+        errorLine1="private fun listRow("
+        errorLine2="            ~~~~~~~">
+        <location
+            file="src/main/java/me/weishu/kernelsu/ui/screen/susfs/SusfsScreen.kt"
+            line="574"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="ComposableNaming"
+        message="Composable functions that return Unit should start with an uppercase letter"
+        errorLine1="private fun optionRow("
+        errorLine2="            ~~~~~~~~~">
+        <location
+            file="src/main/java/me/weishu/kernelsu/ui/screen/susfs/SusfsScreen.kt"
+            line="597"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="LocalContextGetResourceValueCall"
+        message="Querying resource values using LocalContext.current is not configuration-aware and may return stale values if the Configuration changes"
+        errorLine1="                showMessage(context.getString(R.string.superkey_auth_required))"
+        errorLine2="                            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/me/weishu/kernelsu/ui/screen/appprofile/AppProfileScreen.kt"
+            line="133"
+            column="29"/>
+    </issue>
+
+    <issue
+        id="LocalContextGetResourceValueCall"
+        message="Querying resource values using LocalContext.current is not configuration-aware and may return stale values if the Configuration changes"
+        errorLine1="                showMessage(context.getString(R.string.exec_policy_kernel_too_old))"
+        errorLine2="                            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/me/weishu/kernelsu/ui/screen/appprofile/AppProfileScreen.kt"
+            line="139"
+            column="29"/>
+    </issue>
+
+    <issue
+        id="LocalContextGetResourceValueCall"
+        message="Querying resource values using LocalContext.current is not configuration-aware and may return stale values if the Configuration changes"
+        errorLine1="                showMessage(context.getString(R.string.superkey_auth_required))"
+        errorLine2="                            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/me/weishu/kernelsu/ui/screen/appprofile/AppProfileScreen.kt"
+            line="146"
+            column="29"/>
+    </issue>
+
+    <issue
+        id="LocalContextGetResourceValueCall"
+        message="Querying resource values using LocalContext.current is not configuration-aware and may return stale values if the Configuration changes"
+        errorLine1="                showMessage(context.getString(R.string.uts_spoof_kernel_too_old))"
+        errorLine2="                            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/me/weishu/kernelsu/ui/screen/appprofile/AppProfileScreen.kt"
+            line="152"
+            column="29"/>
+    </issue>
+
+    <issue
+        id="LocalContextGetResourceValueCall"
+        message="Querying resource values using LocalContext.current is not configuration-aware and may return stale values if the Configuration changes"
+        errorLine1="                    showMessage(context.getString(R.string.superkey_auth_required))"
+        errorLine2="                                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/me/weishu/kernelsu/ui/screen/appprofile/AppProfileScreen.kt"
+            line="179"
+            column="33"/>
+    </issue>
+
+    <issue
+        id="LocalContextGetResourceValueCall"
+        message="Querying resource values using LocalContext.current is not configuration-aware and may return stale values if the Configuration changes"
+        errorLine1="                    context.getString("
+        errorLine2="                    ^">
+        <location
+            file="src/main/java/me/weishu/kernelsu/ui/screen/flash/FlashScreen.kt"
+            line="92"
+            column="21"/>
+    </issue>
+
+    <issue
+        id="LocalContextGetResourceValueCall"
+        message="Querying resource values using LocalContext.current is not configuration-aware and may return stale values if the Configuration changes"
+        errorLine1="                                    log(&quot;&lt;k> ${context.getString(R.string.privilege_gen_already, r.release)}&quot;)"
+        errorLine2="                                               ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/me/weishu/kernelsu/ui/screen/privilege/PrivilegeScreen.kt"
+            line="308"
+            column="48"/>
+    </issue>
+
+    <issue
+        id="LocalContextGetResourceValueCall"
+        message="Querying resource values using LocalContext.current is not configuration-aware and may return stale values if the Configuration changes"
+        errorLine1="                                    log(&quot;&lt;k> ${context.getString(R.string.privilege_gen_ok, r.release, r.donorRelease, r.importedName)}&quot;)"
+        errorLine2="                                               ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/me/weishu/kernelsu/ui/screen/privilege/PrivilegeScreen.kt"
+            line="310"
+            column="48"/>
+    </issue>
+
+    <issue
+        id="LocalContextGetResourceValueCall"
+        message="Querying resource values using LocalContext.current is not configuration-aware and may return stale values if the Configuration changes"
+        errorLine1="                                    log(&quot;&lt;!> ${context.getString(R.string.privilege_gen_warning)}&quot;)"
+        errorLine2="                                               ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/me/weishu/kernelsu/ui/screen/privilege/PrivilegeScreen.kt"
+            line="311"
+            column="48"/>
+    </issue>
+
+    <issue
+        id="LocalContextGetResourceValueCall"
+        message="Querying resource values using LocalContext.current is not configuration-aware and may return stale values if the Configuration changes"
+        errorLine1="                                    log(&quot;&lt;k> ${context.getString(R.string.privilege_gen_template, r.release, r.template)}&quot;)"
+        errorLine2="                                               ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/me/weishu/kernelsu/ui/screen/privilege/PrivilegeScreen.kt"
+            line="315"
+            column="48"/>
+    </issue>
+
+    <issue
+        id="LocalContextGetResourceValueCall"
+        message="Querying resource values using LocalContext.current is not configuration-aware and may return stale values if the Configuration changes"
+        errorLine1="                                    log(&quot;&lt;-> ${context.getString(R.string.privilege_gen_none, r.release, r.reason)}&quot;)"
+        errorLine2="                                               ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/me/weishu/kernelsu/ui/screen/privilege/PrivilegeScreen.kt"
+            line="319"
+            column="48"/>
+    </issue>
+
+    <issue
+        id="LocalContextGetResourceValueCall"
+        message="Querying resource values using LocalContext.current is not configuration-aware and may return stale values if the Configuration changes"
+        errorLine1="            authErr = context.getString(R.string.remote_hub_fill_both)"
+        errorLine2="                      ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/me/weishu/kernelsu/ui/screen/remote/RemoteAssistantScreen.kt"
+            line="473"
+            column="23"/>
+    </issue>
+
+    <issue
+        id="LocalContextGetResourceValueCall"
+        message="Querying resource values using LocalContext.current is not configuration-aware and may return stale values if the Configuration changes"
+        errorLine1="                authErr = error ?: context.getString(R.string.remote_hub_fail)"
+        errorLine2="                                   ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/me/weishu/kernelsu/ui/screen/remote/RemoteAssistantScreen.kt"
+            line="497"
+            column="36"/>
+    </issue>
+
+    <issue
+        id="LocalContextGetResourceValueCall"
+        message="Querying resource values using LocalContext.current is not configuration-aware and may return stale values if the Configuration changes"
+        errorLine1="            hubMsg = context.getString(R.string.remote_hub_bad_uses)"
+        errorLine2="                     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/me/weishu/kernelsu/ui/screen/remote/RemoteAssistantScreen.kt"
+            line="519"
+            column="22"/>
+    </issue>
+
+    <issue
+        id="LocalContextGetResourceValueCall"
+        message="Querying resource values using LocalContext.current is not configuration-aware and may return stale values if the Configuration changes"
+        errorLine1="            hubMsg = context.getString(R.string.remote_hub_bad_days)"
+        errorLine2="                     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/me/weishu/kernelsu/ui/screen/remote/RemoteAssistantScreen.kt"
+            line="523"
+            column="22"/>
+    </issue>
+
+    <issue
+        id="LocalContextGetResourceValueCall"
+        message="Querying resource values using LocalContext.current is not configuration-aware and may return stale values if the Configuration changes"
+        errorLine1="                hubMsg = &quot;✗ ${error ?: context.getString(R.string.remote_hub_fail)}&quot;"
+        errorLine2="                                       ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/me/weishu/kernelsu/ui/screen/remote/RemoteAssistantScreen.kt"
+            line="543"
+            column="40"/>
+    </issue>
+
+    <issue
+        id="LocalContextGetResourceValueCall"
+        message="Querying resource values using LocalContext.current is not configuration-aware and may return stale values if the Configuration changes"
+        errorLine1="                                context.getString(R.string.remote_upload_oversize, name)"
+        errorLine2="                                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/me/weishu/kernelsu/ui/screen/remote/RemoteAssistantScreen.kt"
+            line="598"
+            column="33"/>
+    </issue>
+
+    <issue
+        id="LocalContextGetResourceValueCall"
+        message="Querying resource values using LocalContext.current is not configuration-aware and may return stale values if the Configuration changes"
+        errorLine1="                error == null -> context.getString(R.string.remote_upload_done, uploaded.size)"
+        errorLine2="                                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/me/weishu/kernelsu/ui/screen/remote/RemoteAssistantScreen.kt"
+            line="622"
+            column="34"/>
+    </issue>
+
+    <issue
+        id="LocalContextGetResourceValueCall"
+        message="Querying resource values using LocalContext.current is not configuration-aware and may return stale values if the Configuration changes"
+        errorLine1="                    context.getString(R.string.remote_upload_partial, uploaded.size, error ?: &quot;&quot;)"
+        errorLine2="                    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/me/weishu/kernelsu/ui/screen/remote/RemoteAssistantScreen.kt"
+            line="624"
+            column="21"/>
+    </issue>
+
+    <issue
+        id="LocalContextGetResourceValueCall"
+        message="Querying resource values using LocalContext.current is not configuration-aware and may return stale values if the Configuration changes"
+        errorLine1="        step = context.getString(R.string.remote_recv_running)"
+        errorLine2="               ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/me/weishu/kernelsu/ui/screen/remote/RemoteAssistantScreen.kt"
+            line="645"
+            column="16"/>
+    </issue>
+
+    <issue
+        id="LocalContextGetResourceValueCall"
+        message="Querying resource values using LocalContext.current is not configuration-aware and may return stale values if the Configuration changes"
+        errorLine1="                logLines.add(context.getString(R.string.remote_recv_stopped))"
+        errorLine2="                             ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/me/weishu/kernelsu/ui/screen/remote/RemoteAssistantScreen.kt"
+            line="664"
+            column="30"/>
+    </issue>
+
+    <issue
+        id="LocalContextGetResourceValueCall"
+        message="Querying resource values using LocalContext.current is not configuration-aware and may return stale values if the Configuration changes"
+        errorLine1="            val message = if (failure == null) logSavedText else context.getString(R.string.log_save_failed)"
+        errorLine2="                                                                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/me/weishu/kernelsu/ui/component/miuix/SendLogDialog.kt"
+            line="58"
+            column="66"/>
+    </issue>
+
+    <issue
+        id="LocalContextGetResourceValueCall"
+        message="Querying resource values using LocalContext.current is not configuration-aware and may return stale values if the Configuration changes"
+        errorLine1="            val message = if (failure == null) logSavedText else context.getString(R.string.log_save_failed)"
+        errorLine2="                                                                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/me/weishu/kernelsu/ui/component/suki/SendLogDialogSuki.kt"
+            line="64"
+            column="66"/>
+    </issue>
+
+    <issue
+        id="LocalContextGetResourceValueCall"
+        message="Querying resource values using LocalContext.current is not configuration-aware and may return stale values if the Configuration changes"
+        errorLine1="                toast(context.getString(R.string.themes_export_failed, &quot;empty&quot;))"
+        errorLine2="                      ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/me/weishu/kernelsu/ui/screen/theme/ThemeScreen.kt"
+            line="73"
+            column="23"/>
+    </issue>
+
+    <issue
+        id="LocalContextGetResourceValueCall"
+        message="Querying resource values using LocalContext.current is not configuration-aware and may return stale values if the Configuration changes"
+        errorLine1="                    context.getString(R.string.themes_export_done, pendingExportName)"
+        errorLine2="                    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/me/weishu/kernelsu/ui/screen/theme/ThemeScreen.kt"
+            line="84"
+            column="21"/>
+    </issue>
+
+    <issue
+        id="LocalContextGetResourceValueCall"
+        message="Querying resource values using LocalContext.current is not configuration-aware and may return stale values if the Configuration changes"
+        errorLine1="                    context.getString(R.string.themes_export_failed, &quot;write failed&quot;)"
+        errorLine2="                    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/me/weishu/kernelsu/ui/screen/theme/ThemeScreen.kt"
+            line="86"
+            column="21"/>
+    </issue>
+
+    <issue
+        id="LocalContextGetResourceValueCall"
+        message="Querying resource values using LocalContext.current is not configuration-aware and may return stale values if the Configuration changes"
+        errorLine1="                toast(context.getString(R.string.themes_import_failed, &quot;read failed&quot;))"
+        errorLine2="                      ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/me/weishu/kernelsu/ui/screen/theme/ThemeScreen.kt"
+            line="101"
+            column="23"/>
+    </issue>
+
+    <issue
+        id="LocalContextGetResourceValueCall"
+        message="Querying resource values using LocalContext.current is not configuration-aware and may return stale values if the Configuration changes"
+        errorLine1="                    if (ok) context.getString(R.string.themes_import_done, message.orEmpty())"
+        errorLine2="                            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/me/weishu/kernelsu/ui/screen/theme/ThemeScreen.kt"
+            line="106"
+            column="29"/>
+    </issue>
+
+    <issue
+        id="LocalContextGetResourceValueCall"
+        message="Querying resource values using LocalContext.current is not configuration-aware and may return stale values if the Configuration changes"
+        errorLine1="                    else context.getString(R.string.themes_import_failed, message.orEmpty())"
+        errorLine2="                         ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/me/weishu/kernelsu/ui/screen/theme/ThemeScreen.kt"
+            line="107"
+            column="26"/>
+    </issue>
+
+    <issue
+        id="LocalContextGetResourceValueCall"
+        message="Querying resource values using LocalContext.current is not configuration-aware and may return stale values if the Configuration changes"
+        errorLine1="                    if (ok) context.getString(R.string.themes_applied, id)"
+        errorLine2="                            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/me/weishu/kernelsu/ui/screen/theme/ThemeScreen.kt"
+            line="152"
+            column="29"/>
+    </issue>
+
+    <issue
+        id="LocalContextGetResourceValueCall"
+        message="Querying resource values using LocalContext.current is not configuration-aware and may return stale values if the Configuration changes"
+        errorLine1="                    else context.getString(R.string.themes_apply_failed, message.orEmpty())"
+        errorLine2="                         ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/me/weishu/kernelsu/ui/screen/theme/ThemeScreen.kt"
+            line="153"
+            column="26"/>
+    </issue>
+
+    <issue
+        id="LocalContextGetResourceValueCall"
+        message="Querying resource values using LocalContext.current is not configuration-aware and may return stale values if the Configuration changes"
+        errorLine1="                if (ok) toast(context.getString(R.string.themes_restored))"
+        errorLine2="                              ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/me/weishu/kernelsu/ui/screen/theme/ThemeScreen.kt"
+            line="159"
+            column="31"/>
+    </issue>
+
+    <issue
+        id="LocalContextGetResourceValueCall"
+        message="Querying resource values using LocalContext.current is not configuration-aware and may return stale values if the Configuration changes"
+        errorLine1="                &quot;id&quot; -> toast(context.getString(R.string.theme_editor_invalid_id))"
+        errorLine2="                              ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/me/weishu/kernelsu/ui/screen/theme/ThemeScreen.kt"
+            line="210"
+            column="31"/>
+    </issue>
+
+    <issue
+        id="LocalContextGetResourceValueCall"
+        message="Querying resource values using LocalContext.current is not configuration-aware and may return stale values if the Configuration changes"
+        errorLine1="                &quot;name&quot; -> toast(context.getString(R.string.theme_editor_name_required))"
+        errorLine2="                                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/me/weishu/kernelsu/ui/screen/theme/ThemeScreen.kt"
+            line="211"
+            column="33"/>
+    </issue>
+
+    <issue
+        id="LocalContextGetResourceValueCall"
+        message="Querying resource values using LocalContext.current is not configuration-aware and may return stale values if the Configuration changes"
+        errorLine1="                        if (ok) context.getString(R.string.theme_editor_saved, message.orEmpty())"
+        errorLine2="                                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/me/weishu/kernelsu/ui/screen/theme/ThemeScreen.kt"
+            line="215"
+            column="33"/>
+    </issue>
+
+    <issue
+        id="LocalContextGetResourceValueCall"
+        message="Querying resource values using LocalContext.current is not configuration-aware and may return stale values if the Configuration changes"
+        errorLine1="                        else context.getString(R.string.theme_editor_save_failed, message.orEmpty())"
+        errorLine2="                             ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/me/weishu/kernelsu/ui/screen/theme/ThemeScreen.kt"
+            line="216"
+            column="30"/>
+    </issue>
+
+    <issue
+        id="LocalContextGetResourceValueCall"
+        message="Querying resource values using LocalContext.current is not configuration-aware and may return stale values if the Configuration changes"
+        errorLine1="                    toast(context.getString(R.string.themes_publish_failed, message.orEmpty()))"
+        errorLine2="                          ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/me/weishu/kernelsu/ui/screen/theme/ThemeScreen.kt"
+            line="228"
+            column="27"/>
+    </issue>
+
+    <issue
+        id="LocalContextGetResourceValueCall"
+        message="Querying resource values using LocalContext.current is not configuration-aware and may return stale values if the Configuration changes"
+        errorLine1="                        context.getString(R.string.wallpaper_import_failed, reason),"
+        errorLine2="                        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/me/weishu/kernelsu/ui/screen/wallpaper/WallpaperScreen.kt"
+            line="63"
+            column="25"/>
+    </issue>
+
+    <issue
+        id="ModifierParameter"
+        message="Modifier parameter should be the first optional parameter"
+        errorLine1="private fun CanvasPrimaryButton(label: String, enabled: Boolean = true, modifier: Modifier = Modifier, onClick: () -> Unit) {"
+        errorLine2="                                                                        ~~~~~~~~">
+        <location
+            file="src/main/java/me/weishu/kernelsu/ui/screen/home/HomeCanvasEditorScreen.kt"
+            line="662"
+            column="73"/>
+    </issue>
+
+    <issue
+        id="ModifierParameter"
+        message="Modifier parameter should be the first optional parameter"
+        errorLine1="private fun CanvasTextButton(label: String, enabled: Boolean = true, modifier: Modifier = Modifier, onClick: () -> Unit) {"
+        errorLine2="                                                                     ~~~~~~~~">
+        <location
+            file="src/main/java/me/weishu/kernelsu/ui/screen/home/HomeCanvasEditorScreen.kt"
+            line="682"
+            column="70"/>
+    </issue>
+
+    <issue
+        id="ModifierParameter"
+        message="Modifier parameter should be the first optional parameter"
+        errorLine1="    modifier: Modifier = Modifier,"
+        errorLine2="    ~~~~~~~~">
+        <location
+            file="src/main/java/me/weishu/kernelsu/ui/screen/theme/store/StoreComponents.kt"
+            line="1066"
+            column="5"/>
+    </issue>
+
+    <issue
+        id="ModifierParameter"
+        message="Modifier parameter should be the first optional parameter"
+        errorLine1="fun XcIconBox(symbol: String, tone: XcTone = XcTone.Accent, modifier: Modifier = Modifier) {"
+        errorLine2="                                                            ~~~~~~~~">
+        <location
+            file="src/main/java/me/weishu/kernelsu/ui/design/kit/XcRow.kt"
+            line="47"
+            column="61"/>
+    </issue>
+
+    <issue
+        id="ModifierParameter"
+        message="Modifier parameter should be the first optional parameter"
+        errorLine1="fun XcPill(text: String, tone: XcTone = XcTone.Accent, modifier: Modifier = Modifier) {"
+        errorLine2="                                                       ~~~~~~~~">
+        <location
+            file="src/main/java/me/weishu/kernelsu/ui/design/kit/XcSurface.kt"
+            line="83"
+            column="56"/>
+    </issue>
+
+    <issue
+        id="DiscouragedApi"
+        message="Use of this function is discouraged because resource reflection makes it harder to perform build optimizations and compile-time verification of code. It is much more efficient to retrieve resources by identifier (e.g. `R.foo.bar`) than by name (e.g. `getIdentifier(&quot;bar&quot;, &quot;foo&quot;, null)`)."
+        errorLine1="            val id = resources.getIdentifier(key, &quot;string&quot;, context.packageName)"
+        errorLine2="                               ~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/me/weishu/kernelsu/data/theme/ThemeText.kt"
+            line="44"
+            column="32"/>
+    </issue>
+
+    <issue
+        id="DiscouragedApi"
+        message="Use of this function is discouraged because resource reflection makes it harder to perform build optimizations and compile-time verification of code. It is much more efficient to retrieve resources by identifier (e.g. `R.foo.bar`) than by name (e.g. `getIdentifier(&quot;bar&quot;, &quot;foo&quot;, null)`)."
+        errorLine1="            val id = resources.getIdentifier(key, &quot;string&quot;, context.packageName)"
+        errorLine2="                               ~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/me/weishu/kernelsu/data/theme/ThemeText.kt"
+            line="53"
+            column="32"/>
+    </issue>
+
+    <issue
+        id="Typos"
+        message="&quot;Magica&quot; is a common misspelling; did you mean &quot;Mágica&quot;?"
+        errorLine1="    &lt;string name=&quot;settings_auto_jailbreak_summary&quot;>Usa Magica automáticamente para escalar privilegios cuando se detecte SELinux en modo permisivo al arrancar. Requiere conceder a esta aplicación el permiso de inicio automático.&lt;/string>"
+        errorLine2="                                                       ~~~~~~">
+        <location
+            file="src/main/res/values-es/strings.xml"
+            line="268"
+            column="56"/>
+    </issue>
+
+    <issue
+        id="Typos"
+        message="&quot;Magica&quot; is a common misspelling; did you mean &quot;Mágica&quot;?"
+        errorLine1="    &lt;string name=&quot;settings_auto_jailbreak_summary&quot;>Usa o Magica automaticamente para escalar privilégios quando o SELinux Permissivo é detectado na inicialização. Requer conceder permissão de inicialização automática a este app.&lt;/string>"
+        errorLine2="                                                         ~~~~~~">
+        <location
+            file="src/main/res/values-pt-rBR/strings.xml"
+            line="310"
+            column="58"/>
+    </issue>
+
+    <issue
+        id="ExtraTranslation"
+        message="&quot;module_repo_update_available&quot; is translated here but not found in default locale"
+        errorLine1="    &lt;string name=&quot;module_repo_update_available&quot;>Atualizar&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-pt-rBR/strings.xml"
+            line="171"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="ExtraTranslation"
+        message="&quot;module_repo_installed&quot; is translated here but not found in default locale"
+        errorLine1="    &lt;string name=&quot;module_repo_installed&quot;>Instalado&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-pt-rBR/strings.xml"
+            line="172"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="ExtraTranslation"
+        message="&quot;module_repo_using_cache&quot; is translated here but not found in default locale"
+        errorLine1="    &lt;string name=&quot;module_repo_using_cache&quot;>Não foi possível atualizar o repositório; exibindo a última cópia baixada&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-pt-rBR/strings.xml"
+            line="173"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="ExtraTranslation"
+        message="&quot;module_repo_unsupported_schema&quot; is translated here but not found in default locale"
+        errorLine1="    &lt;string name=&quot;module_repo_unsupported_schema&quot;>O repositório de módulos usa um formato mais recente. Atualize o KernelSU Manager.&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-pt-rBR/strings.xml"
+            line="174"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="ExtraTranslation"
+        message="&quot;module_repo_load_failed&quot; is translated here but not found in default locale"
+        errorLine1="    &lt;string name=&quot;module_repo_load_failed&quot;>Falha ao carregar o repositório de módulos&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-pt-rBR/strings.xml"
+            line="175"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="ExtraTranslation"
+        message="&quot;module_repo_empty&quot; is translated here but not found in default locale"
+        errorLine1="    &lt;string name=&quot;module_repo_empty&quot;>Nenhum módulo disponível&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-pt-rBR/strings.xml"
+            line="176"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="ExtraTranslation"
+        message="&quot;module_repo_not_in_index&quot; is translated here but not found in default locale"
+        errorLine1="    &lt;string name=&quot;module_repo_not_in_index&quot;>Este módulo não está no índice do repositório no momento e não pode ser instalado por aqui.&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-pt-rBR/strings.xml"
+            line="177"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="ExtraTranslation"
+        message="&quot;module_repo_no_readme&quot; is translated here but not found in default locale"
+        errorLine1="    &lt;string name=&quot;module_repo_no_readme&quot;>Sem README&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-pt-rBR/strings.xml"
+            line="178"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="ExtraTranslation"
+        message="&quot;module_repo_health_stale&quot; is translated here but not found in default locale"
+        errorLine1="    &lt;string name=&quot;module_repo_health_stale&quot;>O repositório não conseguiu sincronizar este módulo recentemente; as informações podem estar desatualizadas.&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-pt-rBR/strings.xml"
+            line="179"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="ExtraTranslation"
+        message="&quot;module_repo_immutable_release&quot; is translated here but not found in default locale"
+        errorLine1="    &lt;string name=&quot;module_repo_immutable_release&quot;>Release imutável do GitHub&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-pt-rBR/strings.xml"
+            line="180"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="ExtraTranslation"
+        message="&quot;module_repo_source_commit&quot; is translated here but not found in default locale"
+        errorLine1="    &lt;string name=&quot;module_repo_source_commit&quot;>Commit %s&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-pt-rBR/strings.xml"
+            line="181"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="ExtraTranslation"
+        message="&quot;module_repo_license&quot; is translated here but not found in default locale"
+        errorLine1="    &lt;string name=&quot;module_repo_license&quot;>Licença&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-pt-rBR/strings.xml"
+            line="182"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="ExtraTranslation"
+        message="&quot;module_repo_homepage&quot; is translated here but not found in default locale"
+        errorLine1="    &lt;string name=&quot;module_repo_homepage&quot;>Página inicial&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-pt-rBR/strings.xml"
+            line="183"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="ExtraTranslation"
+        message="&quot;module_repo_support&quot; is translated here but not found in default locale"
+        errorLine1="    &lt;string name=&quot;module_repo_support&quot;>Suporte&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-pt-rBR/strings.xml"
+            line="184"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="ExtraTranslation"
+        message="&quot;module_repo_integrity&quot; is translated here but not found in default locale"
+        errorLine1="    &lt;string name=&quot;module_repo_integrity&quot;>Integridade&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-pt-rBR/strings.xml"
+            line="185"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="ExtraTranslation"
+        message="&quot;module_repo_integrity_desc&quot; is translated here but not found in default locale"
+        errorLine1="    &lt;string name=&quot;module_repo_integrity_desc&quot;>Os downloads vêm apenas de releases imutáveis do GitHub e são verificados em relação ao tamanho e ao SHA-256 registrados antes da instalação.&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-pt-rBR/strings.xml"
+            line="186"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="ExtraTranslation"
+        message="&quot;module_repo_readme_failed&quot; is translated here but not found in default locale"
+        errorLine1="    &lt;string name=&quot;module_repo_readme_failed&quot;>Não foi possível carregar o README&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-pt-rBR/strings.xml"
+            line="189"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="ExtraTranslation"
+        message="&quot;module_repo_tags&quot; is translated here but not found in default locale"
+        errorLine1="    &lt;string name=&quot;module_repo_tags&quot;>Tags&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-pt-rBR/strings.xml"
+            line="190"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="ExtraTranslation"
+        message="&quot;module_repo_stars&quot; is translated here but not found in default locale"
+        errorLine1="    &lt;string name=&quot;module_repo_stars&quot;>Estrelas no GitHub&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-pt-rBR/strings.xml"
+            line="191"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="ExtraTranslation"
+        message="&quot;module_repo_attestation&quot; is translated here but not found in default locale"
+        errorLine1="    &lt;string name=&quot;module_repo_attestation&quot;>Procedência da build (atestação)&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-pt-rBR/strings.xml"
+            line="192"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="ExtraTranslation"
+        message="&quot;module_repo_release_page&quot; is translated here but not found in default locale"
+        errorLine1="    &lt;string name=&quot;module_repo_release_page&quot;>Página do release&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-pt-rBR/strings.xml"
+            line="193"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="ExtraTranslation"
+        message="&quot;module_update_unverifiable&quot; is translated here but not found in default locale"
+        errorLine1="    &lt;string name=&quot;module_update_unverifiable&quot;>A atualização de %s não pôde ser verificada no repositório de módulos e não foi baixada&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-pt-rBR/strings.xml"
+            line="194"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="ExtraTranslation"
+        message="&quot;module_preinit_no_space&quot; is translated here but not found in default locale"
+        errorLine1="    &lt;string name=&quot;module_preinit_no_space&quot;>preinit ignorado: espaço insuficiente em /metadata&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-pt-rBR/strings.xml"
+            line="197"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="ExtraTranslation"
+        message="&quot;module_preinit_error&quot; is translated here but not found in default locale"
+        errorLine1="    &lt;string name=&quot;module_preinit_error&quot;>preinit ignorado: diretório de preinit inválido&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-pt-rBR/strings.xml"
+            line="198"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="ExtraTranslation"
+        message="&quot;module_preinit_bootloop&quot; is translated here but not found in default locale"
+        errorLine1="    &lt;string name=&quot;module_preinit_bootloop&quot;>preinit desativado após falhas repetidas de inicialização&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-pt-rBR/strings.xml"
+            line="199"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="ExtraTranslation"
+        message="&quot;module_preinit_unsupported&quot; is translated here but not found in default locale"
+        errorLine1="    &lt;string name=&quot;module_preinit_unsupported&quot;>preinit ignorado: não suportado pelo kernel atual&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-pt-rBR/strings.xml"
+            line="200"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="ExtraTranslation"
+        message="&quot;settings_enable_swipe_dismiss&quot; is translated here but not found in default locale"
+        errorLine1="    &lt;string name=&quot;settings_enable_swipe_dismiss&quot;>Gesto de voltar deslizando&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-pt-rBR/strings.xml"
+            line="213"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="ExtraTranslation"
+        message="&quot;settings_enable_swipe_dismiss_summary&quot; is translated here but not found in default locale"
+        errorLine1="    &lt;string name=&quot;settings_enable_swipe_dismiss_summary&quot;>Deslize a partir da borda para retornar à página anterior.&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-pt-rBR/strings.xml"
+            line="214"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="ExtraTranslation"
+        message="&quot;settings_pager_gesture_mode&quot; is translated here but not found in default locale"
+        errorLine1="    &lt;string name=&quot;settings_pager_gesture_mode&quot;>Modo de gesto do paginador&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-pt-rBR/strings.xml"
+            line="215"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="ExtraTranslation"
+        message="&quot;settings_pager_gesture_native&quot; is translated here but not found in default locale"
+        errorLine1="    &lt;string name=&quot;settings_pager_gesture_native&quot;>Padrão&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-pt-rBR/strings.xml"
+            line="216"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="ExtraTranslation"
+        message="&quot;settings_pager_gesture_cross_axis&quot; is translated here but not found in default locale"
+        errorLine1="    &lt;string name=&quot;settings_pager_gesture_cross_axis&quot;>Eixo cruzado&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-pt-rBR/strings.xml"
+            line="217"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="ExtraTranslation"
+        message="&quot;settings_pager_gesture_ios_like&quot; is translated here but not found in default locale"
+        errorLine1="    &lt;string name=&quot;settings_pager_gesture_ios_like&quot;>Estilo iOS&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-pt-rBR/strings.xml"
+            line="218"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="ExtraTranslation"
+        message="&quot;feature_status_forced_summary&quot; is translated here but not found in default locale"
+        errorLine1="    &lt;string name=&quot;feature_status_forced_summary&quot;>Este recurso é forçado pela configuração de inicialização&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-pt-rBR/strings.xml"
+            line="237"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="ExtraTranslation"
+        message="&quot;settings_ui_mode_summary&quot; is translated here but not found in default locale"
+        errorLine1="    &lt;string name=&quot;settings_ui_mode_summary&quot;>Escolha o estilo da interface.&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-pt-rBR/strings.xml"
+            line="259"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="ExtraTranslation"
+        message="&quot;settings_module_description_max_lines&quot; is translated here but not found in default locale"
+        errorLine1="    &lt;string name=&quot;settings_module_description_max_lines&quot;>Máximo de linhas da descrição do módulo&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-pt-rBR/strings.xml"
+            line="262"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="ExtraTranslation"
+        message="&quot;settings_module_description_max_lines_summary&quot; is translated here but not found in default locale"
+        errorLine1="    &lt;string name=&quot;settings_module_description_max_lines_summary&quot;>Descrições que excederem essa quantidade de linhas serão recolhidas automaticamente.&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-pt-rBR/strings.xml"
+            line="263"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="ExtraTranslation"
+        message="&quot;unit_lines&quot; is translated here but not found in default locale"
+        errorLine1="    &lt;string name=&quot;unit_lines&quot;>Linhas&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-pt-rBR/strings.xml"
+            line="264"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="ExtraTranslation"
+        message="&quot;settings_shell_su_adb_only&quot; is translated here but not found in default locale"
+        errorLine1="    &lt;string name=&quot;settings_shell_su_adb_only&quot;>Restringir o root do shell ao ADB&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-pt-rBR/strings.xml"
+            line="329"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="ExtraTranslation"
+        message="&quot;settings_shell_su_adb_only_summary&quot; is translated here but not found in default locale"
+        errorLine1="    &lt;string name=&quot;settings_shell_su_adb_only_summary&quot;>Verificação extra quando o Shell recebe root: apenas processos gerados pelo adbd ou por um processo root do KernelSU (por exemplo, um módulo ADB) podem usá-lo, impedindo que apps que obtêm privilégios de shell escalem para root&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-pt-rBR/strings.xml"
+            line="330"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="ExtraTranslation"
+        message="&quot;module_repo_script_badge&quot; is translated here but not found in default locale"
+        errorLine1="    &lt;string name=&quot;module_repo_script_badge&quot;>Script&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-pt-rBR/strings.xml"
+            line="343"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="ExtraTranslation"
+        message="&quot;script_run&quot; is translated here but not found in default locale"
+        errorLine1="    &lt;string name=&quot;script_run&quot;>Executar&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-pt-rBR/strings.xml"
+            line="344"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="ExtraTranslation"
+        message="&quot;script_run_title&quot; is translated here but not found in default locale"
+        errorLine1="    &lt;string name=&quot;script_run_title&quot;>Executar script&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-pt-rBR/strings.xml"
+            line="345"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="ExtraTranslation"
+        message="&quot;script_preparing&quot; is translated here but not found in default locale"
+        errorLine1="    &lt;string name=&quot;script_preparing&quot;>Verificando e extraindo…&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-pt-rBR/strings.xml"
+            line="346"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="ExtraTranslation"
+        message="&quot;script_error_title&quot; is translated here but not found in default locale"
+        errorLine1="    &lt;string name=&quot;script_error_title&quot;>Não é possível executar este script&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-pt-rBR/strings.xml"
+            line="347"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="ExtraTranslation"
+        message="&quot;script_error_unverified&quot; is translated here but not found in default locale"
+        errorLine1="    &lt;string name=&quot;script_error_unverified&quot;>Este download não pôde ser verificado. Baixe-o novamente.&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-pt-rBR/strings.xml"
+            line="348"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="ExtraTranslation"
+        message="&quot;script_error_verify_failed&quot; is translated here but not found in default locale"
+        errorLine1="    &lt;string name=&quot;script_error_verify_failed&quot;>Divergência de tamanho ou SHA-256. O arquivo foi excluído, baixe-o novamente.&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-pt-rBR/strings.xml"
+            line="349"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="ExtraTranslation"
+        message="&quot;script_error_not_oneshot&quot; is translated here but not found in default locale"
+        errorLine1="    &lt;string name=&quot;script_error_not_oneshot&quot;>Este ZIP não é um script de execução única (o module.prop não declara oneshot=true).&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-pt-rBR/strings.xml"
+            line="350"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="ExtraTranslation"
+        message="&quot;script_error_id_mismatch&quot; is translated here but not found in default locale"
+        errorLine1="    &lt;string name=&quot;script_error_id_mismatch&quot;>O id no module.prop não corresponde a esta entrada do registro.&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-pt-rBR/strings.xml"
+            line="351"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="ExtraTranslation"
+        message="&quot;script_error_invalid_id&quot; is translated here but not found in default locale"
+        errorLine1="    &lt;string name=&quot;script_error_invalid_id&quot;>O module.prop tem um id ausente ou inválido.&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-pt-rBR/strings.xml"
+            line="352"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="ExtraTranslation"
+        message="&quot;script_error_missing_prop&quot; is translated here but not found in default locale"
+        errorLine1="    &lt;string name=&quot;script_error_missing_prop&quot;>O module.prop está ausente.&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-pt-rBR/strings.xml"
+            line="353"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="ExtraTranslation"
+        message="&quot;script_error_missing_action&quot; is translated here but not found in default locale"
+        errorLine1="    &lt;string name=&quot;script_error_missing_action&quot;>O action.sh está ausente.&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-pt-rBR/strings.xml"
+            line="354"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="ExtraTranslation"
+        message="&quot;script_error_unsafe&quot; is translated here but not found in default locale"
+        errorLine1="    &lt;string name=&quot;script_error_unsafe&quot;>O ZIP contém entradas inseguras (caminhos absolutos, \&quot;..\&quot;, links simbólicos ou arquivos especiais).&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-pt-rBR/strings.xml"
+            line="355"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="ExtraTranslation"
+        message="&quot;script_error_too_large&quot; is translated here but not found in default locale"
+        errorLine1="    &lt;string name=&quot;script_error_too_large&quot;>O ZIP é grande demais para ser extraído (limite: 64 MiB).&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-pt-rBR/strings.xml"
+            line="356"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="ExtraTranslation"
+        message="&quot;script_error_corrupt&quot; is translated here but not found in default locale"
+        errorLine1="    &lt;string name=&quot;script_error_corrupt&quot;>O ZIP está danificado ou usa um formato não suportado.&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-pt-rBR/strings.xml"
+            line="357"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="ExtraTranslation"
+        message="&quot;script_error_params&quot; is translated here but not found in default locale"
+        errorLine1="    &lt;string name=&quot;script_error_params&quot;>O params.json é inválido: %s&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-pt-rBR/strings.xml"
+            line="358"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="ExtraTranslation"
+        message="&quot;script_error_generic&quot; is translated here but not found in default locale"
+        errorLine1="    &lt;string name=&quot;script_error_generic&quot;>Falha ao preparar o script: %s&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-pt-rBR/strings.xml"
+            line="359"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="ExtraTranslation"
+        message="&quot;script_notice&quot; is translated here but not found in default locale"
+        errorLine1="    &lt;string name=&quot;script_notice&quot;>Este script é executado uma vez com privilégios de root; nada é instalado. Revise o código-fonte antes de executá-lo.&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-pt-rBR/strings.xml"
+            line="360"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="ExtraTranslation"
+        message="&quot;script_local_notice&quot; is translated here but not found in default locale"
+        errorLine1="    &lt;string name=&quot;script_local_notice&quot;>Este ZIP é um script de execução única. Você pode executá-lo uma vez sem instalá-lo ou instalá-lo como módulo mesmo assim.&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-pt-rBR/strings.xml"
+            line="361"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="ExtraTranslation"
+        message="&quot;script_install_anyway&quot; is translated here but not found in default locale"
+        errorLine1="    &lt;string name=&quot;script_install_anyway&quot;>Instalar como módulo mesmo assim&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-pt-rBR/strings.xml"
+            line="362"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="ExtraTranslation"
+        message="&quot;script_params&quot; is translated here but not found in default locale"
+        errorLine1="    &lt;string name=&quot;script_params&quot;>Parâmetros&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-pt-rBR/strings.xml"
+            line="363"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="ExtraTranslation"
+        message="&quot;script_source&quot; is translated here but not found in default locale"
+        errorLine1="    &lt;string name=&quot;script_source&quot;>Código-fonte do action.sh&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-pt-rBR/strings.xml"
+            line="364"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="ExtraTranslation"
+        message="&quot;script_source_truncated&quot; is translated here but not found in default locale"
+        errorLine1="    &lt;string name=&quot;script_source_truncated&quot;>(truncado)&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-pt-rBR/strings.xml"
+            line="365"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="ExtraTranslation"
+        message="&quot;script_last_run&quot; is translated here but not found in default locale"
+        errorLine1="    &lt;string name=&quot;script_last_run&quot;>Última execução: %1$s, código de saída %2$d&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-pt-rBR/strings.xml"
+            line="366"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="ExtraTranslation"
+        message="&quot;script_last_run_version&quot; is translated here but not found in default locale"
+        errorLine1="    &lt;string name=&quot;script_last_run_version&quot;>Última execução: %1$s (versionCode %2$d), código de saída %3$d&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-pt-rBR/strings.xml"
+            line="367"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="ExtraTranslation"
+        message="&quot;script_never_run&quot; is translated here but not found in default locale"
+        errorLine1="    &lt;string name=&quot;script_never_run&quot;>Ainda não executado neste dispositivo&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-pt-rBR/strings.xml"
+            line="368"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="ExtraTranslation"
+        message="&quot;script_run_confirm&quot; is translated here but not found in default locale"
+        errorLine1="    &lt;string name=&quot;script_run_confirm&quot;>Executar \&quot;%s\&quot; com privilégios de root agora?&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-pt-rBR/strings.xml"
+            line="369"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="ExtraTranslation"
+        message="&quot;script_result_success&quot; is translated here but not found in default locale"
+        errorLine1="    &lt;string name=&quot;script_result_success&quot;>O script foi concluído com sucesso.&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-pt-rBR/strings.xml"
+            line="370"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="ExtraTranslation"
+        message="&quot;script_result_not_applicable&quot; is translated here but not found in default locale"
+        errorLine1="    &lt;string name=&quot;script_result_not_applicable&quot;>Este script não é aplicável a este dispositivo (código de saída 2).&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-pt-rBR/strings.xml"
+            line="371"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="ExtraTranslation"
+        message="&quot;script_result_failed&quot; is translated here but not found in default locale"
+        errorLine1="    &lt;string name=&quot;script_result_failed&quot;>O script falhou com o código de saída %d.&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-pt-rBR/strings.xml"
+            line="372"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="ExtraTranslation"
+        message="&quot;script_param_required&quot; is translated here but not found in default locale"
+        errorLine1="    &lt;string name=&quot;script_param_required&quot;>Este campo é obrigatório&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-pt-rBR/strings.xml"
+            line="373"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="ExtraTranslation"
+        message="&quot;script_param_too_long&quot; is translated here but not found in default locale"
+        errorLine1="    &lt;string name=&quot;script_param_too_long&quot;>No máximo %d caracteres&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-pt-rBR/strings.xml"
+            line="374"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="ExtraTranslation"
+        message="&quot;script_param_invalid_characters&quot; is translated here but not found in default locale"
+        errorLine1="    &lt;string name=&quot;script_param_invalid_characters&quot;>Quebras de linha não são permitidas&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-pt-rBR/strings.xml"
+            line="375"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="ExtraTranslation"
+        message="&quot;script_param_not_integer&quot; is translated here but not found in default locale"
+        errorLine1="    &lt;string name=&quot;script_param_not_integer&quot;>Insira um número inteiro&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-pt-rBR/strings.xml"
+            line="376"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="ExtraTranslation"
+        message="&quot;script_param_below_min&quot; is translated here but not found in default locale"
+        errorLine1="    &lt;string name=&quot;script_param_below_min&quot;>Deve ser no mínimo %d&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-pt-rBR/strings.xml"
+            line="377"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="ExtraTranslation"
+        message="&quot;script_param_above_max&quot; is translated here but not found in default locale"
+        errorLine1="    &lt;string name=&quot;script_param_above_max&quot;>Deve ser no máximo %d&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-pt-rBR/strings.xml"
+            line="378"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="ExtraTranslation"
+        message="&quot;script_param_invalid&quot; is translated here but not found in default locale"
+        errorLine1="    &lt;string name=&quot;script_param_invalid&quot;>Valor inválido&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-pt-rBR/strings.xml"
+            line="379"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="Untranslatable"
+        message="The resource string &quot;profile&quot; has been marked as translatable=&quot;false&quot; elsewhere (usually in the `values` folder), but is translated to &quot;vi&quot; (Vietnamese) here"
+        errorLine1="    &lt;string name=&quot;profile&quot;>Hồ sơ ứng dụng&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-vi/strings.xml"
+            line="3"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="Untranslatable"
+        message="The resource string &quot;profile&quot; has been marked as translatable=&quot;false&quot; elsewhere (usually in the `values` folder), but is translated to &quot;uk&quot; (Ukrainian) here"
+        errorLine1="    &lt;string name=&quot;profile&quot;>Профіль додатка&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-uk/strings.xml"
+            line="50"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="Untranslatable"
+        message="The resource string &quot;profile&quot; is marked as translatable=&quot;false&quot;, but is translated to &quot;nl&quot; (Dutch) here"
+        errorLine1="    &lt;string name=&quot;profile&quot; translatable=&quot;false&quot;>App profiel&lt;/string>"
+        errorLine2="                           ~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-nl/strings.xml"
+            line="50"
+            column="28"/>
+    </issue>
+
+    <issue
+        id="Untranslatable"
+        message="The resource string &quot;profile&quot; is marked as translatable=&quot;false&quot;, but is translated to &quot;pl&quot; (Polish) here"
+        errorLine1="    &lt;string name=&quot;profile&quot; translatable=&quot;false&quot;>Profil aplikacji&lt;/string>"
+        errorLine2="                           ~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-pl/strings.xml"
+            line="50"
+            column="28"/>
+    </issue>
+
+    <issue
+        id="Untranslatable"
+        message="The resource string &quot;profile&quot; is marked as translatable=&quot;false&quot;, but is translated to &quot;pt&quot; (Portuguese) here"
+        errorLine1="    &lt;string name=&quot;profile&quot; translatable=&quot;false&quot;>Perfil do Aplicativo&lt;/string>"
+        errorLine2="                           ~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-pt-rBR/strings.xml"
+            line="50"
+            column="28"/>
+    </issue>
+
+    <issue
+        id="Untranslatable"
+        message="The resource string &quot;profile&quot; is marked as translatable=&quot;false&quot;, but is translated to &quot;tr&quot; (Turkish) here"
+        errorLine1="    &lt;string name=&quot;profile&quot; translatable=&quot;false&quot;>Uygulama profili&lt;/string>"
+        errorLine2="                           ~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-tr/strings.xml"
+            line="50"
+            column="28"/>
+    </issue>
+
+    <issue
+        id="Untranslatable"
+        message="The resource string &quot;profile&quot; is marked as translatable=&quot;false&quot;, but is translated to &quot;ru&quot; (Russian) here"
+        errorLine1="    &lt;string name=&quot;profile&quot; translatable=&quot;false&quot;>App Profile&lt;/string>"
+        errorLine2="                           ~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-ru/strings.xml"
+            line="52"
+            column="28"/>
+    </issue>
+
+    <issue
+        id="Untranslatable"
+        message="The resource string &quot;profile&quot; has been marked as translatable=&quot;false&quot; elsewhere (usually in the `values` folder), but is translated to &quot;zh&quot; (Chinese) here"
+        errorLine1="    &lt;string name=&quot;profile&quot;>应用配置&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-zh-rCN/strings.xml"
+            line="198"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="Untranslatable"
+        message="The resource string &quot;settings_adb_root&quot; has been marked as translatable=&quot;false&quot; elsewhere (usually in the `values` folder), but is translated to &quot;vi&quot; (Vietnamese) here"
+        errorLine1="    &lt;string name=&quot;settings_adb_root&quot;>ADB Root&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-vi/strings.xml"
+            line="283"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="Untranslatable"
+        message="The resource string &quot;settings_adb_root&quot; is marked as translatable=&quot;false&quot;, but is translated to &quot;in&quot; (Indonesian) here"
+        errorLine1="    &lt;string name=&quot;settings_adb_root&quot; translatable=&quot;false&quot;>ADB Root&lt;/string>"
+        errorLine2="                                     ~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-in/strings.xml"
+            line="285"
+            column="38"/>
+    </issue>
+
+    <issue
+        id="Untranslatable"
+        message="The resource string &quot;settings_adb_root&quot; has been marked as translatable=&quot;false&quot; elsewhere (usually in the `values` folder), but is translated to &quot;zh&quot; (Chinese) here"
+        errorLine1="    &lt;string name=&quot;settings_adb_root&quot;>ADB Root 权限&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-zh-rCN/strings.xml"
+            line="433"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="PluralsCandidate"
+        message="Formatting %d followed by words (&quot;keys&quot;): This should probably be a plural rather than a string"
+        errorLine1="    &lt;string name=&quot;keybox_pool_row&quot;>%1$s %2$s · %3$d keys&lt;/string>"
+        errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/keybox_pool.xml"
+            line="7"
+            column="5"/>
+    </issue>
+
+    <issue
+        id="PluralsCandidate"
+        message="Formatting %d followed by words (&quot;bytes&quot;): This should probably be a plural rather than a string"
+        errorLine1="    &lt;string name=&quot;omy_tee_repair_keybox&quot;>Keybox present: %1$s · %2$d bytes\nKeybox validation passed: %3$s&lt;/string>"
+        errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/omy_tee_repair.xml"
+            line="10"
+            column="5"/>
+    </issue>
+
+    <issue
+        id="PluralsCandidate"
+        message="Formatting %d followed by words (&quot;seconds&quot;): This should probably be a plural rather than a string"
+        errorLine1="    &lt;string name=&quot;hide_pack_done&quot;>All done. The device will reboot in %1$d seconds…&lt;/string>"
+        errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/strings.xml"
+            line="74"
+            column="5"/>
+    </issue>
+
+    <issue
+        id="PluralsCandidate"
+        message="Formatting %d followed by words (&quot;apps&quot;): This should probably be a plural rather than a string"
+        errorLine1="    &lt;string name=&quot;group_contains_apps&quot;>Contains %d apps&lt;/string>"
+        errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/strings.xml"
+            line="339"
+            column="5"/>
+    </issue>
+
+    <issue
+        id="PluralsCandidate"
+        message="Formatting %d followed by words (&quot;keys&quot;): This should probably be a plural rather than a string"
+        errorLine1="    &lt;string name=&quot;keybox_web_updated&quot;>Issued and written. Valid until %1$s (%2$d keys).&lt;/string>"
+        errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/strings.xml"
+            line="360"
+            column="5"/>
+    </issue>
+
+    <issue
+        id="PluralsCandidate"
+        message="Formatting %d followed by words (&quot;file&quot;): This should probably be a plural rather than a string"
+        errorLine1="    &lt;string name=&quot;remote_upload_done&quot;>Uploaded %1$d file(s) — set uses, then tap \&quot;Generate code\&quot;.&lt;/string>"
+        errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/strings.xml"
+            line="516"
+            column="5"/>
+    </issue>
+
+    <issue
+        id="PluralsCandidate"
+        message="Formatting %d followed by words (&quot;module&quot;): This should probably be a plural rather than a string"
+        errorLine1="    &lt;string name=&quot;remote_recv_done&quot;>%1$d module(s) flashed. Reboot to apply.&lt;/string>"
+        errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/strings.xml"
+            line="521"
+            column="5"/>
+    </issue>
+
+    <issue
+        id="PluralsCandidate"
+        message="Formatting %d followed by words (&quot;file&quot;): This should probably be a plural rather than a string"
+        errorLine1="    &lt;string name=&quot;remote_upload_partial&quot;>Uploaded %1$d file(s); failed: %2$s&lt;/string>"
+        errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/strings.xml"
+            line="543"
+            column="5"/>
+    </issue>
+
+    <issue
+        id="PluralsCandidate"
+        message="Formatting %d followed by words (&quot;profile&quot;): This should probably be a plural rather than a string"
+        errorLine1="    &lt;string name=&quot;privilege_imported&quot;>%1$d profile(s) imported&lt;/string>"
+        errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/strings.xml"
+            line="607"
+            column="5"/>
+    </issue>
+
+    <issue
+        id="PluralsCandidate"
+        message="Formatting %d followed by words (&quot;granted&quot;): This should probably be a plural rather than a string"
+        errorLine1="    &lt;string name=&quot;island_granted&quot;>%1$d granted&lt;/string>"
+        errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/strings.xml"
+            line="644"
+            column="5"/>
+    </issue>
+
+    <issue
+        id="PluralsCandidate"
+        message="Formatting %d followed by words (&quot;modules&quot;): This should probably be a plural rather than a string"
+        errorLine1="    &lt;string name=&quot;island_modules_count&quot;>%1$d modules (%2$d on)&lt;/string>"
+        errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/strings.xml"
+            line="645"
+            column="5"/>
+    </issue>
+
+    <issue
+        id="PluralsCandidate"
+        message="Formatting %d followed by words (&quot;hit&quot;): This should probably be a plural rather than a string"
+        errorLine1="    &lt;string name=&quot;terminal_fm_search_results&quot;>%1$d hit(s)&lt;/string>"
+        errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/strings.xml"
+            line="659"
+            column="5"/>
+    </issue>
+
+    <issue
+        id="PluralsCandidate"
+        message="Formatting %d followed by words (&quot;items&quot;): This should probably be a plural rather than a string"
+        errorLine1="    &lt;string name=&quot;terminal_fm_count&quot;>%1$d items&lt;/string>"
+        errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/strings.xml"
+            line="661"
+            column="5"/>
+    </issue>
+
+    <issue
+        id="PluralsCandidate"
+        message="Formatting %d followed by words (&quot;selected&quot;): This should probably be a plural rather than a string"
+        errorLine1="    &lt;string name=&quot;terminal_fm_selected&quot;>%1$d selected&lt;/string>"
+        errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/strings.xml"
+            line="662"
+            column="5"/>
+    </issue>
+
+    <issue
+        id="PluralsCandidate"
+        message="Formatting %d followed by words (&quot;item&quot;): This should probably be a plural rather than a string"
+        errorLine1="    &lt;string name=&quot;terminal_fm_delete_confirm&quot;>Delete %1$d item(s)? This cannot be undone.&lt;/string>"
+        errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/strings.xml"
+            line="673"
+            column="5"/>
+    </issue>
+
+    <issue
+        id="PluralsCandidate"
+        message="Formatting %d followed by words (&quot;app&quot;): This should probably be a plural rather than a string"
+        errorLine1="    &lt;string name=&quot;magisk_su_denylist_count&quot;>%1$d app(s) on the DenyList; configure the list itself in the Magisk app.&lt;/string>"
+        errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/strings.xml"
+            line="747"
+            column="5"/>
+    </issue>
+
+    <issue
+        id="PluralsCandidate"
+        message="Formatting %d followed by words (&quot;days&quot;): This should probably be a plural rather than a string"
+        errorLine1="    &lt;string name=&quot;xec_score_guard&quot; tools:ignore=&quot;MissingTranslation&quot;>Guarding for %1$d days&lt;/string>"
+        errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/strings.xml"
+            line="898"
+            column="5"/>
+    </issue>
+
+    <issue
+        id="PluralsCandidate"
+        message="Formatting %d followed by words (&quot;checks&quot;): This should probably be a plural rather than a string"
+        errorLine1="    &lt;string name=&quot;xec_score_passed&quot; tools:ignore=&quot;MissingTranslation&quot;>%1$d/%2$d checks&lt;/string>"
+        errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/strings.xml"
+            line="904"
+            column="5"/>
+    </issue>
+
+    <issue
+        id="PluralsCandidate"
+        message="Formatting %d followed by words (&quot;checks&quot;): This should probably be a plural rather than a string"
+        errorLine1="    &lt;string name=&quot;xec_share_passed&quot; tools:ignore=&quot;MissingTranslation&quot;>%1$d/%2$d checks passed&lt;/string>"
+        errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/strings.xml"
+            line="918"
+            column="5"/>
+    </issue>
+
+    <issue
+        id="PluralsCandidate"
+        message="Formatting %d followed by words (&quot;checks&quot;): This should probably be a plural rather than a string"
+        errorLine1="    &lt;string name=&quot;xec_widget_detail&quot; tools:ignore=&quot;MissingTranslation&quot;>%1$s · %2$d/%3$d checks&lt;/string>"
+        errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/strings.xml"
+            line="943"
+            column="5"/>
+    </issue>
+
+    <issue
+        id="PluralsCandidate"
+        message="Formatting %d followed by words (&quot;themes&quot;): This should probably be a plural rather than a string"
+        errorLine1="    &lt;string name=&quot;store_result_count&quot;>%1$d themes&lt;/string>"
+        errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/strings.xml"
+            line="1100"
+            column="5"/>
+    </issue>
+
+    <issue
+        id="PluralsCandidate"
+        message="Formatting %d followed by words (&quot;installed&quot;): This should probably be a plural rather than a string"
+        errorLine1="    &lt;string name=&quot;store_installed_count&quot;>%1$d installed&lt;/string>"
+        errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/strings.xml"
+            line="1180"
+            column="5"/>
+    </issue>
+
+    <issue
+        id="PluralsCandidate"
+        message="Formatting %d followed by words (&quot;ratings&quot;): This should probably be a plural rather than a string"
+        errorLine1="    &lt;string name=&quot;store_rating_count&quot;>%1$d ratings&lt;/string>"
+        errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/strings.xml"
+            line="1186"
+            column="5"/>
+    </issue>
+
+    <issue
+        id="PluralsCandidate"
+        message="Formatting %d followed by words (&quot;passed&quot;): This should probably be a plural rather than a string"
+        errorLine1="    &lt;string name=&quot;detect_detail&quot;>%1$d of %2$d passed · rank %3$s&lt;/string>"
+        errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/strings.xml"
+            line="1273"
+            column="5"/>
+    </issue>
+
+    <issue
+        id="PluralsCandidate"
+        message="Formatting %d followed by words (&quot;points&quot;): This should probably be a plural rather than a string"
+        errorLine1="    &lt;string name=&quot;detect_item_weight&quot;>%1$d of %2$d points&lt;/string>"
+        errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/strings.xml"
+            line="1274"
+            column="5"/>
+    </issue>
+
+    <issue
+        id="PluralsCandidate"
+        message="Formatting %d followed by words (&quot;changed&quot;): This should probably be a plural rather than a string"
+        errorLine1="    &lt;string name=&quot;theme_editor_text_edit&quot;>Edit text (%1$d changed)&lt;/string>"
+        errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/strings.xml"
+            line="1337"
+            column="5"/>
+    </issue>
+
+    <issue
+        id="PluralsCandidate"
+        message="Formatting %d followed by words (&quot;entries&quot;): This should probably be a plural rather than a string"
+        errorLine1="    &lt;string name=&quot;susfs_list_count&quot;>%1$d entries&lt;/string>"
+        errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/susfs_manager.xml"
+            line="31"
+            column="5"/>
+    </issue>
+
+    <issue
+        id="StringFormatCount"
+        message="Inconsistent number of arguments in formatting string `module_install_prompt_with_name`; found both 0 here and 1 in values/strings.xml"
+        errorLine1="    &lt;string name=&quot;module_install_prompt_with_name&quot;>Modul će biti instaliran&lt;/string>"
+        errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-bs/strings.xml"
+            line="82"
+            column="5"/>
+        <location
+            file="src/main/res/values/strings.xml"
+            line="80"
+            column="5"
+            message="Conflicting number of arguments (1) here"/>
+    </issue>
+
+    <issue
+        id="ChromeOsAbiSupport"
+        message="Missing x86_64 ABI support for ChromeOS"
+        errorLine1="            abiFilters += listOf(&quot;arm64-v8a&quot;)"
+        errorLine2="                          ~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="build.gradle.kts"
+            line="189"
+            column="27"/>
+    </issue>
+
+    <issue
+        id="InsecureBaseConfiguration"
+        message="Insecure Base Configuration"
+        errorLine1="    &lt;base-config cleartextTrafficPermitted=&quot;true&quot; />"
+        errorLine2="                                            ~~~~">
+        <location
+            file="src/main/res/xml/network_security_config.xml"
+            line="7"
+            column="45"/>
+    </issue>
+
+    <issue
+        id="ObsoleteSdkInt"
+        message="Unnecessary; `SDK_INT` is always >= 31"
+        errorLine1="            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {"
+        errorLine2="                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/me/weishu/kernelsu/privilege/AutoReplayService.kt"
+            line="90"
+            column="17"/>
+    </issue>
+
+    <issue
+        id="ObsoleteSdkInt"
+        message="Unnecessary; `SDK_INT` is always >= 31"
+        errorLine1="    val windowBlur = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {"
+        errorLine2="                         ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/me/weishu/kernelsu/ui/screen/home/HomeMiuix.kt"
+            line="701"
+            column="26"/>
+    </issue>
+
+    <issue
+        id="ObsoleteSdkInt"
+        message="Unnecessary; `SDK_INT` is always >= 31"
+        errorLine1="    val canBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S"
+        errorLine2="                  ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/me/weishu/kernelsu/ui/screen/home/HomeMiuix.kt"
+            line="851"
+            column="19"/>
+    </issue>
+
+    <issue
+        id="ObsoleteSdkInt"
+        message="Unnecessary; `SDK_INT` is always >= 31"
+        errorLine1="            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {"
+        errorLine2="                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/me/weishu/kernelsu/ui/screen/module/ModuleBackgrounds.kt"
+            line="107"
+            column="17"/>
+    </issue>
+
+    <issue
+        id="ObsoleteSdkInt"
+        message="This folder configuration (`v26`) is unnecessary; `minSdkVersion` is 31. Merge all the resources in this folder into `mipmap-anydpi`.">
+        <location
+            file="src/main/res/mipmap-anydpi-v26"/>
+    </issue>
+
+    <issue
+        id="AutoboxingStateCreation"
+        message="Prefer `mutableIntStateOf` instead of `mutableStateOf`"
+        errorLine1="    var autoScroll by remember { mutableStateOf(0) }"
+        errorLine2="                                 ~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/me/weishu/kernelsu/ui/screen/home/HomeCanvasEditorScreen.kt"
+            line="138"
+            column="34"/>
+    </issue>
+
+    <issue
+        id="AutoboxingStateCreation"
+        message="Prefer `mutableIntStateOf` instead of `mutableStateOf`"
+        errorLine1="    var widthPx by remember { mutableStateOf(0) }"
+        errorLine2="                              ~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/me/weishu/kernelsu/ui/design/panel/Xc8Controls.kt"
+            line="206"
+            column="31"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
+        message="The resource `R.animator.anim_xec_alpha` appears to be unused"
+        errorLine1="&lt;objectAnimator xmlns:android=&quot;http://schemas.android.com/apk/res/android&quot;"
+        errorLine2="^">
+        <location
+            file="src/main/res/animator/anim_xec_alpha.xml"
+            line="2"
+            column="1"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
+        message="The resource `R.animator.anim_xec_drop_rise` appears to be unused"
+        errorLine1="&lt;objectAnimator xmlns:android=&quot;http://schemas.android.com/apk/res/android&quot;"
+        errorLine2="^">
+        <location
+            file="src/main/res/animator/anim_xec_drop_rise.xml"
+            line="2"
+            column="1"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
+        message="The resource `R.animator.anim_xec_tile_scale` appears to be unused"
+        errorLine1="&lt;set xmlns:android=&quot;http://schemas.android.com/apk/res/android&quot;"
+        errorLine2="^">
+        <location
+            file="src/main/res/animator/anim_xec_tile_scale.xml"
+            line="2"
+            column="1"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
+        message="The resource `R.color.ic_launcher_background` appears to be unused"
+        errorLine1="    &lt;color name=&quot;ic_launcher_background&quot;>#FF1E3270&lt;/color>"
+        errorLine2="           ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/colors.xml"
+            line="5"
+            column="12"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
+        message="The resource `R.color.ic_launcher_foreground` appears to be unused"
+        errorLine1="    &lt;color name=&quot;ic_launcher_foreground&quot;>#FF3F63CC&lt;/color>"
+        errorLine2="           ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/colors.xml"
+            line="6"
+            column="12"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
+        message="The resource `R.color.ic_splash_background` appears to be unused"
+        errorLine1="    &lt;color name=&quot;ic_splash_background&quot;>#FF0B0F10&lt;/color>"
+        errorLine2="           ~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/colors.xml"
+            line="7"
+            column="12"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
+        message="The resource `R.drawable.ic_logo_vector` appears to be unused"
+        errorLine1="&lt;vector xmlns:android=&quot;http://schemas.android.com/apk/res/android&quot;"
+        errorLine2="^">
+        <location
+            file="src/main/res/drawable/ic_logo_vector.xml"
+            line="6"
+            column="1"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
+        message="The resource `R.string.module_repo_update_available` appears to be unused"
+        errorLine1="    &lt;string name=&quot;module_repo_update_available&quot;>Atualizar&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-pt-rBR/strings.xml"
+            line="171"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
+        message="The resource `R.string.module_repo_installed` appears to be unused"
+        errorLine1="    &lt;string name=&quot;module_repo_installed&quot;>Instalado&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-pt-rBR/strings.xml"
+            line="172"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
+        message="The resource `R.string.module_repo_using_cache` appears to be unused"
+        errorLine1="    &lt;string name=&quot;module_repo_using_cache&quot;>Não foi possível atualizar o repositório; exibindo a última cópia baixada&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-pt-rBR/strings.xml"
+            line="173"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
+        message="The resource `R.string.module_repo_unsupported_schema` appears to be unused"
+        errorLine1="    &lt;string name=&quot;module_repo_unsupported_schema&quot;>O repositório de módulos usa um formato mais recente. Atualize o KernelSU Manager.&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-pt-rBR/strings.xml"
+            line="174"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
+        message="The resource `R.string.module_repo_load_failed` appears to be unused"
+        errorLine1="    &lt;string name=&quot;module_repo_load_failed&quot;>Falha ao carregar o repositório de módulos&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-pt-rBR/strings.xml"
+            line="175"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
+        message="The resource `R.string.module_repo_empty` appears to be unused"
+        errorLine1="    &lt;string name=&quot;module_repo_empty&quot;>Nenhum módulo disponível&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-pt-rBR/strings.xml"
+            line="176"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
+        message="The resource `R.string.module_repo_not_in_index` appears to be unused"
+        errorLine1="    &lt;string name=&quot;module_repo_not_in_index&quot;>Este módulo não está no índice do repositório no momento e não pode ser instalado por aqui.&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-pt-rBR/strings.xml"
+            line="177"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
+        message="The resource `R.string.module_repo_no_readme` appears to be unused"
+        errorLine1="    &lt;string name=&quot;module_repo_no_readme&quot;>Sem README&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-pt-rBR/strings.xml"
+            line="178"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
+        message="The resource `R.string.module_repo_health_stale` appears to be unused"
+        errorLine1="    &lt;string name=&quot;module_repo_health_stale&quot;>O repositório não conseguiu sincronizar este módulo recentemente; as informações podem estar desatualizadas.&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-pt-rBR/strings.xml"
+            line="179"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
+        message="The resource `R.string.module_repo_immutable_release` appears to be unused"
+        errorLine1="    &lt;string name=&quot;module_repo_immutable_release&quot;>Release imutável do GitHub&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-pt-rBR/strings.xml"
+            line="180"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
+        message="The resource `R.string.module_repo_source_commit` appears to be unused"
+        errorLine1="    &lt;string name=&quot;module_repo_source_commit&quot;>Commit %s&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-pt-rBR/strings.xml"
+            line="181"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
+        message="The resource `R.string.module_repo_license` appears to be unused"
+        errorLine1="    &lt;string name=&quot;module_repo_license&quot;>Licença&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-pt-rBR/strings.xml"
+            line="182"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
+        message="The resource `R.string.module_repo_homepage` appears to be unused"
+        errorLine1="    &lt;string name=&quot;module_repo_homepage&quot;>Página inicial&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-pt-rBR/strings.xml"
+            line="183"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
+        message="The resource `R.string.module_repo_support` appears to be unused"
+        errorLine1="    &lt;string name=&quot;module_repo_support&quot;>Suporte&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-pt-rBR/strings.xml"
+            line="184"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
+        message="The resource `R.string.module_repo_integrity` appears to be unused"
+        errorLine1="    &lt;string name=&quot;module_repo_integrity&quot;>Integridade&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-pt-rBR/strings.xml"
+            line="185"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
+        message="The resource `R.string.module_repo_integrity_desc` appears to be unused"
+        errorLine1="    &lt;string name=&quot;module_repo_integrity_desc&quot;>Os downloads vêm apenas de releases imutáveis do GitHub e são verificados em relação ao tamanho e ao SHA-256 registrados antes da instalação.&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-pt-rBR/strings.xml"
+            line="186"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
+        message="The resource `R.string.module_repo_readme_failed` appears to be unused"
+        errorLine1="    &lt;string name=&quot;module_repo_readme_failed&quot;>Não foi possível carregar o README&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-pt-rBR/strings.xml"
+            line="189"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
+        message="The resource `R.string.module_repo_tags` appears to be unused"
+        errorLine1="    &lt;string name=&quot;module_repo_tags&quot;>Tags&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-pt-rBR/strings.xml"
+            line="190"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
+        message="The resource `R.string.module_repo_stars` appears to be unused"
+        errorLine1="    &lt;string name=&quot;module_repo_stars&quot;>Estrelas no GitHub&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-pt-rBR/strings.xml"
+            line="191"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
+        message="The resource `R.string.module_repo_attestation` appears to be unused"
+        errorLine1="    &lt;string name=&quot;module_repo_attestation&quot;>Procedência da build (atestação)&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-pt-rBR/strings.xml"
+            line="192"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
+        message="The resource `R.string.module_repo_release_page` appears to be unused"
+        errorLine1="    &lt;string name=&quot;module_repo_release_page&quot;>Página do release&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-pt-rBR/strings.xml"
+            line="193"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
+        message="The resource `R.string.module_update_unverifiable` appears to be unused"
+        errorLine1="    &lt;string name=&quot;module_update_unverifiable&quot;>A atualização de %s não pôde ser verificada no repositório de módulos e não foi baixada&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-pt-rBR/strings.xml"
+            line="194"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
+        message="The resource `R.string.module_preinit_no_space` appears to be unused"
+        errorLine1="    &lt;string name=&quot;module_preinit_no_space&quot;>preinit ignorado: espaço insuficiente em /metadata&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-pt-rBR/strings.xml"
+            line="197"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
+        message="The resource `R.string.module_preinit_error` appears to be unused"
+        errorLine1="    &lt;string name=&quot;module_preinit_error&quot;>preinit ignorado: diretório de preinit inválido&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-pt-rBR/strings.xml"
+            line="198"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
+        message="The resource `R.string.module_preinit_bootloop` appears to be unused"
+        errorLine1="    &lt;string name=&quot;module_preinit_bootloop&quot;>preinit desativado após falhas repetidas de inicialização&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-pt-rBR/strings.xml"
+            line="199"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
+        message="The resource `R.string.module_preinit_unsupported` appears to be unused"
+        errorLine1="    &lt;string name=&quot;module_preinit_unsupported&quot;>preinit ignorado: não suportado pelo kernel atual&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-pt-rBR/strings.xml"
+            line="200"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
+        message="The resource `R.string.settings_enable_swipe_dismiss` appears to be unused"
+        errorLine1="    &lt;string name=&quot;settings_enable_swipe_dismiss&quot;>Gesto de voltar deslizando&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-pt-rBR/strings.xml"
+            line="213"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
+        message="The resource `R.string.settings_enable_swipe_dismiss_summary` appears to be unused"
+        errorLine1="    &lt;string name=&quot;settings_enable_swipe_dismiss_summary&quot;>Deslize a partir da borda para retornar à página anterior.&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-pt-rBR/strings.xml"
+            line="214"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
+        message="The resource `R.string.settings_pager_gesture_mode` appears to be unused"
+        errorLine1="    &lt;string name=&quot;settings_pager_gesture_mode&quot;>Modo de gesto do paginador&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-pt-rBR/strings.xml"
+            line="215"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
+        message="The resource `R.string.settings_pager_gesture_native` appears to be unused"
+        errorLine1="    &lt;string name=&quot;settings_pager_gesture_native&quot;>Padrão&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-pt-rBR/strings.xml"
+            line="216"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
+        message="The resource `R.string.settings_pager_gesture_cross_axis` appears to be unused"
+        errorLine1="    &lt;string name=&quot;settings_pager_gesture_cross_axis&quot;>Eixo cruzado&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-pt-rBR/strings.xml"
+            line="217"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
+        message="The resource `R.string.settings_pager_gesture_ios_like` appears to be unused"
+        errorLine1="    &lt;string name=&quot;settings_pager_gesture_ios_like&quot;>Estilo iOS&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-pt-rBR/strings.xml"
+            line="218"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
+        message="The resource `R.string.feature_status_forced_summary` appears to be unused"
+        errorLine1="    &lt;string name=&quot;feature_status_forced_summary&quot;>Este recurso é forçado pela configuração de inicialização&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-pt-rBR/strings.xml"
+            line="237"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
+        message="The resource `R.string.settings_ui_mode_summary` appears to be unused"
+        errorLine1="    &lt;string name=&quot;settings_ui_mode_summary&quot;>Escolha o estilo da interface.&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-pt-rBR/strings.xml"
+            line="259"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
+        message="The resource `R.string.settings_module_description_max_lines` appears to be unused"
+        errorLine1="    &lt;string name=&quot;settings_module_description_max_lines&quot;>Máximo de linhas da descrição do módulo&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-pt-rBR/strings.xml"
+            line="262"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
+        message="The resource `R.string.settings_module_description_max_lines_summary` appears to be unused"
+        errorLine1="    &lt;string name=&quot;settings_module_description_max_lines_summary&quot;>Descrições que excederem essa quantidade de linhas serão recolhidas automaticamente.&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-pt-rBR/strings.xml"
+            line="263"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
+        message="The resource `R.string.unit_lines` appears to be unused"
+        errorLine1="    &lt;string name=&quot;unit_lines&quot;>Linhas&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-pt-rBR/strings.xml"
+            line="264"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
+        message="The resource `R.string.settings_shell_su_adb_only` appears to be unused"
+        errorLine1="    &lt;string name=&quot;settings_shell_su_adb_only&quot;>Restringir o root do shell ao ADB&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-pt-rBR/strings.xml"
+            line="329"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
+        message="The resource `R.string.settings_shell_su_adb_only_summary` appears to be unused"
+        errorLine1="    &lt;string name=&quot;settings_shell_su_adb_only_summary&quot;>Verificação extra quando o Shell recebe root: apenas processos gerados pelo adbd ou por um processo root do KernelSU (por exemplo, um módulo ADB) podem usá-lo, impedindo que apps que obtêm privilégios de shell escalem para root&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-pt-rBR/strings.xml"
+            line="330"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
+        message="The resource `R.string.module_repo_script_badge` appears to be unused"
+        errorLine1="    &lt;string name=&quot;module_repo_script_badge&quot;>Script&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-pt-rBR/strings.xml"
+            line="343"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
+        message="The resource `R.string.script_run` appears to be unused"
+        errorLine1="    &lt;string name=&quot;script_run&quot;>Executar&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-pt-rBR/strings.xml"
+            line="344"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
+        message="The resource `R.string.script_run_title` appears to be unused"
+        errorLine1="    &lt;string name=&quot;script_run_title&quot;>Executar script&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-pt-rBR/strings.xml"
+            line="345"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
+        message="The resource `R.string.script_preparing` appears to be unused"
+        errorLine1="    &lt;string name=&quot;script_preparing&quot;>Verificando e extraindo…&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-pt-rBR/strings.xml"
+            line="346"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
+        message="The resource `R.string.script_error_title` appears to be unused"
+        errorLine1="    &lt;string name=&quot;script_error_title&quot;>Não é possível executar este script&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-pt-rBR/strings.xml"
+            line="347"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
+        message="The resource `R.string.script_error_unverified` appears to be unused"
+        errorLine1="    &lt;string name=&quot;script_error_unverified&quot;>Este download não pôde ser verificado. Baixe-o novamente.&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-pt-rBR/strings.xml"
+            line="348"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
+        message="The resource `R.string.script_error_verify_failed` appears to be unused"
+        errorLine1="    &lt;string name=&quot;script_error_verify_failed&quot;>Divergência de tamanho ou SHA-256. O arquivo foi excluído, baixe-o novamente.&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-pt-rBR/strings.xml"
+            line="349"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
+        message="The resource `R.string.script_error_not_oneshot` appears to be unused"
+        errorLine1="    &lt;string name=&quot;script_error_not_oneshot&quot;>Este ZIP não é um script de execução única (o module.prop não declara oneshot=true).&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-pt-rBR/strings.xml"
+            line="350"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
+        message="The resource `R.string.script_error_id_mismatch` appears to be unused"
+        errorLine1="    &lt;string name=&quot;script_error_id_mismatch&quot;>O id no module.prop não corresponde a esta entrada do registro.&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-pt-rBR/strings.xml"
+            line="351"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
+        message="The resource `R.string.script_error_invalid_id` appears to be unused"
+        errorLine1="    &lt;string name=&quot;script_error_invalid_id&quot;>O module.prop tem um id ausente ou inválido.&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-pt-rBR/strings.xml"
+            line="352"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
+        message="The resource `R.string.script_error_missing_prop` appears to be unused"
+        errorLine1="    &lt;string name=&quot;script_error_missing_prop&quot;>O module.prop está ausente.&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-pt-rBR/strings.xml"
+            line="353"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
+        message="The resource `R.string.script_error_missing_action` appears to be unused"
+        errorLine1="    &lt;string name=&quot;script_error_missing_action&quot;>O action.sh está ausente.&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-pt-rBR/strings.xml"
+            line="354"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
+        message="The resource `R.string.script_error_unsafe` appears to be unused"
+        errorLine1="    &lt;string name=&quot;script_error_unsafe&quot;>O ZIP contém entradas inseguras (caminhos absolutos, \&quot;..\&quot;, links simbólicos ou arquivos especiais).&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-pt-rBR/strings.xml"
+            line="355"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
+        message="The resource `R.string.script_error_too_large` appears to be unused"
+        errorLine1="    &lt;string name=&quot;script_error_too_large&quot;>O ZIP é grande demais para ser extraído (limite: 64 MiB).&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-pt-rBR/strings.xml"
+            line="356"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
+        message="The resource `R.string.script_error_corrupt` appears to be unused"
+        errorLine1="    &lt;string name=&quot;script_error_corrupt&quot;>O ZIP está danificado ou usa um formato não suportado.&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-pt-rBR/strings.xml"
+            line="357"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
+        message="The resource `R.string.script_error_params` appears to be unused"
+        errorLine1="    &lt;string name=&quot;script_error_params&quot;>O params.json é inválido: %s&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-pt-rBR/strings.xml"
+            line="358"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
+        message="The resource `R.string.script_error_generic` appears to be unused"
+        errorLine1="    &lt;string name=&quot;script_error_generic&quot;>Falha ao preparar o script: %s&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-pt-rBR/strings.xml"
+            line="359"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
+        message="The resource `R.string.script_notice` appears to be unused"
+        errorLine1="    &lt;string name=&quot;script_notice&quot;>Este script é executado uma vez com privilégios de root; nada é instalado. Revise o código-fonte antes de executá-lo.&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-pt-rBR/strings.xml"
+            line="360"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
+        message="The resource `R.string.script_local_notice` appears to be unused"
+        errorLine1="    &lt;string name=&quot;script_local_notice&quot;>Este ZIP é um script de execução única. Você pode executá-lo uma vez sem instalá-lo ou instalá-lo como módulo mesmo assim.&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-pt-rBR/strings.xml"
+            line="361"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
+        message="The resource `R.string.script_install_anyway` appears to be unused"
+        errorLine1="    &lt;string name=&quot;script_install_anyway&quot;>Instalar como módulo mesmo assim&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-pt-rBR/strings.xml"
+            line="362"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
+        message="The resource `R.string.script_params` appears to be unused"
+        errorLine1="    &lt;string name=&quot;script_params&quot;>Parâmetros&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-pt-rBR/strings.xml"
+            line="363"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
+        message="The resource `R.string.script_source` appears to be unused"
+        errorLine1="    &lt;string name=&quot;script_source&quot;>Código-fonte do action.sh&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-pt-rBR/strings.xml"
+            line="364"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
+        message="The resource `R.string.script_source_truncated` appears to be unused"
+        errorLine1="    &lt;string name=&quot;script_source_truncated&quot;>(truncado)&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-pt-rBR/strings.xml"
+            line="365"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
+        message="The resource `R.string.script_last_run` appears to be unused"
+        errorLine1="    &lt;string name=&quot;script_last_run&quot;>Última execução: %1$s, código de saída %2$d&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-pt-rBR/strings.xml"
+            line="366"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
+        message="The resource `R.string.script_last_run_version` appears to be unused"
+        errorLine1="    &lt;string name=&quot;script_last_run_version&quot;>Última execução: %1$s (versionCode %2$d), código de saída %3$d&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-pt-rBR/strings.xml"
+            line="367"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
+        message="The resource `R.string.script_never_run` appears to be unused"
+        errorLine1="    &lt;string name=&quot;script_never_run&quot;>Ainda não executado neste dispositivo&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-pt-rBR/strings.xml"
+            line="368"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
+        message="The resource `R.string.script_run_confirm` appears to be unused"
+        errorLine1="    &lt;string name=&quot;script_run_confirm&quot;>Executar \&quot;%s\&quot; com privilégios de root agora?&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-pt-rBR/strings.xml"
+            line="369"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
+        message="The resource `R.string.script_result_success` appears to be unused"
+        errorLine1="    &lt;string name=&quot;script_result_success&quot;>O script foi concluído com sucesso.&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-pt-rBR/strings.xml"
+            line="370"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
+        message="The resource `R.string.script_result_not_applicable` appears to be unused"
+        errorLine1="    &lt;string name=&quot;script_result_not_applicable&quot;>Este script não é aplicável a este dispositivo (código de saída 2).&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-pt-rBR/strings.xml"
+            line="371"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
+        message="The resource `R.string.script_result_failed` appears to be unused"
+        errorLine1="    &lt;string name=&quot;script_result_failed&quot;>O script falhou com o código de saída %d.&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-pt-rBR/strings.xml"
+            line="372"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
+        message="The resource `R.string.script_param_required` appears to be unused"
+        errorLine1="    &lt;string name=&quot;script_param_required&quot;>Este campo é obrigatório&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-pt-rBR/strings.xml"
+            line="373"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
+        message="The resource `R.string.script_param_too_long` appears to be unused"
+        errorLine1="    &lt;string name=&quot;script_param_too_long&quot;>No máximo %d caracteres&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-pt-rBR/strings.xml"
+            line="374"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
+        message="The resource `R.string.script_param_invalid_characters` appears to be unused"
+        errorLine1="    &lt;string name=&quot;script_param_invalid_characters&quot;>Quebras de linha não são permitidas&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-pt-rBR/strings.xml"
+            line="375"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
+        message="The resource `R.string.script_param_not_integer` appears to be unused"
+        errorLine1="    &lt;string name=&quot;script_param_not_integer&quot;>Insira um número inteiro&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-pt-rBR/strings.xml"
+            line="376"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
+        message="The resource `R.string.script_param_below_min` appears to be unused"
+        errorLine1="    &lt;string name=&quot;script_param_below_min&quot;>Deve ser no mínimo %d&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-pt-rBR/strings.xml"
+            line="377"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
+        message="The resource `R.string.script_param_above_max` appears to be unused"
+        errorLine1="    &lt;string name=&quot;script_param_above_max&quot;>Deve ser no máximo %d&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-pt-rBR/strings.xml"
+            line="378"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
+        message="The resource `R.string.script_param_invalid` appears to be unused"
+        errorLine1="    &lt;string name=&quot;script_param_invalid&quot;>Valor inválido&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-pt-rBR/strings.xml"
+            line="379"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
+        message="The resource `R.string.terminal_copy_path` appears to be unused"
+        errorLine1="    &lt;string name=&quot;terminal_copy_path&quot;>Copy path&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/strings.xml"
+            line="633"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
+        message="The resource `R.string.terminal_fm_copy_path` appears to be unused"
+        errorLine1="    &lt;string name=&quot;terminal_fm_copy_path&quot;>Copy path&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/strings.xml"
+            line="686"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
+        message="The resource `R.string.terminal_fm_path` appears to be unused"
+        errorLine1="    &lt;string name=&quot;terminal_fm_path&quot;>Path&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/strings.xml"
+            line="700"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
+        message="The resource `R.drawable.xec_widget_action_bg` appears to be unused"
+        errorLine1="&lt;shape xmlns:android=&quot;http://schemas.android.com/apk/res/android&quot;"
+        errorLine2="^">
+        <location
+            file="src/main/res/drawable/xec_widget_action_bg.xml"
+            line="2"
+            column="1"/>
+    </issue>
+
+    <issue
+        id="UsableSpace"
+        message="Consider also using `StorageManager#getAllocatableBytes` and `allocateBytes` which will consider clearable cached data"
+        errorLine1="        val free = context.cacheDir.usableSpace"
+        errorLine2="                                    ~~~~~~~~~~~">
+        <location
+            file="src/main/java/me/weishu/kernelsu/ui/screen/settings/ModuleBackupOps.kt"
+            line="97"
+            column="37"/>
+    </issue>
+
+    <issue
+        id="UsableSpace"
+        message="Consider also using `StorageManager#getAllocatableBytes` and `allocateBytes` which will consider clearable cached data"
+        errorLine1="                val freeKb = context.cacheDir.usableSpace / 1024L"
+        errorLine2="                                              ~~~~~~~~~~~">
+        <location
+            file="src/main/java/me/weishu/kernelsu/ui/screen/settings/ModuleBackupOps.kt"
+            line="141"
+            column="47"/>
+    </issue>
+
+    <issue
+        id="UseOfNonLambdaOffsetOverload"
+        message="State backed values should use the lambda overload of Modifier.offset"
+        errorLine1="                        .offset(x = indicatorOffset)"
+        errorLine2="                         ~~~~~~">
+        <location
+            file="src/main/java/me/weishu/kernelsu/ui/design/panel/Xc8Dock.kt"
+            line="157"
+            column="26"/>
+    </issue>
+
+    <issue
+        id="UseOfNonLambdaOffsetOverload"
+        message="State backed values should use the lambda overload of Modifier.offset"
+        errorLine1="                .offset(x = knobOffset)"
+        errorLine2="                 ~~~~~~">
+        <location
+            file="src/main/java/me/weishu/kernelsu/ui/design/panel/Xc8Motion.kt"
+            line="153"
+            column="18"/>
+    </issue>
+
+    <issue
+        id="UselessLeaf"
+        message="This `FrameLayout` view is unnecessary (no children, no `background`, no `id`, no `style`)"
+        errorLine1="        &lt;FrameLayout"
+        errorLine2="         ~~~~~~~~~~~">
+        <location
+            file="src/main/res/layout/xec_score_widget.xml"
+            line="85"
+            column="10"/>
+    </issue>
+
+    <issue
+        id="TypographyDashes"
+        message="Replace &quot;-&quot; with an &quot;en dash&quot; character (–, &amp;#8211;) ?"
+        errorLine1="    &lt;string name=&quot;remote_hub_username&quot;>Username (2-32 chars)&lt;/string>"
+        errorLine2="                                       ~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/strings.xml"
+            line="501"
+            column="40"/>
+    </issue>
+
+    <issue
+        id="TypographyDashes"
+        message="Replace &quot;-&quot; with an &quot;en dash&quot; character (–, &amp;#8211;) ?"
+        errorLine1="    &lt;string name=&quot;remote_hub_username&quot;>用户名（2-32 字符）&lt;/string>"
+        errorLine2="                                       ~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-zh-rCN/strings.xml"
+            line="505"
+            column="40"/>
+    </issue>
+
+    <issue
+        id="TypographyDashes"
+        message="Replace &quot;-&quot; with an &quot;en dash&quot; character (–, &amp;#8211;) ?"
+        errorLine1="    &lt;string name=&quot;remote_hub_bad_uses&quot;>Max uses must be 1-9999&lt;/string>"
+        errorLine2="                                       ~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/strings.xml"
+            line="514"
+            column="40"/>
+    </issue>
+
+    <issue
+        id="TypographyDashes"
+        message="Replace &quot;-&quot; with an &quot;en dash&quot; character (–, &amp;#8211;) ?"
+        errorLine1="    &lt;string name=&quot;remote_hub_bad_days&quot;>Validity must be 0-3650 days&lt;/string>"
+        errorLine2="                                       ~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/strings.xml"
+            line="515"
+            column="40"/>
+    </issue>
+
+    <issue
+        id="TypographyDashes"
+        message="Replace &quot;-&quot; with an &quot;en dash&quot; character (–, &amp;#8211;) ?"
+        errorLine1="    &lt;string name=&quot;remote_hub_bad_uses&quot;>可使用次数需为 1-9999&lt;/string>"
+        errorLine2="                                       ~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-zh-rCN/strings.xml"
+            line="518"
+            column="40"/>
+    </issue>
+
+    <issue
+        id="TypographyDashes"
+        message="Replace &quot;-&quot; with an &quot;en dash&quot; character (–, &amp;#8211;) ?"
+        errorLine1="    &lt;string name=&quot;remote_hub_bad_days&quot;>有效期需为 0-3650 天&lt;/string>"
+        errorLine2="                                       ~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-zh-rCN/strings.xml"
+            line="519"
+            column="40"/>
+    </issue>
+
+    <issue
+        id="TypographyDashes"
+        message="Replace &quot;-&quot; with an &quot;en dash&quot; character (–, &amp;#8211;) ?"
+        errorLine1="    &lt;string name=&quot;privilege_risk_warning&quot;>This drives a local kernel exploit (CVE-2026-43499) to load the KernelSU module without flashing boot. A failed attempt can crash or reboot the device; close your work and use it at your own risk. SELinux is temporarily relaxed during the run and restored right after.&lt;/string>"
+        errorLine2="                                          ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/strings.xml"
+            line="593"
+            column="43"/>
+    </issue>
+
+    <issue
+        id="TypographyDashes"
+        message="Replace &quot;-&quot; with an &quot;en dash&quot; character (–, &amp;#8211;) ?"
+        errorLine1="    &lt;string name=&quot;privilege_risk_warning&quot;>这里驱动一个本地内核漏洞（CVE-2026-43499），在不刷写 boot 的情况下载入 KernelSU 内核模块。失败的尝试可能导致设备崩溃或重启；请先保存手头的工作，风险自担。运行期间 SELinux 会短暂放宽，结束后立即恢复。&lt;/string>"
+        errorLine2="                                          ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-zh-rCN/strings.xml"
+            line="595"
+            column="43"/>
+    </issue>
+
+    <issue
+        id="TypographyEllipsis"
+        message="Replace &quot;...&quot; with ellipsis character (…, &amp;#8230;) ?"
+        errorLine1="    &lt;string name=&quot;global_background_busy&quot;>Saving background...&lt;/string>"
+        errorLine2="                                          ~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/global_background.xml"
+            line="7"
+            column="43"/>
+    </issue>
+
+    <issue
+        id="TypographyEllipsis"
+        message="Replace &quot;...&quot; with ellipsis character (…, &amp;#8230;) ?"
+        errorLine1="    &lt;string name=&quot;flashing&quot;>Đang Flash...&lt;/string>"
+        errorLine2="                            ~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-vi/strings.xml"
+            line="136"
+            column="29"/>
+    </issue>
+
+    <issue
+        id="TypographyEllipsis"
+        message="Replace &quot;...&quot; with ellipsis character (…, &amp;#8230;) ?"
+        errorLine1="    &lt;string name=&quot;ext_modules_checking_root&quot;>Checking root access...&lt;/string>"
+        errorLine2="                                             ~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/strings.xml"
+            line="1211"
+            column="46"/>
+    </issue>
+
+    <issue
+        id="TypographyEllipsis"
+        message="Replace &quot;...&quot; with ellipsis character (…, &amp;#8230;) ?"
+        errorLine1="    &lt;string name=&quot;ext_modules_downloading&quot;>Downloading... %1$d%%&lt;/string>"
+        errorLine2="                                           ~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/strings.xml"
+            line="1212"
+            column="44"/>
+    </issue>
+
+    <issue
+        id="TypographyEllipsis"
+        message="Replace &quot;...&quot; with ellipsis character (…, &amp;#8230;) ?"
+        errorLine1="    &lt;string name=&quot;ext_modules_installing&quot;>Installing...&lt;/string>"
+        errorLine2="                                          ~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/strings.xml"
+            line="1213"
+            column="43"/>
+    </issue>
+
+    <issue
+        id="IconLauncherShape"
+        message="Launcher icons should not fill every pixel of their square region; see the design guide for details">
+        <location
+            file="src/main/res/mipmap-hdpi/ic_launcher.png"/>
+    </issue>
+
+    <issue
+        id="IconLauncherShape"
+        message="Launcher icons should not fill every pixel of their square region; see the design guide for details">
+        <location
+            file="src/main/res/mipmap-mdpi/ic_launcher.png"/>
+    </issue>
+
+    <issue
+        id="IconLauncherShape"
+        message="Launcher icons should not fill every pixel of their square region; see the design guide for details">
+        <location
+            file="src/main/res/mipmap-xhdpi/ic_launcher.png"/>
+    </issue>
+
+    <issue
+        id="IconLauncherShape"
+        message="Launcher icons should not fill every pixel of their square region; see the design guide for details">
+        <location
+            file="src/main/res/mipmap-xxhdpi/ic_launcher.png"/>
+    </issue>
+
+    <issue
+        id="IconLauncherShape"
+        message="Launcher icons should not fill every pixel of their square region; see the design guide for details">
+        <location
+            file="src/main/res/mipmap-xxxhdpi/ic_launcher.png"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `SharedPreferences.edit` instead?"
+        errorLine1="        ksuApp.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()"
+        errorLine2="        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/me/weishu/kernelsu/data/cloud/CloudAnnouncementRepository.kt"
+            line="64"
+            column="9"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `SharedPreferences.edit` instead?"
+        errorLine1="            prefs(context).edit().remove(uid.toString()).apply()"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/me/weishu/kernelsu/privilege/ExecPolicyStore.kt"
+            line="30"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `SharedPreferences.edit` instead?"
+        errorLine1="            prefs(context).edit().putString(uid.toString(), cleaned.joinToString(&quot;\n&quot;)).apply()"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/me/weishu/kernelsu/privilege/ExecPolicyStore.kt"
+            line="32"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `SharedPreferences.edit` instead?"
+        errorLine1="        preferences.edit().putString(&quot;cpu_pair&quot;, cpuPairs[index].toString()).apply()"
+        errorLine2="        ~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/me/weishu/kernelsu/privilege/GhostLockRunner.kt"
+            line="121"
+            column="9"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `SharedPreferences.edit` instead?"
+        errorLine1="                    check(preferences.edit().putString(&quot;image&quot;, target.name).commit()) { &quot;Could not save background&quot; }"
+        errorLine2="                          ~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/me/weishu/kernelsu/ui/util/GlobalBackgroundStore.kt"
+            line="99"
+            column="27"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `SharedPreferences.edit` instead?"
+        errorLine1="                check(preferences.edit().clear().commit()) { &quot;Could not reset background&quot; }"
+        errorLine2="                      ~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/me/weishu/kernelsu/ui/util/GlobalBackgroundStore.kt"
+            line="118"
+            column="23"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `SharedPreferences.edit` instead?"
+        errorLine1="            check(preferences.edit().putInt(key, value.coerceIn(0, 100)).commit()) { &quot;Could not save background settings&quot; }"
+        errorLine2="                  ~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/me/weishu/kernelsu/ui/util/GlobalBackgroundStore.kt"
+            line="131"
+            column="19"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `SharedPreferences.edit` instead?"
+        errorLine1="        val editor = prefs(context).edit()"
+        errorLine2="                     ~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/me/weishu/kernelsu/data/home/HomeCanvasStore.kt"
+            line="150"
+            column="22"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `SharedPreferences.edit` instead?"
+        errorLine1="            prefs.edit().remove(KEY_SUPERKEY).apply()"
+        errorLine2="            ~~~~~~~~~~~~">
+        <location
+            file="src/main/java/me/weishu/kernelsu/kpatch/KPatch.kt"
+            line="42"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `SharedPreferences.edit` instead?"
+        errorLine1="            getSharedPreferences(&quot;settings&quot;, android.content.Context.MODE_PRIVATE).edit()"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/me/weishu/kernelsu/KernelSUApplication.kt"
+            line="78"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `SharedPreferences.edit` instead?"
+        errorLine1="        prefs(context).edit().putBoolean(KEY_AUTO_ENABLED, enabled).apply()"
+        errorLine2="        ~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/me/weishu/kernelsu/ui/screen/tools/KeyboxAutoUpdater.kt"
+            line="44"
+            column="9"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `SharedPreferences.edit` instead?"
+        errorLine1="        prefs(context).edit().putInt(KEY_INTERVAL_HOURS, hours.coerceIn(1, 168)).apply()"
+        errorLine2="        ~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/me/weishu/kernelsu/ui/screen/tools/KeyboxAutoUpdater.kt"
+            line="52"
+            column="9"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `SharedPreferences.edit` instead?"
+        errorLine1="        prefs(context).edit()"
+        errorLine2="        ~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/me/weishu/kernelsu/ui/screen/tools/KeyboxAutoUpdater.kt"
+            line="57"
+            column="9"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `SharedPreferences.edit` instead?"
+        errorLine1="        prefs(context).edit()"
+        errorLine2="        ~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/me/weishu/kernelsu/ui/screen/tools/KeyboxAutoUpdater.kt"
+            line="71"
+            column="9"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `SharedPreferences.edit` instead?"
+        errorLine1="            prefs.edit().putLong(KEY_LAST_CHECK, now - intervalMs + FAILURE_RETRY_MS).apply()"
+        errorLine2="            ~~~~~~~~~~~~">
+        <location
+            file="src/main/java/me/weishu/kernelsu/ui/screen/tools/KeyboxAutoUpdater.kt"
+            line="96"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `SharedPreferences.edit` instead?"
+        errorLine1="            prefs.edit().putString(KEY_LAST_AUTO_SHA, newestSha).apply()"
+        errorLine2="            ~~~~~~~~~~~~">
+        <location
+            file="src/main/java/me/weishu/kernelsu/ui/screen/tools/KeyboxAutoUpdater.kt"
+            line="118"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `SharedPreferences.edit` instead?"
+        errorLine1="        prefs.edit()"
+        errorLine2="        ~~~~~~~~~~~~">
+        <location
+            file="src/main/java/me/weishu/kernelsu/ui/screen/tools/KeyboxAutoUpdater.kt"
+            line="124"
+            column="9"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `SharedPreferences.edit` instead?"
+        errorLine1="        prefs.edit()"
+        errorLine2="        ~~~~~~~~~~~~">
+        <location
+            file="src/main/java/me/weishu/kernelsu/ui/screen/tools/KeyboxAutoUpdater.kt"
+            line="145"
+            column="9"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `Int.toDrawable` instead?"
+        errorLine1="        window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(bar))"
+        errorLine2="                                     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/me/weishu/kernelsu/ui/webui/KeyboxWebUIActivity.kt"
+            line="50"
+            column="38"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `Int.toDrawable` instead?"
+        errorLine1="                        window.setBackgroundDrawable(ColorDrawable(windowBackdrop.toArgb()))"
+        errorLine2="                                                     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/me/weishu/kernelsu/ui/MainActivity.kt"
+            line="338"
+            column="54"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `SharedPreferences.edit` instead?"
+        errorLine1="        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()"
+        errorLine2="        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/me/weishu/kernelsu/ui/screen/home/ModeBadgeStyle.kt"
+            line="95"
+            column="9"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `SharedPreferences.edit` instead?"
+        errorLine1="        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)"
+        errorLine2="        ^">
+        <location
+            file="src/main/java/me/weishu/kernelsu/ui/screen/module/ModuleBackgrounds.kt"
+            line="80"
+            column="9"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `SharedPreferences.edit` instead?"
+        errorLine1="        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)"
+        errorLine2="        ^">
+        <location
+            file="src/main/java/me/weishu/kernelsu/ui/screen/module/ModuleBackgrounds.kt"
+            line="86"
+            column="9"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `String.toUri` instead?"
+        errorLine1="            val src = Uri.parse(uri)"
+        errorLine2="                      ~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/me/weishu/kernelsu/ui/screen/module/ModuleBackgrounds.kt"
+            line="106"
+            column="23"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `String.toUri` instead?"
+        errorLine1="                                    android.net.Uri.parse(&quot;https://github.com/YuKongA/ghostlock-app/releases&quot;),"
+        errorLine2="                                    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/me/weishu/kernelsu/ui/screen/privilege/PrivilegeScreen.kt"
+            line="328"
+            column="37"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `String.toUri` instead?"
+        errorLine1="                                            android.net.Uri.parse(channel.url),"
+        errorLine2="                                            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/me/weishu/kernelsu/ui/screen/privilege/PrivilegeScreen.kt"
+            line="783"
+            column="45"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `SharedPreferences.edit` instead?"
+        errorLine1="        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()"
+        errorLine2="        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/me/weishu/kernelsu/ui/screen/remote/RemoteAuth.kt"
+            line="24"
+            column="9"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `SharedPreferences.edit` instead?"
+        errorLine1="        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().clear().apply()"
+        errorLine2="        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/me/weishu/kernelsu/ui/screen/remote/RemoteAuth.kt"
+            line="32"
+            column="9"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `SharedPreferences.edit` instead?"
+        errorLine1="            prefs.edit().clear().apply()"
+        errorLine2="            ~~~~~~~~~~~~">
+        <location
+            file="src/main/java/me/weishu/kernelsu/ui/screen/remote/RemoteKeyPlan.kt"
+            line="285"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `SharedPreferences.edit` instead?"
+        errorLine1="        prefs.edit().putString(moduleId, planText).apply()"
+        errorLine2="        ~~~~~~~~~~~~">
+        <location
+            file="src/main/java/me/weishu/kernelsu/ui/screen/remote/RemoteKeyPlan.kt"
+            line="287"
+            column="9"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `SharedPreferences.edit` instead?"
+        errorLine1="        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().remove(moduleId).apply()"
+        errorLine2="        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/me/weishu/kernelsu/ui/screen/remote/RemoteKeyPlan.kt"
+            line="291"
+            column="9"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `SharedPreferences.edit` instead?"
+        errorLine1="            check(prefs(context).edit().putBoolean(KEY_ACTIVE, hidden)"
+        errorLine2="                  ~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/me/weishu/kernelsu/privilege/StealthEntrance.kt"
+            line="61"
+            column="19"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `SharedPreferences.edit` instead?"
+        errorLine1="        prefs(context).edit()"
+        errorLine2="        ~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/me/weishu/kernelsu/privilege/SuperkeyStore.kt"
+            line="79"
+            column="9"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `SharedPreferences.edit` instead?"
+        errorLine1="        prefs(context).edit().clear().apply()"
+        errorLine2="        ~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/me/weishu/kernelsu/privilege/SuperkeyStore.kt"
+            line="95"
+            column="9"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `SharedPreferences.edit` instead?"
+        errorLine1="        prefs.edit()"
+        errorLine2="        ~~~~~~~~~~~~">
+        <location
+            file="src/main/java/me/weishu/kernelsu/data/theme/ThemeApplier.kt"
+            line="127"
+            column="9"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `SharedPreferences.edit` instead?"
+        errorLine1="            prefs.edit()"
+        errorLine2="            ~~~~~~~~~~~~">
+        <location
+            file="src/main/java/me/weishu/kernelsu/data/theme/ThemeApplier.kt"
+            line="142"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `String.toColorInt` instead?"
+        errorLine1="            AndroidColor.parseColor(&quot;#$normalized&quot;)"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/me/weishu/kernelsu/data/theme/ThemeCodec.kt"
+            line="529"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `SharedPreferences.edit` instead?"
+        errorLine1="        ksuApp.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY_ID, selectedId).apply()"
+        errorLine2="        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/me/weishu/kernelsu/ui/theme/ThemeFonts.kt"
+            line="31"
+            column="9"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX function `createBitmap` instead?"
+        errorLine1="        val bitmap = android.graphics.Bitmap.createBitmap(720, 405, android.graphics.Bitmap.Config.ARGB_8888)"
+        errorLine2="                     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/me/weishu/kernelsu/data/theme/ThemeRepository.kt"
+            line="261"
+            column="22"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `String.toUri` instead?"
+        errorLine1="            context.contentResolver.openInputStream(Uri.parse(reference))?.use { it.readBytes() }"
+        errorLine2="                                                    ~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/me/weishu/kernelsu/ui/viewmodel/ThemeViewModel.kt"
+            line="721"
+            column="53"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `SharedPreferences.edit` instead?"
+        errorLine1="        context.applicationContext"
+        errorLine2="        ^">
+        <location
+            file="src/main/java/me/weishu/kernelsu/ui/design/sukisu/UiLayer.kt"
+            line="54"
+            column="9"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `SharedPreferences.edit` instead?"
+        errorLine1="            prefs(context).edit().remove(uid.toString()).apply()"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/me/weishu/kernelsu/privilege/UtsSpoofStore.kt"
+            line="28"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `SharedPreferences.edit` instead?"
+        errorLine1="            prefs(context).edit().putString(uid.toString(), &quot;$rel\n$ver&quot;).apply()"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/me/weishu/kernelsu/privilege/UtsSpoofStore.kt"
+            line="31"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `SharedPreferences.edit` instead?"
+        errorLine1="        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)"
+        errorLine2="        ^">
+        <location
+            file="src/main/java/me/weishu/kernelsu/widget/XecWidgetStore.kt"
+            line="38"
+            column="9"/>
+    </issue>
+
+    <issue
+        id="UseTomlInstead"
+        message="Use version catalog instead"
+        errorLine1="    testImplementation(&quot;junit:junit:4.13.2&quot;)"
+        errorLine2="                       ~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="build.gradle.kts"
+            line="241"
+            column="24"/>
+    </issue>
+
+    <issue
+        id="UseTomlInstead"
+        message="Use version catalog instead"
+        errorLine1="    testImplementation(&quot;org.robolectric:robolectric:4.16.1&quot;)"
+        errorLine2="                       ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="build.gradle.kts"
+            line="242"
+            column="24"/>
+    </issue>
+
+    <issue
+        id="UseTomlInstead"
+        message="Use version catalog instead"
+        errorLine1="    implementation(&quot;com.typesafe:config:1.4.3&quot;)"
+        errorLine2="                   ~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="build.gradle.kts"
+            line="303"
+            column="20"/>
+    </issue>
+
+    <issue
+        id="HardcodedText"
+        message="Hardcoded string &quot;—&quot;, should use `@string` resource"
+        errorLine1="            android:text=&quot;—&quot;"
+        errorLine2="            ~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/layout/xec_score_widget.xml"
+            line="71"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="HardcodedText"
+        message="Hardcoded string &quot;/100&quot;, should use `@string` resource"
+        errorLine1="            android:text=&quot;/100&quot;"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/layout/xec_score_widget.xml"
+            line="81"
+            column="13"/>
+    </issue>
+
+</issues>

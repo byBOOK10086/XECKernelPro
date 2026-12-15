@@ -4,6 +4,7 @@ import java.io.File
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
+import java.security.MessageDigest
 
 /**
  * 网盘「分享页」域名特征——这类链接打开的是网页（要登录/要跳转），
@@ -27,8 +28,8 @@ object RemoteDownloader {
         url: String,
         target: File,
         onProgress: (downloaded: Long, total: Long) -> Unit,
-    ) {
-        try {
+    ): String {
+        return try {
             downloadOnce(url, target, onProgress)
         } catch (e: IOException) {
             // 一次自动重试：移动网络切换、OpenList 中转抖动造成的超时/连接重置
@@ -42,7 +43,7 @@ object RemoteDownloader {
         url: String,
         target: File,
         onProgress: (downloaded: Long, total: Long) -> Unit,
-    ) {
+    ): String {
         val conn = URL(url).openConnection() as HttpURLConnection
         conn.connectTimeout = 15_000
         conn.readTimeout = 120_000
@@ -57,6 +58,7 @@ object RemoteDownloader {
         if (code !in 200..299) throw IOException("download HTTP $code")
         val total = conn.contentLengthLong
         if (total > MAX_FILE_BYTES) throw IOException("file too large: $total")
+        val digest = MessageDigest.getInstance("SHA-256")
         conn.inputStream.use { input ->
             target.outputStream().use { out ->
                 val buf = ByteArray(64 * 1024)
@@ -68,6 +70,7 @@ object RemoteDownloader {
                     read += n
                     if (read > MAX_FILE_BYTES) throw IOException("file too large")
                     out.write(buf, 0, n)
+                    digest.update(buf, 0, n)
                     if (read - logged >= 2L * 1024 * 1024) {
                         logged = read
                         onProgress(read, if (total > 0) total else 0)
@@ -88,5 +91,6 @@ object RemoteDownloader {
                 throw IOException("下载内容不是 zip（链接指向的可能不是文件本身）")
             }
         }
+        return digest.digest().joinToString("") { "%02x".format(it.toInt() and 0xff) }
     }
 }

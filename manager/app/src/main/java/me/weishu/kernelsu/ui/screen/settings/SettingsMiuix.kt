@@ -197,6 +197,7 @@ fun SettingPagerMiuix(
                         UiLayerPicker { open ->
                             Xc8Row(
                                 title = stringResource(R.string.settings_ui_mode),
+                                subtitle = stringResource(R.string.settings_ui_mode_summary),
                                 leading = Icons.Rounded.Tune,
                                 onClick = open,
                                 trailing = {
@@ -447,6 +448,13 @@ fun SettingPagerMiuix(
                                         enabled = advancedAvailable,
                                     )
                                 },
+                            )
+                            // TEE 诊断与修复（S-04）：keybox 校验/注入/路由/硬件证明探测与一键修复。
+                            Xc8Row(
+                                title = stringResource(id = R.string.settings_tee_diag),
+                                leading = Icons.Rounded.Tune,
+                                onClick = actions.onOpenTeeDiagnostics,
+                                trailing = { Xc8Chevron() },
                             )
                             // late-load 下软重启不可用（内核还没接管），开关与整行一起禁用。
                             val softRebootEnabled = !uiState.isLateLoadMode && advancedAvailable

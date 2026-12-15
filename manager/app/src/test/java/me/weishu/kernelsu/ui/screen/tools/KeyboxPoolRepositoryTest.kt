@@ -265,6 +265,18 @@ class KeyboxPoolRepositoryTest {
         assertEquals("stale-candidate", failure)
     }
 
+    @Test
+    fun bundledKeyboxRootMatchesGoogleAnchorAndIsNotRkp() {
+        val text = bundledKeybox().toString(Charsets.UTF_8)
+        val lastPem = Regex(
+            "-----BEGIN CERTIFICATE-----.*?-----END CERTIFICATE-----",
+            RegexOption.DOT_MATCHES_ALL,
+        ).findAll(text).last().value
+        val root = CertificateFactory.getInstance("X.509")
+            .generateCertificate(lastPem.byteInputStream()) as X509Certificate
+        assertEquals("google", KeyboxPoolRepository.rootKindFor(root))
+    }
+
     /** PKCS#8 PrivateKeyInfo 里的 ECPrivateKey 原始 SEC1 字节。 */
     private fun pkcs8InnerPrivateKey(pkcs8: ByteArray): ByteArray {
         val content = derBodyOffset(pkcs8)

@@ -100,11 +100,24 @@ class HomeViewModel(
             _uiState.update { it.copy(isRefreshing = true) }
             try {
             val baseState = withContext(Dispatchers.IO) { buildState() }
+            // 完整 TEE 健康（含 keybox 校验与检测器路由）：与首页分数、TEE 行同源，
+            // 不再只看 keystore2 maps 是否注入。探测失败按未知处理，不报绿。
+            val teeAssessment = if (baseState.isRootAvailable) withContext(Dispatchers.IO) {
+                runCatching {
+                    me.weishu.kernelsu.ui.util.TeeEngineHealth.assess(
+                        me.weishu.kernelsu.ui.screen.settings.TeeDiagnostics.probe(),
+                    )
+                }.getOrNull()
+            } else null
             _uiState.update {
                 // 审计 P2：baseState 是新建的 HomeUiState，isRefreshing 默认 false；
                 // 整体覆盖会把这一轮刚置上的 true 打回 false（转圈提前收起、
                 // 刷新按钮提前可点）。把当前值带过去。
-                baseState.copy(isRefreshing = it.isRefreshing)
+                baseState.copy(
+                    isRefreshing = it.isRefreshing,
+                    teeHealthy = teeAssessment?.ok,
+                    teeHealthIssues = teeAssessment?.reasons.orEmpty(),
+                )
             }
             // 始终拉取一次版本信息，用于首页展示累计下载量；更新提示仍由 checkUpdateEnabled 控制
             val latestVersionInfo = withContext(Dispatchers.IO) { checkNewVersion() }
@@ -217,12 +230,6 @@ class HomeViewModel(
             val shell = getRootShell()
             ShellUtils.fastCmd(shell, "${getKsuDaemonPath()} susfs variant").trim().ifEmpty { null }
         }.getOrNull() else null
-        // TEE 注入是"真的拦到"的唯一硬证据：keystore2 的 maps 里有引擎 .so。
-        // 只看 pidof 会把"进程活着但注入失败"误判为健康；这里用一次只读 root 探测，
-        // 结果同时供首页 XEC Score 使用。
-        val teeInjected: Boolean? = if (deep && isRootAvailable) runCatching {
-            me.weishu.kernelsu.ui.util.TeeEngineStartup.isInjected()
-        }.getOrNull() else null
         val managerVersion = getManagerVersion(ksuApp)
 
         // 越狱形态是"用过就一直算"：开机后内核模块还没注入时 isLateLoadMode 一定是 false，
@@ -254,7 +261,7 @@ class HomeViewModel(
             isDaemonPresent = isDaemonPresent,
             susfsVersion = susfsVersion,
             susfsVariant = susfsVariant,
-            teeInjected = teeInjected,
+            // TEE 健康由 refresh() 在完整探测后填入；buildState 不重复起第二次 shell。
             checkUpdateEnabled = settingsRepo.checkUpdate,
             latestVersionInfo = LatestVersionInfo(),
             currentManagerVersionCode = managerVersion.versionCode,

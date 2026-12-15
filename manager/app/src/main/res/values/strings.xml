@@ -16,6 +16,7 @@
     <string name="home_tee_engine">TEE implementation</string>
     <string name="home_tee_engine_value">Built-in · OMK</string>
     <string name="home_tee_engine_inactive">Built-in · OMK (not injected)</string>
+    <string name="home_tee_engine_unhealthy">Built-in · OMK (needs attention: %1$s)</string>
     <string name="home_tee_engine_unknown">Not detected</string>
     <string name="home_kernel">Kernel version</string>
     <string name="home_manager_version">Manager version</string>
@@ -67,7 +68,7 @@
     <string name="hide_pack_dialog_use">Use</string>
     <string name="hide_pack_running">Deploying hidden environment, please keep the screen on…</string>
     <string name="hide_pack_step_extract">Unpacking resource bundle…</string>
-    <string name="hide_pack_step_modules">Flashing bundled modules (HMA / TEESimulator / Violet / LSPosed / SUSFS / brick-rescue)…</string>
+    <string name="hide_pack_step_modules">Flashing bundled modules (HMA / Oh My Keymint / Violet / LSPosed / SUSFS / brick-rescue)…</string>
     <string name="hide_pack_step_apks">Installing bundled apps…</string>
     <string name="hide_pack_step_tricky">Copying keybox.xml / security_patch.txt / target.txt to /data/adb/tricky_store/…</string>
     <string name="hide_pack_done">All done. The device will reboot in %1$d seconds…</string>
@@ -147,7 +148,7 @@ Aborted — the device was NOT rebooted.</string>
     <string name="developers_group_modules">Module support</string>
     <string name="developers_group_ak3">AK3 build</string>
     <string name="developers_group_api">API support</string>
-    <string name="developers_acknowledgements">Based on tiann/KernelSU. Thanks to HMA-OSS, TEESimulator-RS, Tricky Addon, susfs4ksu, LSPosed, GhostLock and KPatch-Next for their upstream work.</string>
+    <string name="developers_acknowledgements">Based on tiann/KernelSU. Thanks to HMA-OSS, Oh My Keymint, TEESimulator-RS, Tricky Addon, susfs4ksu, LSPosed, GhostLock and KPatch-Next for their upstream work.</string>
     <string name="developers_footer">Announced with thanks. Official group: 941895988</string>
     <string name="home_developers_list"><![CDATA[
 Project developers and contributors (official)
@@ -337,8 +338,9 @@ XEC Project Team
     <string name="module_undo_uninstall_failed">Failed to undo uninstall: %s</string>
     <string name="group_contains_apps">Contains %d apps</string>
     <string name="settings_ui_mode">Interface style</string>
+    <string name="settings_ui_mode_summary">SukiSU Nova is experimental: only Home, Settings and the bottom dock use the new layer. SuperUser, Modules and all secondary pages stay on MiuiX.</string>
     <string name="settings_miuix" translatable="false">MiuiX</string>
-    <string name="settings_suki" translatable="false">SukiSU Nova</string>
+    <string name="settings_suki">SukiSU Nova (experimental: Home / Settings / Dock)</string>
     <string name="settings_keybox_issue">Keybox 签发</string>
     <string name="settings_keybox_issue_summary">Fetch a cloud keybox and write it after validation and the two gates.</string>
     <string name="keybox_web_status_title">Current status</string>
@@ -419,12 +421,8 @@ XEC Project Team
     <string name="select_file_tip_nogki">Non-GKI kernel (below 5.10): LKM patching does not apply — use the Magisk route below</string>
     <string name="current_kmi">KMI version of this device: %s</string>
     <string name="current_device_kmi">This device KMI</string>
-    <string name="settings_enable_blur">Blur</string>
-    <string name="settings_enable_blur_summary">Enable blur effect for top and bottom bars.</string>
     <string name="settings_floating_bottom_bar">Floating bottom bar</string>
     <string name="settings_floating_bottom_bar_summary">Use Apple style floating bottom bar.</string>
-    <string name="settings_enable_glass">Liquid glass</string>
-    <string name="settings_enable_glass_summary">Enable liquid glass effect for floating bottom bar.</string>
     <string name="show_only_primary_user_apps">Show only primary user apps</string>
     <string name="settings_auto_jailbreak">Auto jailbreak</string>
     <string name="settings_auto_jailbreak_summary">Automatically use Magica to escalate privileges when Permissive SELinux is detected at boot. Requires granting autostart permission to this app.</string>
@@ -451,6 +449,16 @@ XEC Project Team
     <string name="settings_tee_engine_summary">Emulates the key attestation chain in keystore2. Turning it off only drops the emulation - root, modules and hiding keep working. The device reboots immediately and the engine is not injected on the next boot.</string>
     <string name="settings_tee_engine_failed">Could not change the built-in TEE/TS engine switch</string>
     <string name="settings_tee_engine_started">TEE engine started</string>
+    <string name="settings_tee_diag">TEE diagnostics &amp; repair</string>
+    <string name="settings_tee_diag_title">TEE diagnostics</string>
+    <string name="settings_tee_diag_busy">Probing / working…</string>
+    <string name="settings_tee_diag_none">No probe result yet</string>
+    <string name="settings_tee_diag_refresh">Probe again</string>
+    <string name="settings_tee_diag_repair">One-tap repair</string>
+    <string name="settings_tee_diag_attestation">Hardware attestation probe</string>
+    <string name="settings_tee_diag_rkp">Vendor RKP reinstall (current keybox)</string>
+    <string name="settings_tee_diag_close">Close</string>
+    <string name="settings_tee_diag_repair_failed">Repair incomplete: %1$s</string>
     <string name="settings_susfs">Built-in SUSFS</string>
     <string name="settings_susfs_summary">Controls built-in SUSFS rules and bundled module loading. Changes immediately reboot the device. This does not remove SUSFS code compiled into the kernel or control third-party modules.</string>
     <string name="settings_reboot_failed">Setting saved, but automatic reboot failed. Restart the device to apply it.</string>
@@ -556,9 +564,9 @@ See the log below for details.</string>
     <string name="wallpaper_slot_solid_white">Pure white · fixed, no longer rotating with the built-in pool.</string>
     <string name="wallpaper_slot_solid_black">Pure black · fixed, no longer rotating with the built-in pool.</string>
     <string name="wallpaper_blur_title">Wallpaper blur</string>
-    <string name="wallpaper_blur_summary">Blurs the wallpaper itself, the way iOS blurs the home-screen image: the glass surfaces refract the blurred picture too.</string>
+    <string name="wallpaper_blur_summary">Blurs the wallpaper itself, the way iOS blurs the home-screen image. Only the wallpaper is blurred; panels are flat and no longer refract it.</string>
     <string name="wallpaper_note_title">How it works</string>
-    <string name="wallpaper_note">The image is written to this app\'s private directory only: no storage permission, no upload, and it is removed together with the app when you uninstall it.\nLight and dark are configured separately — leave one alone and it keeps using the built-in random pool.\nEvery liquid-glass surface refracts the image you pick. The AMOLED black theme still covers the background to keep true black.\nOn import the image is re-encoded to JPEG with a 2560 px long edge; the original in your gallery is never modified.</string>
+    <string name="wallpaper_note">The image is written to this app\'s private directory only: no storage permission, no upload, and it is removed together with the app when you uninstall it.\nLight and dark are configured separately — leave one alone and it keeps using the built-in random pool.\nThe image is drawn as the app-wide root wallpaper; panels are flat and no longer refract it.\nOn import the image is re-encoded to JPEG with a 2560 px long edge; the original in your gallery is never modified.</string>
     <!-- TEE 引擎实测看板（验机页）：决定"模拟是否真的生效"的四项事实。 -->
     <!-- Root certificate: the engine signs the chain with the keybox chain, and its last
          certificate is the "root" a detector sees. The bundled checker
@@ -849,7 +857,7 @@ See the log below for details.</string>
     <string name="theme_glass_specular">Specular</string>
     <string name="theme_glass_shadeAlpha">Shade</string>
     <string name="theme_glass_sheenAlpha">Sheen</string>
-    <string name="theme_editor_glass_hint">1.0 is the current look. Smaller = clearer, larger = deeper.</string>
+    <string name="theme_editor_glass_hint">Only Rim strength (and Tint strength when the Clear glass colour is not transparent) affects current flat panels; blur/refraction/specular/shade/sheen are no longer rendered.</string>
     <string name="theme_editor_neon">Module page (neon)</string>
     <string name="theme_editor_neon_hint">The module page keeps its own palette unless you override it here.</string>
     <string name="theme_editor_background">Background image</string>
@@ -914,13 +922,11 @@ See the log below for details.</string>
     <!-- Home appearance editor -->
     <string name="home_appearance_edit" tools:ignore="MissingTranslation">Edit appearance</string>
     <string name="home_appearance_title" tools:ignore="MissingTranslation">Status card appearance</string>
-    <string name="home_appearance_summary" tools:ignore="MissingTranslation">Choose a photo, then tune blur and dim. The image never leaves this app.</string>
     <string name="home_appearance_preview" tools:ignore="MissingTranslation">Preview</string>
     <string name="home_appearance_preview_empty" tools:ignore="MissingTranslation">No image selected</string>
     <string name="home_appearance_pick" tools:ignore="MissingTranslation">Choose image</string>
     <string name="home_appearance_replace" tools:ignore="MissingTranslation">Replace image</string>
     <string name="home_appearance_clear" tools:ignore="MissingTranslation">Restore default</string>
-    <string name="home_appearance_blur" tools:ignore="MissingTranslation">Blur · %1$d dp</string>
     <string name="home_appearance_dim" tools:ignore="MissingTranslation">Dim · %1$d%%</string>
     <string name="home_appearance_done" tools:ignore="MissingTranslation">Done</string>
 

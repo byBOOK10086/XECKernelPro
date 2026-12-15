@@ -236,8 +236,12 @@ fun HomePagerSuki(
                         title = stringResource(R.string.home_tee_engine),
                         value = when {
                             !state.isRootAvailable -> stringResource(R.string.home_tee_engine_unknown)
-                            state.teeInjected == true -> stringResource(R.string.home_tee_engine_value)
-                            state.teeInjected == false -> stringResource(R.string.home_tee_engine_inactive)
+                            state.teeHealthy == true -> stringResource(R.string.home_tee_engine_value)
+                            state.teeHealthy == false -> if (state.teeHealthIssues.isEmpty()) {
+                                stringResource(R.string.home_tee_engine_inactive)
+                            } else {
+                                stringResource(R.string.home_tee_engine_unhealthy, state.teeHealthIssues.first())
+                            }
                             else -> stringResource(R.string.home_tee_engine_unknown)
                         },
                         leading = Icons.Rounded.Security,

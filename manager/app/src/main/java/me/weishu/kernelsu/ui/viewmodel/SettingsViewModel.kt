@@ -1,4 +1,4 @@
-package me.weishu.kernelsu.ui.viewmodel
+﻿package me.weishu.kernelsu.ui.viewmodel
 
 import android.system.OsConstants
 import android.widget.Toast
@@ -17,7 +17,9 @@ import me.weishu.kernelsu.data.repository.SettingsRepository
 import me.weishu.kernelsu.data.repository.SettingsRepositoryImpl
 import me.weishu.kernelsu.ksuApp
 import me.weishu.kernelsu.privilege.SuperkeyStore
+import me.weishu.kernelsu.ui.screen.settings.RkpRepair
 import me.weishu.kernelsu.ui.screen.settings.SettingsUiState
+import me.weishu.kernelsu.ui.screen.settings.TeeAttestation
 import me.weishu.kernelsu.ui.screen.settings.TeeDiagnostics
 import me.weishu.kernelsu.ui.theme.ColorMode
 import me.weishu.kernelsu.ui.util.TeeEngineStartup
@@ -380,7 +382,17 @@ class SettingsViewModel(
                 return@launch
             }
             _uiState.update { it.copy(isTeeEngineEnabled = enabled) }
-            if (!enabled) return@launch
+            if (!enabled) {
+                // `builtin tee off` 已落盘开关、清掉内置树并压制外部引擎，但已经在
+                // 运行的 keymint/injector 与 keystore2 里的注入要到重启才消失；文案
+                // 承诺“关掉后立即重启”，这里就真的受控重启，失败时明确报错。
+                if (!rebootDevice()) {
+                    withContext(Dispatchers.Main) {
+                        Toast.makeText(ksuApp, R.string.settings_reboot_failed, Toast.LENGTH_LONG).show()
+                    }
+                }
+                return@launch
+            }
             val started = TeeDiagnostics.restartEngine(null).getOrDefault(false)
             if (started) {
                 TeeEngineStartup.markStartedByUser()
@@ -398,6 +410,96 @@ class SettingsViewModel(
     }
 
     private var changingSusfs = false
+
+    fun openTeeDiagnostics() {
+        _uiState.update {
+            it.copy(
+                teeDiagnosticsOpen = true,
+                teeRepairSteps = emptyList(),
+                teeRepairMessage = null,
+                teeAttestationSummary = null,
+                teeVendorRepairMessage = null,
+            )
+        }
+        refreshTeeDiagnostics()
+    }
+
+    fun closeTeeDiagnostics() {
+        _uiState.update { it.copy(teeDiagnosticsOpen = false) }
+    }
+
+    fun refreshTeeDiagnostics() {
+        if (_uiState.value.teeDiagnosticsBusy) return
+        _uiState.update { it.copy(teeDiagnosticsBusy = true) }
+        viewModelScope.launch(Dispatchers.IO) {
+            val snapshot = runCatching { TeeDiagnostics.probe(fresh = true) }.getOrNull()
+            val rkpAvailable = runCatching { RkpRepair.probeTool() }.getOrNull() != null
+            _uiState.update {
+                it.copy(
+                    teeDiagnostics = snapshot ?: it.teeDiagnostics,
+                    teeDiagnosticsBusy = false,
+                    teeVendorRepairAvailable = rkpAvailable,
+                )
+            }
+        }
+    }
+
+    /** 一键修复：失败时也带回已执行步骤与原因（不再把失败包装成成功）。 */
+    fun runTeeRepair() {
+        if (_uiState.value.teeRepairBusy) return
+        _uiState.update {
+            it.copy(teeRepairBusy = true, teeRepairSteps = emptyList(), teeRepairMessage = null)
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            val engineDir = _uiState.value.teeDiagnostics?.engineDir
+            val result = TeeDiagnostics.oneTapRepair(engineDir)
+            val error = result.exceptionOrNull()
+            val steps = result.getOrNull()
+                ?: (error as? TeeDiagnostics.RepairFailed)?.steps.orEmpty()
+            val snapshot = runCatching { TeeDiagnostics.probe(fresh = true) }.getOrNull()
+            _uiState.update {
+                it.copy(
+                    teeRepairBusy = false,
+                    teeRepairSteps = steps,
+                    teeRepairMessage = error?.message,
+                    teeDiagnostics = snapshot ?: it.teeDiagnostics,
+                )
+            }
+        }
+    }
+
+    /** 现场取一次硬件证明（KeyDescription），确认证明链是否真的由硬件/TEE 签发。 */
+    fun runTeeAttestation() {
+        if (_uiState.value.teeAttestationBusy) return
+        _uiState.update { it.copy(teeAttestationBusy = true, teeAttestationSummary = null) }
+        viewModelScope.launch(Dispatchers.IO) {
+            val result = runCatching { TeeAttestation.probe() }.getOrNull()
+            val keyboxTrusted = _uiState.value.teeDiagnostics?.keybox?.ok
+            val summary = result?.let { TeeAttestation.summary(it, keyboxTrusted) }
+                ?: "硬件证明探测异常（无法读取 AndroidKeyStore）"
+            _uiState.update {
+                it.copy(teeAttestationBusy = false, teeAttestationSummary = summary)
+            }
+        }
+    }
+
+    /** 厂商 RKP 重签：仅当设备存在可信的 KmInstallKeybox 工具时显示。 */
+    fun runTeeRkpRepair() {
+        if (_uiState.value.teeVendorRepairBusy) return
+        _uiState.update { it.copy(teeVendorRepairBusy = true, teeVendorRepairMessage = null) }
+        viewModelScope.launch(Dispatchers.IO) {
+            val result = RkpRepair.installLive()
+            val message = result.getOrElse { it.message ?: "厂商 RKP 重签失败" }
+            val snapshot = runCatching { TeeDiagnostics.probe(fresh = true) }.getOrNull()
+            _uiState.update {
+                it.copy(
+                    teeVendorRepairBusy = false,
+                    teeVendorRepairMessage = message,
+                    teeDiagnostics = snapshot ?: it.teeDiagnostics,
+                )
+            }
+        }
+    }
 
     fun setSusfsEnabled(enabled: Boolean) {
         if (changingSusfs || _uiState.value.isSusfsEnabled == null || !ensureSuperkey()) return

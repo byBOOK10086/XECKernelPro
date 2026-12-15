@@ -16,6 +16,7 @@
     <string name="home_tee_engine">TEE 实现</string>
     <string name="home_tee_engine_value">内置 · OMK</string>
     <string name="home_tee_engine_inactive">内置 · OMK（未注入）</string>
+    <string name="home_tee_engine_unhealthy">内置 · OMK（异常：%1$s）</string>
     <string name="home_tee_engine_unknown">未检测到</string>
     <string name="home_kernel">内核版本</string>
     <string name="home_manager_version">管理器版本</string>
@@ -56,7 +57,7 @@
     <string name="hide_pack_dialog_use">使用</string>
     <string name="hide_pack_running">正在部署隐藏环境，请保持屏幕常亮…</string>
     <string name="hide_pack_step_extract">解包资源文件…</string>
-    <string name="hide_pack_step_modules">刷入内置模块（HMA / TEESimulator / 紫罗兰 / LSPosed / SUSFS / 自动救砖）…</string>
+    <string name="hide_pack_step_modules">刷入内置模块（HMA / Oh My Keymint / 紫罗兰 / LSPosed / SUSFS / 自动救砖）…</string>
     <string name="hide_pack_step_apks">安装内置应用…</string>
     <string name="hide_pack_step_tricky">写入 keybox.xml / security_patch.txt / target.txt 到 /data/adb/tricky_store/…</string>
     <string name="hide_pack_done">全部完成，设备将在 %1$d 秒后自动重启…</string>
@@ -136,7 +137,7 @@
     <string name="developers_group_modules">模块支持</string>
     <string name="developers_group_ak3">AK3 构建</string>
     <string name="developers_group_api">API 支持</string>
-    <string name="developers_acknowledgements">本项目基于 tiann/KernelSU 修改开发；感谢 HMA-OSS、TEESimulator-RS、Tricky Addon、susfs4ksu、LSPosed、GhostLock 与 KPatch-Next 等上游项目的贡献。</string>
+    <string name="developers_acknowledgements">本项目基于 tiann/KernelSU 修改开发；感谢 HMA-OSS、Oh My Keymint、TEESimulator-RS、Tricky Addon、susfs4ksu、LSPosed、GhostLock 与 KPatch-Next 等上游项目的贡献。</string>
     <string name="developers_footer">特此公示，并致谢忱。官方交流群：941895988</string>
     <string name="home_developers_list"><![CDATA[
 项目开发者及贡献者名单（官方公示）
@@ -319,6 +320,8 @@ XEC 项目组
     <string name="module_undo_uninstall_failed">撤销卸载 %s 失败</string>
     <string name="group_contains_apps">包含 %d 个应用</string>
     <string name="settings_ui_mode">界面风格</string>
+    <string name="settings_ui_mode_summary">SukiSU Nova 为实验性界面：目前仅首页、设置页与底栏使用新一层；超级用户、模块及所有二级页仍为 MiuiX。</string>
+    <string name="settings_suki">SukiSU Nova（实验：首页 / 设置 / 底栏）</string>
     <string name="settings_keybox_issue">Keybox 签发</string>
     <string name="settings_keybox_issue_summary">云端拉取并签发；写入前先过两道闸</string>
     <string name="keybox_web_status_title">当前状态</string>
@@ -402,12 +405,8 @@ XEC 项目组
     <string name="current_kmi">本设备 KMI 版本：%s</string>
     <string name="current_device_kmi">当前设备的 KMI</string>
     <string name="module_action_success">模块 action 执行成功。</string>
-    <string name="settings_enable_blur">模糊</string>
-    <string name="settings_enable_blur_summary">启用顶栏和底栏的模糊效果</string>
     <string name="settings_floating_bottom_bar">悬浮底栏</string>
     <string name="settings_floating_bottom_bar_summary">使用 Apple 风格的悬浮底栏</string>
-    <string name="settings_enable_glass">液态玻璃</string>
-    <string name="settings_enable_glass_summary">启用悬浮底栏的液态玻璃效果</string>
     <string name="show_only_primary_user_apps">只显示主用户应用</string>
     <string name="settings_auto_jailbreak">自动越狱</string>
     <string name="settings_auto_jailbreak_summary">开机检测到 Permissive SELinux 时自动使用 Magica 提权。需要授予本应用自启动权限！</string>
@@ -434,6 +433,16 @@ XEC 项目组
     <string name="settings_tee_engine_summary">在 keystore2 里模拟密钥证明链。关掉只取消这层模拟——root、模块、隐藏全部照常；关掉后会立即重启，下一轮开机不再注入。</string>
     <string name="settings_tee_engine_failed">内置 TEE/TS 引擎开关修改失败</string>
     <string name="settings_tee_engine_started">TEE 引擎已启动</string>
+    <string name="settings_tee_diag">TEE 诊断与修复</string>
+    <string name="settings_tee_diag_title">TEE 诊断</string>
+    <string name="settings_tee_diag_busy">正在探测 / 执行…</string>
+    <string name="settings_tee_diag_none">尚未探测</string>
+    <string name="settings_tee_diag_refresh">重新探测</string>
+    <string name="settings_tee_diag_repair">一键修复</string>
+    <string name="settings_tee_diag_attestation">硬件证明探测</string>
+    <string name="settings_tee_diag_rkp">厂商 RKP 重签（当前 keybox）</string>
+    <string name="settings_tee_diag_close">关闭</string>
+    <string name="settings_tee_diag_repair_failed">修复未完成：%1$s</string>
     <string name="settings_susfs">内置 SUSFS</string>
     <string name="settings_susfs_summary">控制内置 SUSFS 规则和随包模块加载。修改后立即重启；关闭后不再下发内置规则。不会移除编入内核的 SUSFS 代码，也不控制第三方模块。</string>
     <string name="settings_reboot_failed">设置已保存，但自动重启失败，请手动重启设备使其生效。</string>
@@ -559,9 +568,9 @@ XEC 项目组
     <string name="wallpaper_slot_solid_white">当前使用纯白（固定，不再参与内置随机池轮换）。</string>
     <string name="wallpaper_slot_solid_black">当前使用纯黑（固定，不再参与内置随机池轮换）。</string>
     <string name="wallpaper_blur_title">背景模糊</string>
-    <string name="wallpaper_blur_summary">模糊壁纸本身，参照 iOS 桌面壁纸的观感：玻璃材质折射到的也是模糊后的图。</string>
+    <string name="wallpaper_blur_summary">模糊壁纸本身，参照 iOS 桌面壁纸的观感。现在只有壁纸会被模糊，面板已改为扁平实色，不再折射它。</string>
     <string name="wallpaper_note_title">说明</string>
-    <string name="wallpaper_note">图片只写入本机应用私有目录：不申请存储权限、不上传，卸载应用时随应用一起删除。\n浅色、深色两档分别指定——只改一档时，另一档继续用内置随机池。\n全应用的液态玻璃都采你选的这张图作为折射源；AMOLED 纯黑档为了保住纯黑底，仍然会把背景盖住。\n导入时会按最长边 2560 重编码为 JPEG，相册里的原图不会被改动。</string>
+    <string name="wallpaper_note">图片只写入本机应用私有目录：不申请存储权限、不上传，卸载应用时随应用一起删除。\n浅色、深色两档分别指定——只改一档时，另一档继续用内置随机池。\n图片作为全应用根层壁纸显示；面板已改为扁平实色，不再折射它。\n导入时会按最长边 2560 重编码为 JPEG，相册里的原图不会被改动。</string>
     <!-- TEE 引擎实测看板（验机页）：决定"模拟是否真的生效"的四项事实。 -->
     <!-- 根证书：引擎签链用的是 keybox 里的链，链末证书就是检测方眼里的"根"。
          内置验机工具（wu.keyChain.test）的 identifyRootCertificateType() 只拿链末证书
@@ -849,7 +858,7 @@ XEC 项目组
     <string name="theme_glass_specular">高光强度</string>
     <string name="theme_glass_shadeAlpha">阴影浓度</string>
     <string name="theme_glass_sheenAlpha">光泽强度</string>
-    <string name="theme_editor_glass_hint">1.0 就是现在的样子；越小越透，越大越深。</string>
+    <string name="theme_editor_glass_hint">当前扁平面板只响应描边浓度（以及“透明玻璃”颜色非全透明时的染色浓度）；模糊/折射/高光/阴影/光泽不再参与渲染。</string>
     <string name="theme_editor_neon">模块页（霓虹板）</string>
     <string name="theme_editor_neon_hint">模块页有自己的一套配色；不在这里改，它就保持原样。</string>
     <string name="theme_editor_background">背景图</string>
@@ -914,13 +923,11 @@ XEC 项目组
     <!-- Home appearance editor -->
     <string name="home_appearance_edit" tools:ignore="MissingTranslation">编辑外观</string>
     <string name="home_appearance_title" tools:ignore="MissingTranslation">首页状态卡外观</string>
-    <string name="home_appearance_summary" tools:ignore="MissingTranslation">选一张图，再调模糊和压暗；图片只保存在本应用私有目录。</string>
     <string name="home_appearance_preview" tools:ignore="MissingTranslation">预览</string>
     <string name="home_appearance_preview_empty" tools:ignore="MissingTranslation">还没有选择图片</string>
     <string name="home_appearance_pick" tools:ignore="MissingTranslation">选择图片</string>
     <string name="home_appearance_replace" tools:ignore="MissingTranslation">更换图片</string>
     <string name="home_appearance_clear" tools:ignore="MissingTranslation">恢复默认</string>
-    <string name="home_appearance_blur" tools:ignore="MissingTranslation">模糊 · %1$d dp</string>
     <string name="home_appearance_dim" tools:ignore="MissingTranslation">压暗 · %1$d%%</string>
     <string name="home_appearance_done" tools:ignore="MissingTranslation">完成</string>
 

@@ -37,12 +37,13 @@ data class HomeUiState(
     val susfsVersion: String?,
     val susfsVariant: String?,
     /**
-     * Whether the engine payload is actually mapped into keystore2 (2026-11-13:
-     * the engine is Oh My Keymint, so the probe looks for the runtime tree
-     * prefix instead of the old libTEESimulator name). `null` means the probe
-     * did not run/was inconclusive; it is not counted as healthy.
+     * 完整 TEE 健康结论：引擎树 + keymint 进程 + keystore2 注入 + keybox 校验
+     * + 检测器路由（见 TeeEngineHealth.assessFull）。只看 maps 注入会误报绿色：
+     * keybox 过期/被吊销或路由关闭时检测器实际拿到真实 TEE，证明与锁定伪装矛盾。
+     * `null` = 探针未落定/无 root，不计为健康；false 时 [teeHealthIssues] 给出原因。
      */
-    val teeInjected: Boolean? = null,
+    val teeHealthy: Boolean? = null,
+    val teeHealthIssues: List<String> = emptyList(),
     val checkUpdateEnabled: Boolean,
     val latestVersionInfo: LatestVersionInfo,
     val currentManagerVersionCode: Long,
