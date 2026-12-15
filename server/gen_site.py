@@ -525,7 +525,7 @@ footer p{margin:4px 0}
         <span class="tag">核心引擎</span>
         <h3>Oh My Keymint + TA_enhanced</h3>
         <div class="meta">OMK 1.3.0 原样载荷 · TA 源码构建 · 嵌入 xudc 内置树</div>
-        <p><code>tricky_store</code> 内置树携带 OMK 的 <code>keymint</code>/<code>inject</code>/<code>daemon</code>，<code>TA_enhanced</code> 携带 <code>ta-enhanced</code> 与 <code>resetprop-rs</code>。管理器提供引擎健康、诊断、重启/修复与 WebUI；当前源码分支已移除“检测到其他 TEE 引擎就跳过”的旧逻辑（真机验证后随下一版发布）。</p>
+        <p><code>tricky_store</code> 内置树携带 OMK 的 <code>keymint</code>/<code>inject</code>/<code>daemon</code>，<code>TA_enhanced</code> 携带 <code>ta-enhanced</code> 与 <code>resetprop-rs</code>。管理器提供引擎健康、诊断、重启/修复与 WebUI；已有第三方 TEE 引擎不再阻止密钥箱签发或引擎启动。</p>
       </div>
       <div class="card reveal">
         <span class="tag green">Keybox</span>

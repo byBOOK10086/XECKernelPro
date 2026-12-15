@@ -79,7 +79,7 @@ There is no `android17-6.18` GKI image yet: susfs4ksu publishes no `gki-android1
 - **Website** — [42.193.123.248](http://42.193.123.248/): China-friendly mirror of the same artifacts, plus the GKI AnyKernel3 builds.
 - **In-app updates** — the manager reads the project server's `/apk/version.json` instead of the GitHub API, so checking for updates does not require GitHub to be reachable.
 
-The latest published APK is **v31462-7d0680f7**. The current source branch contains further engine hardening (no keybox skip when another TEE engine is present, safe mode force-disabled, late-load/file-SID symbols hidden) that still needs real-device validation and a follow-up release.
+The latest published APK is **v31464-b49c5130**. This release removes the boot-partition guard entirely — upgraded devices purge its saved enable intent and boot with it off — and fixes cloud keybox issuance, including PKCS#8 → SEC1 conversion for the OMK engine copy. Real-device validation is still recommended before relying on detection results.
 
 ## Build from source
 
@@ -117,6 +117,7 @@ CI (`.github/workflows/build-xecpro.yml`) builds the eight `kernelsu.ko`, the SU
 
 ## Documentation
 
+- [Project-wide review and optimization plan (2026-12-16)](docs/project-review-2026-12-16.md)
 - [Maple 3.5.2 review and open engine issues](docs/maple-3.5.2-review-2026-12-15.md)
 - [TEE integration reliability](docs/tee-reliability-plan.md)
 - [Mount-state / Magisk route on kernels below 5.10](docs/mount-state-root-guide.md)

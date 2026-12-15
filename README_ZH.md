@@ -79,7 +79,7 @@ XECKernel Ultra 是 [KernelSU](https://github.com/tiann/KernelSU) 的独立维�
 - **官网** —— [42.193.123.248](http://42.193.123.248/)：同一批产物的国内镜像，另有 GKI AnyKernel3 卡刷包。
 - **应用内更新** —— 管理器检查更新直接读项目服务器的 `/apk/version.json`，不依赖 GitHub 可达。
 
-最新正式发布的 APK 是 **v31462-7d0680f7**。当前源码分支还包含进一步的引擎加固（不再因已有其他 TEE 引擎而跳过密钥箱、强制关闭安全模式、隐藏 late-load/file-SID 符号），仍需真机验证后再发版。
+最新正式发布的 APK 是 **v31464-b49c5130**。该版本彻底移除了分区保护——升级设备会自动清除旧的启用意图并默认关闭——同时修复密钥签发链路（含 OMK 引擎副本的 PKCS#8 → SEC1 转换）。仍建议在真机验证后再依赖检测结果。
 
 ## 从源码构建
 
@@ -117,6 +117,7 @@ CI（`.github/workflows/build-xecpro.yml`）会构建八份 `kernelsu.ko`、SUSF
 
 ## 文档
 
+- [全项目审阅与优化方案（2026-12-16）](docs/project-review-2026-12-16.md)
 - [Maple 3.5.2 审查与待处理引擎问题](docs/maple-3.5.2-review-2026-12-15.md)
 - [TEE 集成可靠性](docs/tee-reliability-plan.md)
 - [5.10 以下：挂载态 / Magisk 路线](docs/mount-state-root-guide.md)
