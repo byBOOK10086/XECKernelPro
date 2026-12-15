@@ -65,7 +65,8 @@
 - `cargo ndk -t arm64-v8a check / clippy -- -D warnings / cargo fmt --check`：全部通过
 - manager `:app:testDebugUnitTest --offline`：`BUILD SUCCESSFUL`（新增 keybox 测试 7/7）
 - `check_workflows.py`（18 个 workflow）、`check_no_kpm.py`、`check_detection_strings.py`、`check_license_matrix.py`、`check_keybox_freshness.py`、`check_package_identity.py`、`check_server_secrets.py`、`test_release_identity.py`、`check_version_monotonic.py`：全部 exit 0
-- **待 CI 确认**：31464 构建（run `49611835426`）实际编译 8 KMI LKM、GKI 相关 job 与 manager/JNI；**待真机确认**：升级后不再卡屏、旧配置被清除。
+- **CI/发布**：`Build XECKernelPro` run `49613530503` **26/26 jobs 成功**（8 KMI LKM、GKI 相关、manager/JNI、ksud、repack、release）；首次 run `49611835426` 因补 late-load 修复主动取消。发布 `v31464-b49c5130`（release id `483714655`，13 个资产，APK 24,770,060 B，sha256 `f9e1ee5b…2fc0`）。
+- **待真机确认**：升级后不再卡屏、旧配置被清除、密钥签发页成功写入两条链路。
 
 ---
 
@@ -237,7 +238,8 @@
 | `scripts/check_workflows.py` | OK（18 workflows） |
 | `check_no_kpm.py` / `check_detection_strings.py` / `check_license_matrix.py` / `check_keybox_freshness.py` / `check_package_identity.py` / `check_server_secrets.py` / `test_release_identity.py` / `check_version_monotonic.py` | 全部 exit 0 |
 | 远端推送 | XECKernelPro `7354e87f`、xecpro 同步（API replay，树一致） |
-| CI `Build XECKernelPro` run `49611835426` | 构建中；结果见发布记录 |
+| CI `Build XECKernelPro` run `49613530503` | 26/26 job 成功（release job 等待并复用了 `b49c5130` 的 build-lkm run `49617663848`） |
+| GitHub Release | `v31464-b49c5130`（id `483714655`，draft=false，13 assets）；APK `XECKernel_Ultra_v31463-5456ef49-5-gb49c5130_31464-release.apk` 24,770,060 B / sha256 `f9e1ee5b53220a8235db67edec2212cb32f0c41da6b56bbb960b9d4cf40d2fc0` |
 | 真机 | **未执行**（当前无设备连接） |
 
 ---
