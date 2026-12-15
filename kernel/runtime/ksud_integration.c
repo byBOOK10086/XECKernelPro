@@ -718,6 +718,17 @@ static void stop_init_rc_hook()
 void ksu_stop_input_hook_runtime(void)
 {
     static bool input_hook_stopped = false;
+
+    /*
+     * Late load never ran ksu_ksud_init(), so input_event_kp and
+     * stop_input_hook_work were never registered or initialised. Calling
+     * schedule_work() on the zeroed work struct would jump through a NULL
+     * work->func when the manager queries safe mode (CHECK_SAFEMODE is
+     * always_allow). There is no input hook to stop in late-load mode.
+     */
+    if (xec_late_loaded) {
+        return;
+    }
     if (input_hook_stopped) {
         return;
     }
