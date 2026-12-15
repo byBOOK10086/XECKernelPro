@@ -13,9 +13,6 @@ import me.weishu.kernelsu.R
  *   1. 没有 root（预览包 / 未授权）——直接跳过，不让调用方在 shell 上干等；
  *   2. bootloader 对外报「已锁 + green」（免解锁 / 伪回锁）——写箱子只会暴露手法。
  *
- * 不再检查“已有别的 TEE 引擎在运行”：用户明确要求，即使别的引擎在跑也要
- * 允许拉取/签发，不能因为这个条件直接把密钥池跳过。
- *
  * 读属性必须走**宿主进程视角**（[android.os.SystemProperties]），不能走 root shell：
  * root 域拿到的是未伪装的真值，会把「伪回锁」误判成「真解锁」而放行。
  */
@@ -30,9 +27,9 @@ object KeyboxGate {
     suspend fun check(): Skip = checkInternal(ignoreBootLocked = false)
 
     /**
-     * 手动签发的口径：用户已经明确点了「签发」——只拦「没有 root」和「别的 TEE 正在跑」，
-     * bootloader 属性报 locked/green 不再拦（我们的 bootstate 伪装本来就会把它改成 locked/green，
-     * 自动路径继续按原规则拦）。
+     * 手动签发的口径：用户已经明确点了「签发」——只拦「没有 root」；bootloader 属性报
+     * locked/green 不再拦（我们的 bootstate 伪装本来就会把它改成 locked/green，自动路径
+     * 继续按原规则拦）。
      */
     suspend fun checkManual(): Skip = checkInternal(ignoreBootLocked = true)
 
@@ -47,7 +44,6 @@ object KeyboxGate {
             return@withContext Skip.BOOT_LOCKED
         }
 
-        // 用户明确要求：不要再因为“已有别的 TEE 引擎在运行”而跳过密钥拉取。
         Skip.NONE
     }
 

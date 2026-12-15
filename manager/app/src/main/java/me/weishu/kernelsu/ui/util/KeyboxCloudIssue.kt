@@ -11,7 +11,7 @@ import java.security.MessageDigest
  * 云端 keybox 的「直接签发」。
  *
  * 和 yuri 那套 WebUI 的行为一致：从我们自己的镜像拉一份**现在有效**的 Google 链
- * 箱子，本地做完整校验（结构 / 私钥配对 / 证书链 / 有效期），过三道闸后写入引擎。
+ * 箱子，本地做完整校验（结构 / 私钥配对 / 证书链 / 有效期），过两道闸后写入引擎。
  *
  * 不做任何本地自签：自签链不是 Google Key Attestation CA，过不了 Play Integrity
  * 的 STRONG，产品上已经否决。
@@ -21,7 +21,7 @@ object KeyboxCloudIssue {
     private const val MIN_VALID_MS = 3L * 24 * 60 * 60 * 1000
 
     sealed interface Result {
-        data class Installed(val expiresAt: Long, val keyCount: Int, val source: String) : Result
+        data class Installed(val expiresAt: Long, val keyCount: Int) : Result
         data object Latest : Result
         data class Skipped(val skip: KeyboxGate.Skip) : Result
         data class Failed(val reason: String) : Result
@@ -53,7 +53,7 @@ object KeyboxCloudIssue {
         // 候选箱的 keyCount 是云端原始条目数（Yurikey58 为 EC+RSA=2）；OMK 实际写入的是
         // EC-only 版本，成功提示应按真正落盘的 EC 条目数显示，避免用户误以为写了双钥。
         val appliedKeyCount = Regex("<Key\\s").findAll(ecOnly.toString(Charsets.UTF_8)).count()
-        Result.Installed(newest.expiresAt, appliedKeyCount.coerceAtLeast(1), newest.source)
+        Result.Installed(newest.expiresAt, appliedKeyCount.coerceAtLeast(1))
     }
 
     private fun sha256(bytes: ByteArray): String =

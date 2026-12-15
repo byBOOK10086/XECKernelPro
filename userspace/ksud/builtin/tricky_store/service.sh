@@ -307,11 +307,11 @@ chmod 755 "$DATA" 2>/dev/null
 
 . "$MODPATH/engineconf.sh"
 . "$MODPATH/engine-gate.sh"
-# 用户定的三类状态（免解锁 / 伪回锁 / 已有别的 TEE 伪装）一律不启动、也不写 keybox。
+# 用户定的两类状态（免解锁 / 伪回锁）一律不启动、也不写 keybox。
 ENGINE_ALLOWED=1
-if ! engine_gate_check >/dev/null 2>&1; then
+if ! GATE_REASON=$(engine_gate_check 2>&1); then
     ENGINE_ALLOWED=0
-    log_line "INFO gate: $(engine_gate_check 2>&1) - engine not started, keybox not written"
+    log_line "INFO gate: $GATE_REASON - engine not started, keybox not written"
 fi
 # 多箱选择：把池里"现在就能用"的那份落到 live（单箱），再镜像给引擎。
 # 失败不致命：live 仍是随包池，OMY 会取池里最后一份箱子，而发布门禁保证

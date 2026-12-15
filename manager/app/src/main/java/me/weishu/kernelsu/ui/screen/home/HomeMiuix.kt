@@ -1033,7 +1033,7 @@ private fun DeviceSection(state: HomeUiState, onRefresh: () -> Unit, showLabel: 
         )
         // 2026-11-14 用户要求：设备区把「Zygisk 实现」换成「TEE 实现」。
         // 这一行说的是密钥证明链由谁接管，不是第三方 Zygisk 的运行状态。
-        // 值必须来自真实探针：无 root / 探针未落定时不能继续报「内置 · TEESimulator」。
+        // 值必须来自真实探针：无 root / 探针未落定时不能继续报「内置 · OMK」。
         val teeText = when {
             !state.isRootAvailable -> stringResource(R.string.home_tee_engine_unknown)
             state.teeInjected == true -> stringResource(R.string.home_tee_engine_value)

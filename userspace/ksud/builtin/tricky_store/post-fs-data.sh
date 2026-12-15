@@ -68,7 +68,7 @@ seed_keybox() {
     # 写进去会被它判为无效并反复重写回内置模板（fallback=true）。
     [ -f "$RUNTIME/keybox-omk.xml" ] && src="$RUNTIME/keybox-omk.xml"
     [ -f "$src" ] || { [ -f "$MODPATH/keybox-omk.xml" ] && src="$MODPATH/keybox-omk.xml"; }
-    # 闸门不过就不写（免解锁 / 伪回锁 / 已有别的 TEE 伪装）。
+    # 闸门不过就不写（免解锁 / 伪回锁）。
     if [ -f "$MODPATH/engine-gate.sh" ]; then
         . "$MODPATH/engine-gate.sh"
         engine_gate_check >/dev/null 2>&1 || { log_line "INFO gate: keybox not mirrored"; return 0; }

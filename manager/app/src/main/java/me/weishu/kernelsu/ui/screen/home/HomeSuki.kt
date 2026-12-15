@@ -231,7 +231,7 @@ fun HomePagerSuki(
                         leading = Icons.Rounded.DeveloperBoard,
                         divider = false,
                     )
-                    // 值必须来自真实探针：无 root / 探针未落定时不能继续报「内置 · TEESimulator」。
+                    // 值必须来自真实探针：无 root / 探针未落定时不能继续报「内置 · OMK」。
                     SukiRow(
                         title = stringResource(R.string.home_tee_engine),
                         value = when {

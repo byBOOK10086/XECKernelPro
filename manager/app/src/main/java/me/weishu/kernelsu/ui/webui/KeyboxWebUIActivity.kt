@@ -26,7 +26,7 @@ import java.util.concurrent.Executors
  *
  * 和 yuri 那套模块面板同构：一个**本地 HTML 面板**负责展示与交互，原生侧只暴露
  * 固定的四个动作（status / fetch / setAuto / logs）。页面没有网络权限，下载和
- * 写入全部由原生侧走 `KeyboxPoolRepository` 的完整校验与 `KeyboxGate` 三道闸。
+ * 写入全部由原生侧走 `KeyboxPoolRepository` 的完整校验与 `KeyboxGate` 两道闸。
  *
  * 为什么不用模块 webroot：我们的引擎是 xudc 内置树（`/data/adb/ksu/builtin`），
  * 不在 `/data/adb/modules`，管理器不会给它挂 WebUI 入口；把面板放在管理器里
@@ -167,15 +167,12 @@ class KeyboxWebUIActivity : Activity() {
         val health = if (ta.isNotEmpty()) run("\"$ta\" keybox health 2>/dev/null | head -n1") else ""
         val healthFields = health.split(Regex("\\s+")).filter { it.isNotEmpty() }
         val days = healthFields.getOrNull(1) ?: "—"
-        val root = healthFields.getOrNull(2) ?: "—"
         status.put("engine", if (engine.isNotEmpty() && engine != "0") "running" else "stopped")
         status.put("fallback", fallback.removePrefix("fallback="))
         status.put("sha", sha)
         status.put("days", days)
-        status.put("root", root)
         status.put("omk", omk == "1")
         status.put("tee", tee == "1")
-        status.put("feed", feed)
         status.put("feedText", feedText(feed))
         status.put("last", formatEpoch(last.ifEmpty { feed.substringBefore(' ').trim() }))
         status.put("autoEnabled", KeyboxAutoUpdater.isAutoEnabled(this))
@@ -221,7 +218,6 @@ class KeyboxWebUIActivity : Activity() {
 
     private fun labels(): JSONObject = JSONObject().apply {
         put("title", getString(R.string.settings_keybox_issue))
-        put("intro", getString(R.string.keybox_web_intro))
         put("statusTitle", getString(R.string.keybox_web_status_title))
         put("engine", getString(R.string.keybox_web_engine))
         put("keybox", getString(R.string.keybox_web_keybox))
@@ -233,16 +229,9 @@ class KeyboxWebUIActivity : Activity() {
         put("autoDesc", getString(R.string.keybox_web_auto_desc))
         put("interval", getString(R.string.keybox_web_interval))
         put("save", getString(R.string.keybox_web_save))
-        put("saved", getString(R.string.keybox_web_saved))
         put("logs", getString(R.string.keybox_web_logs))
         put("refresh", getString(R.string.keybox_web_refresh))
         put("failed", getString(R.string.keybox_web_failed))
-        put("updated", getString(R.string.keybox_web_updated))
-        put("latest", getString(R.string.keybox_web_latest))
-        put("noCandidate", getString(R.string.keybox_web_no_candidate))
-        put("gateNoRoot", getString(R.string.keybox_web_gate_no_root))
-        put("gateBoot", getString(R.string.keybox_web_gate_boot))
-        put("gateForeign", getString(R.string.keybox_web_gate_foreign))
     }
 
     companion object {
