@@ -429,6 +429,17 @@ enum BuiltinCmd {
         value: String,
     },
 
+    /// Reconcile the boot-state locked view with live TEE health
+    ///
+    /// 只有引擎进程、keystore2 注入、keybox 路由与 bootloader 闸门全部就绪才
+    /// 伪装成 locked；否则回退到诚实解锁视图。`--wait N` 最多等待 N 秒（开机后
+    /// 后台对账使用）。
+    SyncBootstate {
+        /// seconds to wait for the engine to become ready (default 0)
+        #[arg(long, default_value_t = 0)]
+        wait: u64,
+    },
+
     /// Print or set the bundled TEE/TS engine switch (on|off)
     ///
     /// 关掉只影响 keystore2 里那条伪造的证明链；root、模块、隐藏全部照常。
@@ -915,7 +926,20 @@ pub fn run() -> Result<()> {
             }
             BuiltinCmd::Spoof { value } => {
                 let state = module::builtin_set_spoof(&value)?;
+                crate::bootstate::sync_with_tee();
                 println!("spoof={state}");
+                Ok(())
+            }
+            BuiltinCmd::SyncBootstate { wait } => {
+                crate::bootstate::sync_with_tee_budget(std::time::Duration::from_secs(wait));
+                println!(
+                    "bootstate_sync=done wait={wait} spoof={}",
+                    if module::builtin_spoof_enabled() {
+                        "on"
+                    } else {
+                        "off"
+                    }
+                );
                 Ok(())
             }
             BuiltinCmd::Tee { value } => {

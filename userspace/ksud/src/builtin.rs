@@ -95,6 +95,37 @@ pub fn tee_engine_enabled() -> bool {
     !tee_engine_switch_path().exists()
 }
 
+/// 开机 bootstate 是否应与引擎证明同源伪装成 locked 的唯一判据。
+///
+/// 必须同时满足：引擎开关开、bootloader 闸门放行、内置树已落盘、keymint 进程
+/// 存活、keystore2 全部实例已注入、检测器路由为 `on`（engineconf 已按 keybox
+/// 校验结果决定检测器是否走软件链）、运行期 keybox 存在。任一不满足都说明证明
+/// 链会落到真实 TEE，此时继续伪装 locked 属性/cmdline 就会制造「证明与启动命令
+/// 行不符 / TEE 验证状态异常」。
+pub fn tee_ready_for_bootstate() -> bool {
+    if !tee_engine_enabled() || !crate::boot_gate::engines_allowed() {
+        return false;
+    }
+    if !Path::new(ROOT)
+        .join("tricky_store")
+        .join("service.sh")
+        .is_file()
+    {
+        return false;
+    }
+    if pid_by_comm(ENGINE_COMM).unwrap_or(0) <= 0 {
+        return false;
+    }
+    if !injection_present() {
+        return false;
+    }
+    let route = fs::read_to_string("/data/adb/tricky_store/.detector_route").unwrap_or_default();
+    if !route.trim_start().starts_with("on") {
+        return false;
+    }
+    Path::new("/data/adb/tricky_store/keybox.xml").is_file()
+}
+
 /// 引擎载荷是否「确定可执行」：service.sh 与三个原生二进制（daemon、keymint、
 /// inject）都在，且带执行位。只有满足这个条件才允许强制拉起，避免在半套树上
 /// 反复重试。
@@ -181,6 +212,8 @@ pub fn set_tee_engine_enabled(enabled: bool) -> Result<bool> {
             Err(error) => warn!("failed to remove {}: {error:#}", tree.display()),
         }
     }
+    // 引擎树已删：如果本次启动曾伪装 locked，立刻回退诚实解锁视图，不等重启。
+    crate::bootstate::sync_with_tee();
     // 内置引擎关了，按产品策略轮到外部。但 bootloader 闸门优先于用户开关：
     // 未解锁时"所有引擎关闭（SUSFS 除外）"，外部引擎也必须继续被压住，
     // 否则关掉内置引擎反而把第三方引擎放出来跑。
@@ -711,14 +744,20 @@ pub fn start_tee_engine(wait_for_engine: bool) -> Result<StartReport> {
         (pid_by_comm(ENGINE_COMM).unwrap_or(0), injection_present())
     };
 
-    Ok(StartReport {
+    let report = StartReport {
         engine_dir: engine_dir.display().to_string(),
         install,
         scripts,
         engine_pid,
         injected,
         yielded,
-    })
+    };
+    // 管理器「一键修复 / 启用引擎」走 wait_for_engine=true：引擎与注入已就绪时
+    // 立刻把 bootstate 重新对齐到 locked；不健康则保持/回退诚实解锁态。
+    if wait_for_engine && engine_pid > 0 && injected {
+        crate::bootstate::sync_with_tee();
+    }
+    Ok(report)
 }
 
 /// Spawn one bundled stage script and wait for its foreground part.

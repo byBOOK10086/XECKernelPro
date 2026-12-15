@@ -48,9 +48,21 @@ pub fn post_fs_data() -> Result<bool> {
     // Locked-view properties first: the module scripts below (and every integrity
     // check that follows) read them, and zygote snapshots Build.* from the same
     // property area once post-fs-data returns.
-    crate::bootstate::apply();
-    crate::bootstate::harden_readability();
-    crate::bootstate::apply_bootparam_overlay();
+    //
+    // S-02：内核路径（非挂载态）只有在引擎开关开着且 bootloader 闸门放行时才
+    // 伪装 locked；否则证明链必然落到真实 TEE，保持诚实解锁态。最终是否锁定由
+    // boot-completed 的后台对账按 进程+注入+keybox路由 再确认/回退。挂载态
+    // (<5.10) 依赖 Magisk/外部引擎，无法用内置探针判定，沿用原有行为。
+    if mount_state || crate::bootstate::should_spoof() {
+        crate::bootstate::apply();
+        crate::bootstate::harden_readability();
+        crate::bootstate::apply_bootparam_overlay();
+    } else {
+        warn!(
+            "bootstate: TEE engine disabled or bootloader gate locked; keeping honest unlocked view"
+        );
+        crate::bootstate::revert_to_honest();
+    }
 
     // Re-assert the KernelSU-compatibility daemon links before anything else
     // touches the module tree. Zygisk Next / ReZygisk identify the root
@@ -451,6 +463,10 @@ fn run_boot_completed(commit_boot_txn: bool, lifecycle: &Lifecycle) -> Result<bo
         }
 
         ksucalls::report_boot_complete();
+
+        // 开机完成后对账：后台进程等待引擎启动（有界 45s），就绪则保持/恢复
+        // locked 视图，失败则回退诚实解锁态；不阻塞 boot-completed 脚本。
+        crate::bootstate::spawn_sync_after_boot(45);
     }
     info!("on_boot_completed triggered!");
 

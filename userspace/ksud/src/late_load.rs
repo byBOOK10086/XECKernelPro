@@ -143,10 +143,20 @@ pub fn run(package_name: &String, kmi: Option<String>, allow_shell: bool) -> Res
     crate::module::clear_zygisk_failure_markers();
 
     // Late-load activates the kernel without a patched init_boot, so the
-    // boot-state pass has to run here as well (it is idempotent).
-    crate::bootstate::apply();
-    crate::bootstate::harden_readability();
-    crate::bootstate::apply_bootparam_overlay();
+    // boot-state pass has to run here as well (it is idempotent). Same S-02
+    // gate as post-fs-data: only spoof locked when the engine is enabled and
+    // the captured bootloader gate allows it; the background sync at the end
+    // confirms engine/injection/keybox route before keeping the locked view.
+    if crate::bootstate::should_spoof() {
+        crate::bootstate::apply();
+        crate::bootstate::harden_readability();
+        crate::bootstate::apply_bootparam_overlay();
+    } else {
+        warn!(
+            "late-load: TEE engine disabled or bootloader gate locked; keeping honest unlocked view"
+        );
+        crate::bootstate::revert_to_honest();
+    }
 
     // SUSFS baseline (kernel-support probe; no-op on kernels without SUSFS).
     #[cfg(target_arch = "aarch64")]
@@ -226,7 +236,11 @@ pub fn run(package_name: &String, kmi: Option<String>, allow_shell: bool) -> Res
     // AVC/root traces here too instead of waiting for the next boot.
     crate::bootlog_scrub::spawn();
 
-    // 15. Restart Manager so it gets a fresh ksu fd from the newly loaded kernel module
+    // 15. 与开机路径同款：引擎 service 脚本是异步拉起的，后台等待有界时间后
+    // 再确认 TEE 健康并保持/回退 bootstate，避免在引擎尚未就绪时误判。
+    crate::bootstate::spawn_sync_after_boot(45);
+
+    // 16. Restart Manager so it gets a fresh ksu fd from the newly loaded kernel module
     info!("Restarting KernelSU Manager {package_name}...");
     let _ = Command::new("am")
         .args(["force-stop", package_name])

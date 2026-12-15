@@ -3,11 +3,16 @@
 # needs the adb_data_file rules; the tmpfs rules below are what lets the
 # keystore-side components traverse /dev, map the injected libs and talk over
 # local sockets once this module ships inside the kernel.
-allow keystore {adb_data_file shell_data_file tmpfs} file *
-allow keystore tmpfs dir *
-allow keystore tmpfs sock_file *
-allow crash_dump keystore process *
-allow crash_dump platform_app process *
+#
+# 2026-12-16 最小权限收敛（审计 M-04）：不再给 `file * / dir * / sock_file * /
+# process *` 通配。keystore 域只保留读取/映射注入载荷、遍历目录与本地 socket
+# 读写所需的精确权限；shell_data_file（/data/local/tmp）不在本引擎数据路径内，
+# 直接移除；crash_dump 对 keystore 只保留抓取 tombstone 所需的进程类权限，
+# 并移除对无关平台应用的整类授权。
+allow keystore tmpfs file { execute getattr map open read }
+allow keystore tmpfs dir { search getattr open read }
+allow keystore tmpfs sock_file { read write getattr }
+allow crash_dump keystore process { getattr getsched getsession ptrace signal sigchld sigstop }
 
 # The engine daemon runs in the root-script domain (renamed here to xecpro);
 # mirror the tcp/udp allowances upstream grants to ksu/magisk domains.
@@ -28,9 +33,9 @@ allow system_file keystore unix_dgram_socket sendto
 # the whole command fail with "perm receive does not exist in class file", and
 # the engine re-applies this set on every reconcile, so the denial repeats for
 # the whole boot. Keep only perms that exist on class file.
-allow keystore system_file file { execute getattr map read }
+allow keystore system_file file { execute getattr map open read }
 allow keystore default_android_service service_manager find
 allow shell default_android_service service_manager find
-allow keystore adb_data_file file { execute getattr map read }
+allow keystore adb_data_file file { execute getattr map open read }
 allow keystore adb_data_file dir { search getattr open read }
 allow keystore adb_data_file sock_file { read write getattr }

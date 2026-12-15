@@ -31,6 +31,7 @@ use std::ffi::CString;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 /// The property view of a locked user build.
 const LOCKED_PROPS: &[(&str, &str)] = &[
@@ -98,6 +99,74 @@ pub fn enabled() -> bool {
     )
 }
 
+fn original_prop_names() -> impl Iterator<Item = &'static str> {
+    LOCKED_PROPS
+        .iter()
+        .map(|(name, _)| *name)
+        .chain(std::iter::once(OEM_UNLOCK_PROP))
+}
+
+/// Save the real property values and raw boot parameters once per boot.
+///
+/// `/dev` is tmpfs, so these files disappear on reboot. Later passes (late-load,
+/// `bootstate sync`) must not overwrite them with already-spoofed values.
+fn capture_originals() {
+    if Path::new(ORIGINAL_PROPS_PATH).exists() {
+        return;
+    }
+    if let Err(e) = fs::create_dir_all(OVERLAY_DIR) {
+        warn!("bootstate: create {OVERLAY_DIR} failed: {e}");
+        return;
+    }
+    let mut body = String::new();
+    for name in original_prop_names() {
+        body.push_str(name);
+        if let Some(value) = crate::utils::getprop(name) {
+            body.push('=');
+            body.push_str(&value.replace(['\n', '\r'], " "));
+            body.push('\n');
+        } else {
+            body.push_str("=<absent>\n");
+        }
+    }
+    if let Err(e) = fs::write(ORIGINAL_PROPS_PATH, body) {
+        warn!("bootstate: save original properties failed: {e}");
+    }
+    for (source, saved) in [
+        (CMDLINE_PATH, ORIGINAL_CMDLINE_PATH),
+        (BOOTCONFIG_PATH, ORIGINAL_BOOTCONFIG_PATH),
+    ] {
+        if Path::new(saved).exists() {
+            continue;
+        }
+        if let Ok(text) = fs::read_to_string(source)
+            && let Err(e) = fs::write(saved, text)
+        {
+            warn!("bootstate: save original {source} failed: {e}");
+        }
+    }
+}
+
+fn load_original_props() -> Option<Vec<(String, Option<String>)>> {
+    let text = fs::read_to_string(ORIGINAL_PROPS_PATH).ok()?;
+    let mut values = Vec::new();
+    for line in text.lines() {
+        if line.is_empty() {
+            continue;
+        }
+        let (name, value) = line.split_once('=').unwrap_or((line, "<absent>"));
+        values.push((
+            name.to_string(),
+            if value == "<absent>" {
+                None
+            } else {
+                Some(value.to_string())
+            },
+        ));
+    }
+    Some(values)
+}
+
 /// Rewrite the boot-state properties to the locked view. Never fails the boot:
 /// every step logs and continues, because a partially applied pass is still
 /// better than none and the pass runs again on the next boot.
@@ -112,6 +181,7 @@ pub fn apply() {
         return;
     }
 
+    capture_originals();
     let rp = resetprop();
 
     for (name, value) in LOCKED_PROPS {
@@ -130,6 +200,103 @@ pub fn apply() {
         "bootstate: locked-view properties applied ({} properties)",
         LOCKED_PROPS.len()
     );
+}
+
+/// TEE 证明侧必须同时可用，锁定视图才与检测器看到的证明同源。
+pub fn should_spoof() -> bool {
+    enabled() && crate::builtin::tee_engine_enabled() && crate::boot_gate::engines_allowed()
+}
+
+/// Restore the real (honest unlocked) properties and raw boot parameters.
+///
+/// 只在本次启动确实保存过原始值时才动作；未伪装/无保存时是安全 no-op。
+pub fn revert_to_honest() {
+    unmount(CMDLINE_PATH);
+    unmount(BOOTCONFIG_PATH);
+    let Some(props) = load_original_props() else {
+        return;
+    };
+    if let Err(e) = sys_prop::init() {
+        warn!("bootstate: property API init failed during revert: {e:#}");
+        return;
+    }
+    let rp = resetprop();
+    for (name, value) in props {
+        match value {
+            Some(value) => {
+                if let Err(e) = rp.set(name.as_str(), value.as_str()) {
+                    warn!("bootstate: restore {name}={value} failed: {e:#}");
+                }
+            }
+            None => {
+                if let Err(e) = rp.delete(name.as_str()) {
+                    warn!("bootstate: delete restored-absent {name} failed: {e:#}");
+                }
+            }
+        }
+    }
+    info!("bootstate: reverted to honest unlocked view");
+}
+
+/// Reconcile the boot-state view with live TEE health: only spoof locked when
+/// the engine process, keystore2 injection, keybox route and bootloader gate
+/// all agree; otherwise fall back to the honest unlocked view.
+pub fn sync_with_tee_budget(budget: Duration) {
+    if !should_spoof() {
+        revert_to_honest();
+        return;
+    }
+    let deadline = Instant::now() + budget;
+    loop {
+        if crate::builtin::tee_ready_for_bootstate() {
+            apply();
+            return;
+        }
+        if Instant::now() >= deadline {
+            warn!(
+                "bootstate: TEE engine/keybox/route not healthy; falling back to honest unlocked view"
+            );
+            revert_to_honest();
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(500));
+    }
+}
+
+pub fn sync_with_tee() {
+    sync_with_tee_budget(Duration::ZERO);
+}
+
+/// Spawn a detached `xudc builtin sync-bootstate --wait N` so boot-completed
+/// is not blocked while the engine finishes starting; it either re-asserts the
+/// locked view once everything is ready or reverts honestly after the budget.
+pub fn spawn_sync_after_boot(wait_secs: u64) {
+    if !should_spoof() {
+        revert_to_honest();
+        return;
+    }
+    let exe = match std::env::current_exe() {
+        Ok(exe) => exe,
+        Err(e) => {
+            warn!("bootstate: current_exe failed ({e}); syncing inline");
+            sync_with_tee_budget(Duration::from_secs(wait_secs.min(15)));
+            return;
+        }
+    };
+    let wait = wait_secs.to_string();
+    let child = std::process::Command::new(exe)
+        .args(["builtin", "sync-bootstate", "--wait", wait.as_str()])
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn();
+    match child {
+        Ok(_) => info!("bootstate: background TEE/bootstate sync spawned (budget {wait_secs}s)"),
+        Err(e) => {
+            warn!("bootstate: spawn background sync failed ({e}); syncing inline");
+            sync_with_tee_budget(Duration::from_secs(wait_secs.min(15)));
+        }
+    }
 }
 
 /// Remove the untrusted-app read access to the raw boot parameters when the
@@ -159,6 +326,9 @@ pub fn harden_readability() {
 const OVERLAY_DIR: &str = "/dev/.xudc_hidden/bootparams";
 const CMDLINE_PATH: &str = "/proc/cmdline";
 const BOOTCONFIG_PATH: &str = "/proc/bootconfig";
+const ORIGINAL_PROPS_PATH: &str = "/dev/.xudc_hidden/bootparams/original_props";
+const ORIGINAL_CMDLINE_PATH: &str = "/dev/.xudc_hidden/bootparams/original_cmdline";
+const ORIGINAL_BOOTCONFIG_PATH: &str = "/dev/.xudc_hidden/bootparams/original_bootconfig";
 
 /// `androidboot.*` keys whose runtime property counterpart [`apply`] rewrites.
 /// Both sources have to agree: a reader that compares `ro.boot.*` with the raw
@@ -317,10 +487,16 @@ pub fn apply_bootparam_overlay() {
         return;
     }
 
+    // 保留第一次读到的真实 cmdline/bootconfig；后续（late-load / 重新同步）
+    // 必须从原始文件重写，不能在已 bind 的伪装内容上再改一遍。
+    capture_originals();
     let mut applied = 0_u32;
 
-    if let Ok(original) = fs::read_to_string(CMDLINE_PATH) {
+    let cmdline =
+        fs::read_to_string(ORIGINAL_CMDLINE_PATH).or_else(|_| fs::read_to_string(CMDLINE_PATH));
+    if let Ok(original) = cmdline {
         if let Some(staged) = stage(&rewrite_cmdline(&original), "cmdline") {
+            unmount(CMDLINE_PATH);
             bind_over(&staged, CMDLINE_PATH);
             applied += 1;
         }
@@ -328,8 +504,11 @@ pub fn apply_bootparam_overlay() {
         warn!("bootstate: {CMDLINE_PATH} not readable, skipping");
     }
 
-    if let Ok(original) = fs::read_to_string(BOOTCONFIG_PATH) {
+    let bootconfig = fs::read_to_string(ORIGINAL_BOOTCONFIG_PATH)
+        .or_else(|_| fs::read_to_string(BOOTCONFIG_PATH));
+    if let Ok(original) = bootconfig {
         if let Some(staged) = stage(&rewrite_bootconfig(&original), "bootconfig") {
+            unmount(BOOTCONFIG_PATH);
             bind_over(&staged, BOOTCONFIG_PATH);
             applied += 1;
         }
