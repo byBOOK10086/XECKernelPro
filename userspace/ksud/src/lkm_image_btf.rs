@@ -450,6 +450,62 @@ impl<'a> BtfCandidate<'a> {
         Ok(())
     }
 
+    /// `LOADING_MODULE` is the `kernel_load_data_id` enumerator that tells the
+    /// patched kernel which image-loading path is in use.  BTF can expose the
+    /// same enumerator more than once (multiple enum records across translation
+    /// units); every copy must agree, otherwise the value chosen at runtime is
+    /// ambiguous and the image must be rejected instead of guessing.
+    fn validate_loading_module(&self) -> Result<Option<i64>> {
+        let mut value = None;
+        for enum_type in self
+            .types
+            .iter()
+            .filter(|btf_type| matches!(btf_type.kind, BTF_KIND_ENUM | BTF_KIND_ENUM64))
+        {
+            let member_size = if enum_type.kind == BTF_KIND_ENUM {
+                8
+            } else {
+                12
+            };
+            for index in 0..usize::from(enum_type.vlen) {
+                let Some(base) = index
+                    .checked_mul(member_size)
+                    .and_then(|offset| enum_type.payload_offset.checked_add(offset))
+                else {
+                    break;
+                };
+                let Some(name_offset) = read_u32(self.data, base) else {
+                    break;
+                };
+                if self.string(name_offset) != Some("LOADING_MODULE") {
+                    continue;
+                }
+                let member_value = if enum_type.kind == BTF_KIND_ENUM {
+                    let Some(raw) = read_u32(self.data, base + 4) else {
+                        continue;
+                    };
+                    i64::from(raw as i32)
+                } else {
+                    let (Some(low), Some(high)) =
+                        (read_u32(self.data, base + 4), read_u32(self.data, base + 8))
+                    else {
+                        continue;
+                    };
+                    (i64::from(high) << 32) | i64::from(low)
+                };
+                if let Some(previous) = value {
+                    ensure!(
+                        previous == member_value,
+                        "BTF contains conflicting LOADING_MODULE values"
+                    );
+                } else {
+                    value = Some(member_value);
+                }
+            }
+        }
+        Ok(value)
+    }
+
     pub const fn file_offset(&self) -> usize {
         self.file_offset
     }
@@ -461,6 +517,7 @@ impl<'a> BtfCandidate<'a> {
     pub fn to_kernel_btf(&self) -> Result<KernelBtf> {
         let load_info = self.load_info_layout()?;
         self.validate_function_abis()?;
+        self.validate_loading_module()?;
         Ok(KernelBtf {
             file_offset: self.file_offset,
             size: self.size(),
