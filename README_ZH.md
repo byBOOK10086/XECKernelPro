@@ -74,7 +74,7 @@ XECKernel Ultra 是 [KernelSU](https://github.com/tiann/KernelSU) 的独立维�
 - **官网** —— [42.193.123.248](http://42.193.123.248/)：同一批产物的国内镜像，另有 GKI AnyKernel3 卡刷包。
 - **应用内更新** —— 管理器检查更新直接读项目服务器的 `/apk/version.json`，不依赖 GitHub 可达。
 
-最新正式发布的 APK 是 **v31465-515f471c**。该版本逐项落实了 2026-12-16 审计整改：关闭 TEE 后受控重启；TEE 健康度与 bootstate 伪装绑定同一证据链（引擎、注入、keybox 校验、检测器路由）；诊断/修复/硬件证明接入设置页；远程模块必须携带并匹配 SHA-256；上传与 Telegram 凭据移出仓库并已轮换；载体 SELinux 规则收敛；全部 CI Action 固定 SHA；Android `lintRelease` 与 ksud 启动顺序测试成为发布门禁。仍建议在真机验证后再依赖检测结果。
+最新正式发布的 APK 是 **v31466-cb0bb83f**。该版本补齐了剩余审计缺口：远程助手一键刷入现在必须使用 XEC 发布密钥签名的链接（未签名或签名不符只保存到 `Download/XECKernelRemote`，不会自动安装）；移除未使用的 Telegram 通知链路及其 secret；八个 DDK 构建镜像全部按 digest 固定；完整 35 项 `xudc` Host 测试进入 CI 并作为发布门禁。同时保留上一轮修复：关闭 TEE 后受控重启；TEE 健康度与 bootstate 伪装绑定同一证据链；诊断/修复/硬件证明接入设置页；上传凭据已轮换并移出仓库；载体 SELinux 规则收敛；全部 CI Action 固定 SHA。真机验证、OMY/keybox 来源授权、新版 UI 截图与巨型文件拆分仍记录在[审计回应](docs/audit-response-2026-12-16.md)中。
 
 ## 从源码构建
 

@@ -70,13 +70,15 @@
 - `python -m unittest discover -s userspace/ksud/tests -p 'test_*.py'`：**Ran 10 tests, OK**。
 - 守卫：`tests/kernel/check_kernel_sources.py`、`test_kernel_regressions.py`、`check_uapi_mirror.py`、`check_no_kpm.py`、`check_detection_strings.py`、`check_license_matrix.py`、`check_keybox_freshness.py`、`check_package_identity.py`、`check_server_secrets.py`、`test_release_identity.py`、`test_tee_reliability.py`、`check_ghostlock_profiles.py`、`check_version_monotonic.py`、`check_workflows.py`：全部 exit 0。
 - OpenList 轮换实测：新口令登录 200、写入 `/uploads/__rotate_check.txt` 200、清理成功；旧凭据不再可用。
-- **CI/发布**：`Build XECKernelPro` run `49637830649` **26/26 jobs 成功**（含 `lintRelease`、manager 打包、repack env-only 签名、build-lkm 8 KMI、release）；`host-kernel-tests` run `49637780144`（含新增 ksud 10 用例）成功。发布 `v31465-515f471c`（release id `483846207`，13 资产，APK 24,802,828 B / sha256 `1c3a3bf7…c6eb`，`versionCode=31465`，v2 签名证书与上一版一致）；官网与 `/apk/version.json` 已更新并通过 HEAD/Range/页面校验。
+- **CI/发布**：`Build XECKernelPro` run `49686337379` **27/27 jobs 成功**：guards、`lintRelease`、manager 打包、repack env-only 签名、8 KMI `build-lkm`（digest 镜像）、8 KMI `build-susfs-lkm`、**`host-rust-tests`（完整 xudc 35 用例）**、release；`host-kernel-tests` run `49688903583`（含 ksud 10 用例）成功。发布 `v31466-cb0bb83f`（release id `484104178`，13 资产，APK 24,806,924 B / sha256 `80d3a14f…fa1aa`，`versionCode=31466`，v2 签名证书与上一版一致）；官网与 `/apk/version.json` 已更新并通过 HEAD 200/24806924、Range 206、页面 tag/APK 校验。
 - 真机：**未执行**（无设备）。真机验证仍按第 6 节待办执行。
 
 ## 6. 后续待办（明确未在本轮闭环）
 
 1. 真机 AVC 验收与 TEE 链路复测（S-02/M-04）：按 `docs/maple-residual-31462.md` §4 与 `docs/tee-reliability-plan.md` 执行；如出现新拒绝，按 AVC 精确补 SELinux 规则。
-2. OMY 1.3.0 的外部授权/对应源码确认（维护者）。
-3. 服务端短期上传令牌（替代客户端内置口令，彻底解决 APK 可提取凭据）。
-4. 远程模块分享的发布者签名（Ed25519 清单）与恶意分享治理；当前已强制 SHA-256 完整性但非身份签名。
-5. DDK 构建镜像 digest 固定；`lint-baseline.xml` 逐步清零旧告警；L-09 大文件拆分与 Compose 截图回归。
+2. OMY 1.3.0 的外部授权/对应源码确认（维护者）；`keybox.xml` / `xec_keybox.xml` 的来源、权属与分发授权（`SECURITY_AUDIT.md` 仍列 RELEASE BLOCKER）。
+3. 客户端内置上传口令仍可被逆向提取；彻底方案是服务端签发短期、范围受限的上传令牌（当前已轮换、仅写 `/uploads`、CI secret 注入）。
+4. 远程签名已实现（ECDSA P-256 + 公钥钉死 + 未签名仅下载）；后续可加**在线撤销/密钥轮换流程**、XEC Hub 服务端签发凭证与恶意分享治理。
+5. 发布资格 G2–G10 真机/合规验收；历史 `v31461` 标签错位未改写（新发布已由 `check_version_monotonic --release` 门禁保证 tag 与源码/APK 对齐）。
+6. UI/维护项：`Lens`/`InnerShadow`/`Vibrancy`/`ClearGlassShader` 运行时死分支与 `enableBlur` plumbing 清理；README 新真机截图（旧图已撤下）；Compose UI/截图回归；L-09 巨型文件拆分；`lint-baseline.xml` 历史 114 errors/260 warnings 清零；debug 构建 lint；`build-susfs-gki` 手工调用的 tag 回退与 `--privileged` 进一步收敛。
+7. `<5.10` 挂载态 bootstate 仍沿用旧行为（依赖外部 Magisk/TEE 引擎，内置探针无法判定）；如需统一需在真机上验证外部引擎探针。
