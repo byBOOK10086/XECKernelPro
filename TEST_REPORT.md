@@ -42,7 +42,7 @@ Windows x64，PowerShell 7.6.9，Python 3.11.0，Git for Windows 2.55.0.windows.
 
 ```powershell
 $env:CARGO_TARGET_DIR = Join-Path ([System.IO.Path]::GetTempPath()) ('xec-phase0-boottest-' + [guid]::NewGuid().ToString('N'))
-cargo +stable-x86_64-pc-windows-gnu test --manifest-path 'C:/Users/Lenovo/Desktop/kernelSU/_scratch/next-31455/boottest/Cargo.toml' --locked --offline
+cargo +stable-x86_64-pc-windows-gnu test --manifest-path ../_scratch/next-31455/boottest/Cargo.toml --locked --offline
 ```
 
 ## Device 与产物矩阵

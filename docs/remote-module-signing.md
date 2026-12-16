@@ -30,12 +30,12 @@ MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEFAJ0h14SPPY4AvXgsH0LfdJxEchhJy05mPqbYOJj+bsi
 
 ## 签发
 
-私钥**不入库**，离线保存在开发机 `_scratch/xec_remote_signing_ec_private.pem`（PKCS#8 PEM；另有备份在仓库 Actions secret `REMOTE_MODULE_SIGN_KEY`，仅供维护者恢复，不要写进代码或日志）。签发需要 Python `cryptography`（本机系统 Python 已装）：
+私钥**不入库**，离线保存在开发机仓库外的 `_scratch/xec_remote_signing_ec_private.pem`（PKCS#8 PEM；另有备份在仓库 Actions secret `REMOTE_MODULE_SIGN_KEY`，仅供维护者恢复，不要写进代码或日志）。签发需要 Python `cryptography`：
 
 ```powershell
 # 生成带签名链接（--file 自动算 sha256）
 python scripts/sign_remote_module.py `
-  --key C:\Users\Lenovo\Desktop\kernelSU\_scratch\xec_remote_signing_ec_private.pem `
+  --key ..\_scratch\xec_remote_signing_ec_private.pem `
   --file path\to\module.zip `
   --url http://42.193.123.248:5244/d/uploads/<file>.zip `
   --plan "volup=yes"

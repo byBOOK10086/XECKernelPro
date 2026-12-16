@@ -28,7 +28,7 @@ XECKernel Ultra 是 [KernelSU](https://github.com/tiann/KernelSU) 的独立维�
 | 能力 | 你实际拿到的东西 |
 |---|---|
 | **TEE 引擎（OMK + TA_enhanced）** | 内置 `tricky_store` 树携带 Oh My Keymint（`keymint`、`inject`、`daemon`；原样载荷，按上游校验和核对），`TA_enhanced` 携带 `ta-enhanced` 与 `resetprop-rs`（由 CI 从 vendored 源码构建）；两者都嵌进 `xudc`。引擎把 KeyMint 注入 `keystore2`；管理器提供健康度、诊断、重启/修复与引擎 WebUI。已有第三方 TEE 引擎不再阻止密钥箱签发或引擎启动。 |
-| **密钥箱池与签发** | 汇总内置、设备上已有与云端箱子；校验结构、链签名、私钥配对、有效期、Google 根与吊销；写入载体用 PKCS#8，写入 OMK 用 EC-only SEC1。管理器支持立即拉取签发与定时刷新；随包池以长期回退箱收尾。 |
+| **密钥箱池与签发** | 汇总内置与设备上已有箱子；校验结构、链签名、私钥配对、有效期、Google 根与吊销；从 live 单箱统一派生 EC-only SEC1 的 OMK 副本，载体与 OMK 不再分叉。云端拉取/签发与定时刷新必须显式配置 `https://` feed（默认拒绝明文 HTTP；随包池以长期回退箱收尾）。 |
 | **证明一致性** | 启动状态伪装、属性/cmdline/bootconfig 三视图一致、密钥箱健康度路由、SELinux/AVC 清理，以及只有当前箱子通过健康检查时才让检测项拿到注入证明。源码构建还会隐藏 late-load/SID 符号并强制关闭安全模式。 |
 | **内核与 Root** | 内核级 `su`、白名单与逐应用配置、模块系统、编译进 GKI 镜像的 SUSFS（LKM 模式则加载独立模块），以及 LKM、KernelPatch、Magisk 挂载态三条路线。 |
 | **管理器** | 一条底栏四个去处（设备、超级用户、模块、设置），工具页含 XEC Score、密钥箱池、引擎 WebUI 与隐身入口，另有模块备份/恢复、主题商城与自定义背景。 |
@@ -37,7 +37,7 @@ XECKernel Ultra 是 [KernelSU](https://github.com/tiann/KernelSU) 的独立维�
 ### 引擎结构
 
 - **载荷** —— `xudc` 在 `/data/adb/ksu/builtin/` 下嵌入两个内置模块：`tricky_store`（OMK）与 `TA_enhanced`。CI 用 [`.github/scripts/build-builtin-modules.sh`](.github/scripts/build-builtin-modules.sh) 落盘：OMK 载荷按上游 `.sha256` 校验，TA 从源码构建。
-- **密钥箱** —— 实时箱子与检测作用域落在 `/data/misc/keystore/omk/`（`keybox.xml`、`injector.toml`）；`target.txt` 仍是唯一真源，会被翻译成引擎的 `scoop`。只有选中的箱子通过链/根/有效期检查，检测工具才会被路由进引擎；否则直接移除，而不是递出一份坏证明。
+- **密钥箱** —— 实时箱子与检测作用域落在 `/data/misc/keystore/omk/`（`keybox.xml`、`injector.toml`）；`target.txt` 仍是唯一真源，会被翻译成引擎的 `scoop`。`xudc keybox omk` 从 live 单箱派生 OMK 副本，`xudc keybox check` 校验 live/载体/OMK 三份一致。只有选中的箱子通过链/根/有效期检查，检测工具才会被路由进引擎；否则直接移除，而不是递出一份坏证明。
 - **边界** —— OMK 是用户态 KeyMint/证明引擎，不是硬件 TEE。它不修复厂商 RPMB/SOTER 注入，内置引擎链路也不携带 SOTER 中继。解锁的 bootloader 仍然是解锁设备，SOTER/银行类检查仍可能察觉环境。当前源码改动仍需真机验证；见 [`docs/maple-3.5.2-review-2026-12-15.md`](docs/maple-3.5.2-review-2026-12-15.md)。
 
 ## KMI 与 LKM 支持
@@ -74,7 +74,7 @@ XECKernel Ultra 是 [KernelSU](https://github.com/tiann/KernelSU) 的独立维�
 - **官网** —— [42.193.123.248](http://42.193.123.248/)：同一批产物的国内镜像，另有 GKI AnyKernel3 卡刷包。
 - **应用内更新** —— 管理器检查更新直接读项目服务器的 `/apk/version.json`，不依赖 GitHub 可达。
 
-最新正式发布的 APK 是 **v31466-cb0bb83f**。该版本补齐了剩余审计缺口：远程助手一键刷入现在必须使用 XEC 发布密钥签名的链接（未签名或签名不符只保存到 `Download/XECKernelRemote`，不会自动安装）；移除未使用的 Telegram 通知链路及其 secret；八个 DDK 构建镜像全部按 digest 固定；完整 35 项 `xudc` Host 测试进入 CI 并作为发布门禁。同时保留上一轮修复：关闭 TEE 后受控重启；TEE 健康度与 bootstate 伪装绑定同一证据链；诊断/修复/硬件证明接入设置页；上传凭据已轮换并移出仓库；载体 SELinux 规则收敛；全部 CI Action 固定 SHA。真机验证、OMY/keybox 来源授权、新版 UI 截图与巨型文件拆分仍记录在[审计回应](docs/audit-response-2026-12-16.md)中。
+最新正式发布的 APK 是 **v31467**（具体 tag/sha 见 Release 页面）。该版本针对第二版审计：关闭受限 `su -c` 元字符/argv 绕过与 exec 失败后保留 root 凭据的内核漏洞；bootstate 不再在 TEE 证据链就绪前抢跑伪装；密钥箱 live/OMK 从同一来源派生并校验一致；所有 keybox 写入统一走真实 `.boot_gate` 裁定与进程内事务锁；TEE 健康度要求一次真实现场证明挑战；凭据端点（Hub 登录/注册/短码、上传）改为仅 HTTPS 且默认失败关闭，应用不再全局放行明文。恢复 module-archive/module-config host 套件，完整 `xudc` Host 测试 45 项，默认分支切换到发布线。**由于 XEC Hub 与 OpenList 服务端目前仍只提供 HTTP，在线登录/短码/上传与云端 keybox 刷新在配置 HTTPS 端点前会明确不可用**；离线加密码、直链、公告/索引/版本检查与随包密钥箱不受影响。详见[第二版审计回应](docs/audit-response-2026-12-16-v2.md)。
 
 ## 从源码构建
 
@@ -113,6 +113,7 @@ CI（`.github/workflows/build-xecpro.yml`）会构建八份 `kernelsu.ko`、SUSF
 ## 文档
 
 - [审计回应与整改记录（2026-12-16）](docs/audit-response-2026-12-16.md)
+- [第二版审计回应（2026-12-16，31466 基线）](docs/audit-response-2026-12-16-v2.md)
 - [远程模块签名与一键刷入边界](docs/remote-module-signing.md)
 - [全项目审阅与优化方案（2026-12-16）](docs/project-review-2026-12-16.md)
 - [Maple 3.5.2 审查与待处理引擎问题](docs/maple-3.5.2-review-2026-12-15.md)
