@@ -4,6 +4,7 @@ import android.content.Context
 import android.util.Log
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import me.weishu.kernelsu.data.cloud.KeyboxFeedPolicy
 import me.weishu.kernelsu.ui.screen.tools.KeyboxAutoUpdater
 import me.weishu.kernelsu.ui.screen.tools.KeyboxPoolRepository
 import java.security.MessageDigest
@@ -12,7 +13,13 @@ import java.security.MessageDigest
  * 云端 keybox 的「直接签发」。
  *
  * 和 yuri 那套 WebUI 的行为一致：从我们自己的镜像拉一份**现在有效**的 Google 链
- * 箱子，本地做完整校验（结构 / 私钥配对 / 证书链 / 有效期），过两道闸后写入引擎。
+ * 箱子，本地做完整校验（结构 / 私钥配对 / 证书链 / 有效期），过闸后写入引擎。
+ *
+ * 两道硬性策略（R-06/R-07/R-09）：
+ *  - 真实 boot gate：手动/自动都只认真实 `.boot_gate` + boot_id；`manual=true` 不再
+ *    绕过 boot 锁（审计指出旧行为会让伪回锁/真锁设备也写箱子）。
+ *  - 云端源只允许 HTTPS：明文 HTTP 镜像由 [KeyboxFeedPolicy] 拦下并返回
+ *    [Result.FeedBlocked]，不发起请求；内置/本地箱子的应用仍走密钥池。
  *
  * 不做任何本地自签：自签链不是 Google Key Attestation CA，过不了 Play Integrity
  * 的 STRONG，产品上已经否决。
@@ -26,6 +33,7 @@ object KeyboxCloudIssue {
         data class Installed(val expiresAt: Long, val keyCount: Int) : Result
         data object Latest : Result
         data class Skipped(val skip: KeyboxGate.Skip) : Result
+        data class FeedBlocked(val reason: KeyboxFeedPolicy.BlockReason) : Result
         data class Failed(val reason: String) : Result
     }
 
@@ -34,11 +42,17 @@ object KeyboxCloudIssue {
         if (skip != KeyboxGate.Skip.NONE) return@withContext Result.Skipped(skip)
 
         val now = System.currentTimeMillis()
-        val candidates = runCatching { KeyboxPoolRepository.fetchCloudCandidates() }
+        val fetched = runCatching { KeyboxPoolRepository.fetchCloudCandidates() }
             .getOrElse {
                 Log.e(TAG, "fetch cloud candidates failed: ${it.javaClass.simpleName}")
                 return@withContext Result.Failed("fetch:" + it.javaClass.simpleName)
             }
+        fetched.blockReason?.let { reason ->
+            // R-09: 非 HTTPS / 空地址不发起请求；把明确原因交给 UI/日志，不静默失败。
+            Log.w(TAG, "cloud keybox feed blocked: ${reason.name}")
+            return@withContext Result.FeedBlocked(reason)
+        }
+        val candidates = fetched.candidates
         val newest = candidates
             .firstOrNull { it.isCurrent(now) && it.expiresAt - now >= MIN_VALID_MS }
             ?: run {
@@ -68,6 +82,10 @@ object KeyboxCloudIssue {
                 return@withContext Result.Failed("exception:" + error.javaClass.simpleName)
             }
         if (failure != null) {
+            KeyboxGate.skipForFailureCode(failure)?.let { changed ->
+                Log.w(TAG, "apply skipped by boot gate: $failure")
+                return@withContext Result.Skipped(changed)
+            }
             Log.e(TAG, "apply failed at $failure")
             return@withContext Result.Failed(failure)
         }

@@ -1337,4 +1337,30 @@ XEC 项目组
     <string name="theme_editor_text_invalid" formatted="false">请输入文字，并保留原文中的占位符，例如 %1$s。</string>
     <string name="stealth_change_failed">入口设置没有完成，请检查图标是否可见；必要时重启手机恢复图标。</string>
     <string name="home_brand_title">XECKernel</string>
+    <!-- R-06 / R-07: 真实 boot gate 跳过原因与 TEE 健康度原因。 -->
+    <string name="keybox_web_gate_spoof">boot gate 与本次启动不一致（旧值或疑似伪造），已跳过；请重启后再试。</string>
+    <string name="keybox_web_gate_unknown">无法确认真实开机锁态（boot gate 不可用），已跳过。</string>
+    <string name="keybox_feed_https_required">云端密钥箱源必须使用 https://；已跳过明文 HTTP 地址。内置与本地密钥箱仍可应用。</string>
+    <string name="keybox_feed_no_endpoint">未配置 HTTPS 云端密钥箱地址；已跳过云端拉取。内置与本地密钥箱仍可应用。</string>
+    <string name="keybox_feed_invalid_url">云端密钥箱地址格式无效，已跳过。</string>
+    <string name="home_tee_reason_engine_disabled">引擎开关已关闭</string>
+    <string name="home_tee_reason_engine_tree_missing">内置引擎树未释放</string>
+    <string name="home_tee_reason_keymint_stopped">keymint 进程未运行</string>
+    <string name="home_tee_reason_not_injected">keystore2 未注入引擎</string>
+    <string name="home_tee_reason_injection_unknown">keystore2 注入状态未知</string>
+    <string name="home_tee_reason_keybox_unavailable">keybox 校验不可用</string>
+    <string name="home_tee_reason_keybox_invalid">keybox 校验未通过</string>
+    <string name="home_tee_reason_keybox_expired">keybox 已过期</string>
+    <string name="home_tee_reason_route_missing">检测器路由未写入</string>
+    <string name="home_tee_reason_route_off">检测器路由关闭（%1$s）</string>
+    <string name="home_tee_reason_omk_missing">OMK keybox 文件缺失</string>
+    <string name="home_tee_reason_omk_unknown">OMK keybox 状态未知</string>
+    <string name="home_tee_reason_omk_out_of_sync">OMK keybox 与 carrier 不一致（out of sync）</string>
+    <string name="home_tee_reason_proof_pending">硬件证明尚未完成（proof pending）</string>
+    <string name="home_tee_reason_proof_failed">硬件证明失败（proof failed）</string>
+    <string name="home_tee_reason_proof_unverified">硬件证明未通过验证（proof unverified）</string>
+    <string name="home_tee_reason_proof_unlocked">证明显示设备未锁定</string>
+    <string name="home_tee_reason_proof_boot_unverified">证明显示启动状态未验证</string>
+    <string name="home_tee_reason_proof_root_untrusted">证明链不受 Google 根信任</string>
+    <string name="home_tee_reason_proof_chain_short">证明证书链不完整</string>
 </resources>

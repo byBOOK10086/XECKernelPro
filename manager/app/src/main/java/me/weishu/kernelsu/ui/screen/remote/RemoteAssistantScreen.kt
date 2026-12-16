@@ -91,6 +91,7 @@ import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.basic.TopAppBar
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 import java.io.File
+import java.io.IOException
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.zip.ZipFile
 import me.weishu.kernelsu.ui.design.token.XcRadius
@@ -600,6 +601,13 @@ fun RemoteAssistantScreen() {
             val uploaded = mutableListOf<String>()
             var error: String? = null
             withContext(Dispatchers.IO) {
+                // 先校验上传通道（HTTPS 基址 + 账号口令）：未配置时直接给出明确错误，
+                // 不要先对几百 MB 的文件算完 SHA-256 才失败。
+                try {
+                    RemoteUploader.requireConfigured()
+                } catch (e: IOException) {
+                    error = e.message
+                }
                 for ((i, uri) in uris.withIndex()) {
                     if (error != null) break
                     val name = RemoteUploader.displayName(context, uri)
@@ -711,8 +719,19 @@ fun RemoteAssistantScreen() {
     // 但不弹登录卡——只用离线出码的人不该被拦住。键是 Unit，所以重组不会重复打网。
     LaunchedEffect(Unit) {
         val acc = account ?: return@LaunchedEffect
-        val session = withContext(Dispatchers.IO) { RemoteApi.me(acc.token) }
-        if (session == null) {
+        // Hub 未配置 HTTPS 基址时不做在线校验，也不清本地会话：在线功能调用时会明确报错，
+        // 离线加密码/直链仍可用。否则会把“服务未配置”误报成“登录已过期”。
+        if (!RemoteApi.isConfigured()) return@LaunchedEffect
+        var expired = false
+        try {
+            expired = withContext(Dispatchers.IO) { RemoteApi.me(acc.token) } == null
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // 网络/策略异常只保留本地会话，等网络恢复或用户主动重试；不要误清 token。
+            expired = false
+        }
+        if (expired) {
             RemoteAuth.clear(context)
             account = null
             Toast.makeText(context, R.string.remote_hub_expired, Toast.LENGTH_SHORT).show()

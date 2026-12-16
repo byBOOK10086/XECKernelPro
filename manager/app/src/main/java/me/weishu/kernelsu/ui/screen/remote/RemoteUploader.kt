@@ -15,26 +15,50 @@ private fun sanitizeName(name: String): String =
     name.replace(Regex("[^A-Za-z0-9._-]"), "_").ifBlank { "module.zip" }
 
 /**
- * XEC 模块仓库上传通道：服务器 OpenList（:5244）+ 专用上传账号。
+ * XEC 模块仓库上传通道：服务器 OpenList（仅 HTTPS）+ 专用上传账号。
  *
  * 凭据不再写死在仓库里：由 CI secret（`XEC_UPLOAD_USER` / `XEC_UPLOAD_PASS`）或
- * 本地环境变量在构建时注入 `BuildConfig`；缺失时上传会明确失败而不是静默。
+ * 本地环境变量在构建时注入 `BuildConfig`。上传基址 `XEC_UPLOAD_BASE` 默认空串，
+ * 只接受 `https://`（由 [RemoteEndpointPolicy] 校验）；未配置、明文或畸形时
+ * [isConfigured] 为 false，登录/上传会在建立任何连接之前抛明确 IOException
+ * （fail closed），不会退回明文 HTTP。
+ *
  * 服务端仍应把该账号权限限制为仅写入 `/uploads`（不能读其余部分/删除），
  * 并在凭据轮换后撤销旧会话；客户端内置口令只能做到“不公开进仓库”，不能当保密边界。
  */
 object RemoteUploader {
-    private val BASE: String get() = BuildConfig.XEC_UPLOAD_BASE.trimEnd('/')
+    private const val UPLOAD_WHAT = "XEC 模块仓库上传通道"
+    private const val UPLOAD_CONFIG = "XEC_UPLOAD_BASE"
     private val USER: String get() = BuildConfig.XEC_UPLOAD_USER
     private val PASS: String get() = BuildConfig.XEC_UPLOAD_PASS
     private const val PUBLIC_DIR = "/d/uploads"
 
-    internal fun isConfigured(): Boolean = USER.isNotBlank() && PASS.isNotBlank()
+    /**
+     * 纯策略判断（可单测）：只有 HTTPS 基址合法且账号/口令都非空才算已配置；
+     * 任一缺失都失败关闭（false）。
+     */
+    internal fun uploadConfigured(base: String, user: String, pass: String): Boolean =
+        user.isNotBlank() && pass.isNotBlank() &&
+            RemoteEndpointPolicy.isHttpsBase(base, UPLOAD_WHAT, UPLOAD_CONFIG)
 
-    private fun requireConfigured() {
-        if (!isConfigured()) {
+    /**
+     * 纯策略校验（可单测）：返回规范化后的 HTTPS 基址（无尾部 `/`）；
+     * 基址缺失/明文/畸形、或账号口令缺失时抛明确 IOException，调用方不会触网。
+     */
+    internal fun requireUploadConfig(base: String, user: String, pass: String): String {
+        val normalized = RemoteEndpointPolicy.requireHttpsBase(base, UPLOAD_WHAT, UPLOAD_CONFIG)
+        if (user.isBlank() || pass.isBlank()) {
             throw IOException("上传通道未配置（构建时未注入 XEC_UPLOAD_USER / XEC_UPLOAD_PASS）")
         }
+        return normalized
     }
+
+    internal fun isConfigured(): Boolean =
+        uploadConfigured(BuildConfig.XEC_UPLOAD_BASE, USER, PASS)
+
+    /** 校验当前构建配置并返回 HTTPS 基址；任何一项不满足都在触网前抛 IOException。 */
+    internal fun requireConfigured(): String =
+        requireUploadConfig(BuildConfig.XEC_UPLOAD_BASE, USER, PASS)
 
     /** 文件或字节流的 SHA-256（hex，小写）；分享码用它绑定下载内容。 */
     fun sha256Hex(context: Context, uri: Uri): String {
@@ -64,7 +88,7 @@ object RemoteUploader {
         return uri.lastPathSegment ?: "module.zip"
     }
 
-    /** 上传单个文件到仓库，成功返回公网直链；失败抛 IOException。 */
+    /** 上传单个文件到仓库，成功返回 HTTPS 公网直链；失败抛 IOException。 */
     fun upload(context: Context, uri: Uri, rawName: String, onProgress: (Long, Long) -> Unit): String =
         upload(context, uri, rawName, onProgress, dir = "")
 
@@ -83,14 +107,14 @@ object RemoteUploader {
         onProgress: (Long, Long) -> Unit,
         dir: String,
     ): String {
-        requireConfigured()
+        val base = requireConfigured()
         val token = login()
         val clean = dir.trim('/').replace(Regex("[^A-Za-z0-9._-]"), "")
-        if (clean.isNotEmpty()) ensureDir(token, clean)
+        if (clean.isNotEmpty()) ensureDir(base, token, clean)
         val name = "${System.currentTimeMillis()}_${sanitizeName(rawName)}"
         val remote = if (clean.isEmpty()) "/$name" else "/$clean/$name"
         val encodedPath = URLEncoder.encode(remote, "UTF-8").replace("+", "%20")
-        val conn = URL("$BASE/api/fs/put").openConnection() as HttpURLConnection
+        val conn = URL("$base/api/fs/put").openConnection() as HttpURLConnection
         try {
             conn.requestMethod = "PUT"
             conn.doOutput = true
@@ -136,7 +160,7 @@ object RemoteUploader {
             conn.disconnect()
         }
         val publicDir = if (clean.isEmpty()) PUBLIC_DIR else "$PUBLIC_DIR/$clean"
-        return "$BASE$publicDir/" + URLEncoder.encode(name, "UTF-8").replace("+", "%20")
+        return "$base$publicDir/" + URLEncoder.encode(name, "UTF-8").replace("+", "%20")
     }
 
     /**
@@ -146,14 +170,14 @@ object RemoteUploader {
      * `contentResolver`——背景图已经在应用私有目录里，没必要再绕一次 Uri。
      */
     fun uploadBytes(rawName: String, bytes: ByteArray, dir: String, onProgress: (Long, Long) -> Unit): String {
-        requireConfigured()
+        val base = requireConfigured()
         val token = login()
         val clean = dir.trim('/').replace(Regex("[^A-Za-z0-9._-]"), "")
-        if (clean.isNotEmpty()) ensureDir(token, clean)
+        if (clean.isNotEmpty()) ensureDir(base, token, clean)
         val name = "${System.currentTimeMillis()}_${sanitizeName(rawName)}"
         val remote = if (clean.isEmpty()) "/$name" else "/$clean/$name"
         val encodedPath = URLEncoder.encode(remote, "UTF-8").replace("+", "%20")
-        val conn = URL("$BASE/api/fs/put").openConnection() as HttpURLConnection
+        val conn = URL("$base/api/fs/put").openConnection() as HttpURLConnection
         try {
             conn.requestMethod = "PUT"
             conn.doOutput = true
@@ -180,12 +204,14 @@ object RemoteUploader {
             conn.disconnect()
         }
         val publicDir = if (clean.isEmpty()) PUBLIC_DIR else "$PUBLIC_DIR/$clean"
-        return "$BASE$publicDir/" + URLEncoder.encode(name, "UTF-8").replace("+", "%20")
+        return "$base$publicDir/" + URLEncoder.encode(name, "UTF-8").replace("+", "%20")
     }
 
     /** 建子目录（已存在时 OpenList 也返回成功）；失败不致命，put 会再报一次。 */
-    private fun ensureDir(token: String, dir: String) {
-        val conn = URL("$BASE/api/fs/mkdir").openConnection() as HttpURLConnection
+    private fun ensureDir(base: String, token: String, dir: String) {
+        // 调用方已校验过 base；这里再走一次策略，保证该函数自身也不会向非 HTTPS 地址发请求。
+        val endpoint = RemoteEndpointPolicy.requireHttpsBase(base, UPLOAD_WHAT, UPLOAD_CONFIG)
+        val conn = URL("$endpoint/api/fs/mkdir").openConnection() as HttpURLConnection
         try {
             conn.requestMethod = "POST"
             conn.doOutput = true
@@ -211,8 +237,9 @@ object RemoteUploader {
             ?.use { c -> if (c.moveToFirst()) c.getLong(0) else -1L } ?: -1L
 
     private fun login(): String {
-        requireConfigured()
-        val conn = URL("$BASE/api/auth/login").openConnection() as HttpURLConnection
+        // 上传账号口令与 token 绝不走明文：先校验 HTTPS 基址 + 凭据，再建立连接。
+        val base = requireConfigured()
+        val conn = URL("$base/api/auth/login").openConnection() as HttpURLConnection
         try {
             conn.requestMethod = "POST"
             conn.doOutput = true

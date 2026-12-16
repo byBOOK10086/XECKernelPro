@@ -22,6 +22,13 @@ object CloudLinks {
     /** 合并池：当期箱子 + 长期回退箱，运行时优先用它。 */
     const val MERGED_KEYBOX_URL = "http://42.193.123.248:5244/d/keybox/xec"
 
-    /** 密钥箱候选地址，按顺序尝试；第一个通过本地校验的地址即作为清单来源。 */
+    /**
+     * 密钥箱候选地址，按顺序尝试；第一个通过本地校验的地址即作为清单来源。
+     *
+     * R-09：目前这些仍是明文 `http://` 镜像地址，管理器的 [KeyboxFeedPolicy] 会全部
+     * 拒绝并给出“需要 HTTPS”的 Skipped 状态（不会发起请求，也不会自动写箱子）。
+     * 镜像提供 `https://` 后把这个列表替换成 HTTPS 地址即可自动恢复云端签发/自动更新；
+     * 内置与本地 keybox 的列出/应用不受影响。
+     */
     val KEYBOX_URLS = listOf(MERGED_KEYBOX_URL, YURIKEY_URL)
 }

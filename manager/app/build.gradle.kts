@@ -28,15 +28,25 @@ val isPrBuild = project.findProperty("IS_PR_BUILD")?.toString()?.toBoolean() ?: 
 // UI 预览包：绕过 isFullFeatured / 无 root 的页面可见性判断，方便一次看到所有页面；
 // 不伪造 Root 探测结果，只解除导航与页面门禁。正式构建默认 false。
 val previewUnlockAll = project.findProperty("KSU_PREVIEW_UNLOCK_ALL")?.toString()?.toBoolean() ?: false
-// 上传通道凭据不再硬编码进仓库/源码：由 CI secret 或本地环境变量注入 BuildConfig。
-// 两个 secret 缺失时 App 仍可构建，只是上传入口会明确提示“上传通道未配置”。
+// 凭据/上传通道的端点与口令都不硬编码进仓库/源码：由 CI secret 或本地环境变量注入 BuildConfig。
+// 鉴权端点只允许 HTTPS：XEC_HUB_BASE / XEC_UPLOAD_BASE 默认留空（不回落明文 HTTP）；
+// 缺失时 App 仍可构建，但登录/短码/上传入口会明确失败（客户端 fail closed）。
+// CI 需在服务端支持 HTTPS 后注入 https:// 的 XEC_HUB_BASE / XEC_UPLOAD_BASE；
+// XEC_UPLOAD_USER / XEC_UPLOAD_PASS 仍按原名字由 secret 注入（配合 HTTPS 基址使用）。
 fun injectedProperty(name: String): String =
     (project.findProperty(name)?.toString() ?: System.getenv(name) ?: "").trim()
 fun quotedBuildConfig(value: String): String =
     "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
-val uploadBase = injectedProperty("XEC_UPLOAD_BASE").ifEmpty { "http://42.193.123.248:5244" }
+val hubBase = injectedProperty("XEC_HUB_BASE")
+val uploadBase = injectedProperty("XEC_UPLOAD_BASE")
 val uploadUser = injectedProperty("XEC_UPLOAD_USER")
 val uploadPass = injectedProperty("XEC_UPLOAD_PASS")
+// 真的注入非 HTTPS 基址时在构建期就拒绝，避免产出会把口令/token 发往明文的 APK。
+listOf("XEC_HUB_BASE" to hubBase, "XEC_UPLOAD_BASE" to uploadBase).forEach { (name, value) ->
+    if (value.isNotEmpty() && !value.startsWith("https://", ignoreCase = true)) {
+        throw GradleException("$name must be an https:// URL; refusing to build with a cleartext credential endpoint")
+    }
+}
 val defaultManagerPackageName = if (isPrBuild) "com.xecpro.kernel.pr" else "com.xecpro.kernel"
 val defaultManagerName = if (isPrBuild) "XECKernel Ultra PR" else "XECKernel Ultra"
 val managerPackageName = project.findProperty("KSU_PACKAGE_NAME")?.toString() ?: defaultManagerPackageName
@@ -164,6 +174,7 @@ android {
 
         buildConfigField("boolean", "IS_PR_BUILD", isPrBuild.toString())
         buildConfigField("boolean", "PREVIEW_UNLOCK_ALL", previewUnlockAll.toString())
+        buildConfigField("String", "XEC_HUB_BASE", quotedBuildConfig(hubBase))
         buildConfigField("String", "XEC_UPLOAD_BASE", quotedBuildConfig(uploadBase))
         buildConfigField("String", "XEC_UPLOAD_USER", quotedBuildConfig(uploadUser))
         buildConfigField("String", "XEC_UPLOAD_PASS", quotedBuildConfig(uploadPass))

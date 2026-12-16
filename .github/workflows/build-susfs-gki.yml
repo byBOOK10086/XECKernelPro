@@ -59,9 +59,8 @@ on:
         default: ''
         type: string
       image:
-        description: 'DDK 容器镜像（完整 image@sha256:...；留空则按 inputs.kmi/ddk_release 拼 tag）'
-        required: false
-        default: ''
+        description: 'DDK 容器镜像（必须为 image@sha256:... 固定 digest；摘要在 build-lkm.yml 的 matrix 中）'
+        required: true
         type: string
 
 jobs:
@@ -69,9 +68,8 @@ jobs:
     name: SUSFS GKI ${{ inputs.kmi }}
     runs-on: ubuntu-latest
     container:
-      # 手动 GKI 构建可按 kmi 传入固定 digest（见 docs/audit-response-2026-12-16.md 的镜像摘要表）；
-      # 省略时退回 tag 以兼容历史手动命令。
-      image: ${{ inputs.image || format('ghcr.io/ylarod/ddk-min:{0}-20260828', inputs.kmi) }}
+      # 手动 GKI 构建也强制固定 digest（R-18）；digest 见 build-lkm.yml 的 matrix。
+      image: ${{ inputs.image }}
       # Kept --privileged because the DDK image's kernel build is not validated
       # in an unprivileged container (upstream KernelSU's ddk-lkm.yml uses the
       # same option); scoped to this build job's container only, which receives

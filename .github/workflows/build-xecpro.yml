@@ -157,6 +157,10 @@ jobs:
           python3 -c "import yaml" 2>/dev/null || pip3 install --quiet --disable-pip-version-check pyyaml
           python3 scripts/check_workflows.py
 
+      # R-03：禁止全局明文 HTTP；登录/注册/Bearer/上传地址必须是 HTTPS 或显式未配置。
+      - name: Network security config and credential endpoints are fail-closed
+        run: python3 scripts/check_network_security.py
+
   generate-key:
     runs-on: ubuntu-latest
     steps:
@@ -256,6 +260,13 @@ jobs:
 
       - name: Run full xudc host test suite
         run: cargo test --manifest-path userspace/ksud/Cargo.toml --locked
+
+      # R-17: restore the module-archive / module-config host suites that were
+      # dropped in the earlier branch refactor; both exercise production code.
+      - name: Run module archive and config host suites
+        run: |
+          cargo test --manifest-path tests/module-archive/Cargo.toml --locked
+          cargo test --manifest-path tests/module-config/Cargo.toml --locked
 
   build-manager:
     needs: [guards, generate-key]

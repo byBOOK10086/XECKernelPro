@@ -1,8 +1,20 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  远程模块助手需要访问任意用户提供的 http 直链（模块仓库 42.193.123.248:5244 亦为 http），
-  因此全局放行明文 HTTP；https 流量照常走系统默认校验。
+  默认禁止明文 HTTP：base-config cleartextTrafficPermitted="false"。
+  凭据与令牌（XEC Hub 登录/注册/Bearer 会话、短码分享与兑换、模块上传账号）只允许 HTTPS：
+  客户端由 RemoteEndpointPolicy 强制校验 https://，且端点来自构建时注入的
+  XEC_HUB_BASE / XEC_UPLOAD_BASE（默认空 = 未配置，直接失败，不回落明文）。
+
+  唯一例外：精确主机 42.193.123.248（XEC 自建 OpenList 镜像 / 官网）目前只提供 HTTP，
+  仅用于非敏感只读 GET：主页公告、模块/主题索引、版本检查与已签名模块直链下载。
+  （管理器侧的 keybox feed 已由 KeyboxFeedPolicy 强制 HTTPS，当前 HTTP 镜像会被跳过。）
+  该主机不承载任何账号、口令、Bearer token 或上传凭据。
+  includeSubdomains="false"：不覆盖任何子域；不要改成通配符主机。
+  远程模块助手中，用户自行粘贴的其他主机 http 直链会被系统拦截；本镜像主机上的直链仍可用。
 -->
 <network-security-config>
-    <base-config cleartextTrafficPermitted="true" />
+    <base-config cleartextTrafficPermitted="false" />
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">42.193.123.248</domain>
+    </domain-config>
 </network-security-config>

@@ -17,3 +17,5 @@ jobs:
         run: python3 tests/kernel/check_kernel_sources.py
       - name: Run SELinux and syscall host regressions
         run: python3 scripts/test_kernel_regressions.py
+      - name: Network security policy stays fail-closed
+        run: python3 scripts/check_network_security.py

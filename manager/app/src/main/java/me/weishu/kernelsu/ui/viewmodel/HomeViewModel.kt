@@ -7,6 +7,8 @@ import androidx.lifecycle.viewModelScope
 import com.topjohnwu.superuser.ShellUtils
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -15,6 +17,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import me.weishu.kernelsu.BuildConfig
 import me.weishu.kernelsu.Natives
 import me.weishu.kernelsu.R
@@ -26,6 +29,10 @@ import me.weishu.kernelsu.ui.screen.home.HomeUiState
 import me.weishu.kernelsu.ui.screen.home.SystemInfo
 import me.weishu.kernelsu.ui.screen.home.XecScore
 import me.weishu.kernelsu.ui.screen.home.getManagerVersion
+import me.weishu.kernelsu.ui.screen.settings.TeeAttestation
+import me.weishu.kernelsu.ui.screen.settings.TeeDiagnostics
+import me.weishu.kernelsu.ui.screen.tools.KeyboxAutoUpdater
+import me.weishu.kernelsu.ui.util.TeeEngineHealth
 import me.weishu.kernelsu.widget.XecScoreWidgetProvider
 import me.weishu.kernelsu.widget.XecWidgetSnapshot
 import me.weishu.kernelsu.widget.XecWidgetStore
@@ -76,6 +83,15 @@ class HomeViewModel(
                     } catch (error: Exception) {
                         android.util.Log.w("HomeViewModel", "Engine readiness check failed", error)
                     }
+                    // Home 首次组合可能早于 root / boot gate / 网络就绪；root 就绪后重试一次
+                    // 自动换箱（KeyboxAutoUpdater 内部有 Mutex + 真实 gate + HTTPS 策略）。
+                    try {
+                        KeyboxAutoUpdater.maybeUpdate(ksuApp)
+                    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        // 自动换箱失败不影响首页；结果已由 KeyboxAutoUpdater 记录。
+                    }
                     refresh()
                 }
         }
@@ -100,15 +116,23 @@ class HomeViewModel(
             _uiState.update { it.copy(isRefreshing = true) }
             try {
             val baseState = withContext(Dispatchers.IO) { buildState() }
-            // 完整 TEE 健康（含 keybox 校验与检测器路由）：与首页分数、TEE 行同源，
-            // 不再只看 keystore2 maps 是否注入。探测失败按未知处理，不报绿。
+            // 完整 TEE 健康：状态指标（keybox 校验 / 路由 / OMK 实际文件）+ 一次现场硬件
+            // 证明挑战（TeeAttestation，90s 进程内缓存）。两者并发探测，任一失败都不报绿；
+            // 探测失败按未知处理，证明缺失/失败会给出明确原因（R-08）。
             val teeAssessment = if (baseState.isRootAvailable) withContext(Dispatchers.IO) {
                 runCatching {
-                    me.weishu.kernelsu.ui.util.TeeEngineHealth.assess(
-                        me.weishu.kernelsu.ui.screen.settings.TeeDiagnostics.probe(),
-                    )
+                    coroutineScope {
+                        val snapshotDeferred = async { TeeDiagnostics.probe() }
+                        val attestationDeferred = async {
+                            runCatching {
+                                withTimeoutOrNull(ATTESTATION_TIMEOUT_MS) { TeeAttestation.probeCached() }
+                            }.getOrNull()
+                        }
+                        TeeEngineHealth.assess(snapshotDeferred.await(), attestationDeferred.await())
+                    }
                 }.getOrNull()
             } else null
+            val teeIssues = teeAssessment?.issues?.map { it.localized() }.orEmpty()
             _uiState.update {
                 // 审计 P2：baseState 是新建的 HomeUiState，isRefreshing 默认 false；
                 // 整体覆盖会把这一轮刚置上的 true 打回 false（转圈提前收起、
@@ -116,7 +140,7 @@ class HomeViewModel(
                 baseState.copy(
                     isRefreshing = it.isRefreshing,
                     teeHealthy = teeAssessment?.ok,
-                    teeHealthIssues = teeAssessment?.reasons.orEmpty(),
+                    teeHealthIssues = teeIssues,
                 )
             }
             // 始终拉取一次版本信息，用于首页展示累计下载量；更新提示仍由 checkUpdateEnabled 控制
@@ -279,4 +303,13 @@ class HomeViewModel(
             rootProbeSettled = deep && KsuCli.probeSettled.value,
         )
     }
+
+    private companion object {
+        /** 首页刷新等待现场证明的上限；超时按 proof-pending 处理，绝不阻塞/崩溃首页。 */
+        const val ATTESTATION_TIMEOUT_MS = 8_000L
+    }
 }
+
+/** 把纯评估器返回的原因按当前语言渲染；`detail` 仅用于固定参数（如关闭的检测器路由）。 */
+private fun TeeEngineHealth.Issue.localized(): String =
+    if (detail != null) ksuApp.getString(reason.label, detail) else ksuApp.getString(reason.label)

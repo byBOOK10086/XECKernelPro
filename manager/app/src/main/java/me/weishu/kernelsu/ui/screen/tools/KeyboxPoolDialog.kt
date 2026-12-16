@@ -31,6 +31,7 @@ import kotlinx.coroutines.launch
 import me.weishu.kernelsu.R
 import me.weishu.kernelsu.ui.component.dialog.XDialog
 import me.weishu.kernelsu.ui.component.dialog.XDialogTitle
+import me.weishu.kernelsu.ui.util.KeyboxGate
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import java.io.ByteArrayOutputStream
@@ -57,6 +58,14 @@ fun KeyboxPoolDialog(onDismiss: () -> Unit) {
     val fetchFailureText = stringResource(R.string.keybox_pool_fetch_failed)
     val importFailedTemplate = stringResource(R.string.keybox_pool_import_failed)
     val importUnavailableText = stringResource(R.string.keybox_pool_import_unavailable)
+    // R-06/R-07：gate 跳过原因在组合期取成字符串（避免在协程里用 LocalContext.getString，
+    // 也不受配置变更后陈旧 Context 影响）。
+    val gateLabels = mapOf(
+        KeyboxGate.Skip.NO_ROOT to stringResource(R.string.keybox_web_gate_no_root),
+        KeyboxGate.Skip.BOOT_LOCKED to stringResource(R.string.keybox_web_gate_boot),
+        KeyboxGate.Skip.BOOT_SPOOF to stringResource(R.string.keybox_web_gate_spoof),
+        KeyboxGate.Skip.GATE_UNKNOWN to stringResource(R.string.keybox_web_gate_unknown),
+    )
     LaunchedEffect(Unit) {
         try {
             pool = KeyboxPoolRepository.fetch()
@@ -166,7 +175,13 @@ fun KeyboxPoolDialog(onDismiss: () -> Unit) {
                     applying = true
                     scope.launch {
                         try {
-                            status = if (KeyboxPoolRepository.apply(context, chosen)) {
+                            // R-06/R-07：手动从池子里应用同样必须通过真实 boot gate
+                            // （`.boot_gate` + boot_id）；被拦下时直接展示固定跳过原因，
+                            // 不再像旧 checkManual 那样绕过 boot 锁。
+                            val skip = KeyboxGate.check()
+                            status = if (skip != KeyboxGate.Skip.NONE) {
+                                gateLabels[skip] ?: failureText
+                            } else if (KeyboxPoolRepository.apply(context, chosen)) {
                                 // 自带箱子必须钉住：只写 user-managed 标记，不给自动更新授权。
                                 if (custom?.id == chosen.id) {
                                     KeyboxAutoUpdater.onCustomImport(context, chosen.id)

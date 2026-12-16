@@ -977,12 +977,21 @@ fun installBoot(
         install() // install ksud here
     }
     if (result.isSuccess) {
-        // 刷入成功后：从云端拉一份当前有效的 Google 链箱子，过「两道闸」再写入。
+        // 刷入成功后：从云端拉一份当前有效的 Google 链箱子，过真实 boot gate + HTTPS 源策略再写入。
         // 不再本地自签（自签链过不了 Play Integrity STRONG，方案已废弃）。
-        // 附加动作失败不影响刷机结论。
+        // R-06/R-07：这里的自动签发走 KeyboxCloudIssue（真实 `.boot_gate` + boot_id，失败关闭），
+        // 被 gate/策略拦下只记录 Skipped，绝不绕过闸门写箱子；附加动作失败不影响刷机结论。
         runCatching {
             kotlinx.coroutines.runBlocking {
-                KeyboxCloudIssue.issueLatest(me.weishu.kernelsu.ksuApp)
+                when (val issue = KeyboxCloudIssue.issueLatest(me.weishu.kernelsu.ksuApp, manual = false)) {
+                    is KeyboxCloudIssue.Result.Skipped ->
+                        Log.i("XECKernel Ultra", "post-flash keybox issue skipped by boot gate: ${issue.skip.name}")
+                    is KeyboxCloudIssue.Result.FeedBlocked ->
+                        Log.i("XECKernel Ultra", "post-flash keybox issue skipped by feed policy: ${issue.reason.name}")
+                    is KeyboxCloudIssue.Result.Failed ->
+                        Log.w("XECKernel Ultra", "post-flash keybox issue failed: ${issue.reason}")
+                    else -> Unit
+                }
             }
         }
     }

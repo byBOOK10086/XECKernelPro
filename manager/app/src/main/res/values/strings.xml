@@ -1337,4 +1337,30 @@ See the log below for details.</string>
     <string name="theme_editor_text_invalid" formatted="false">Enter text and keep the original placeholders, such as %1$s.</string>
     <string name="stealth_change_failed">The entrance could not be changed. Check whether the icon is visible; reboot to recover it if necessary.</string>
     <string name="home_brand_title">XECKernel</string>
+    <!-- R-06 / R-07: real boot gate skip labels and TEE health reasons. -->
+    <string name="keybox_web_gate_spoof">Boot gate verdict does not match this boot (stale or forged); skipped. Reboot and try again.</string>
+    <string name="keybox_web_gate_unknown">Cannot confirm the real boot state (boot gate unavailable); skipped.</string>
+    <string name="keybox_feed_https_required">Cloud keybox feeds must use https://; plaintext HTTP was skipped. Local and bundled keyboxes still work.</string>
+    <string name="keybox_feed_no_endpoint">No HTTPS cloud keybox endpoint is configured; cloud fetch was skipped. Local and bundled keyboxes still work.</string>
+    <string name="keybox_feed_invalid_url">Cloud keybox feed URL is invalid; skipped.</string>
+    <string name="home_tee_reason_engine_disabled">engine switch is off</string>
+    <string name="home_tee_reason_engine_tree_missing">built-in engine tree is not extracted</string>
+    <string name="home_tee_reason_keymint_stopped">keymint process is not running</string>
+    <string name="home_tee_reason_not_injected">keystore2 has not loaded the engine</string>
+    <string name="home_tee_reason_injection_unknown">keystore2 injection state is unknown</string>
+    <string name="home_tee_reason_keybox_unavailable">keybox validation is unavailable</string>
+    <string name="home_tee_reason_keybox_invalid">keybox validation failed</string>
+    <string name="home_tee_reason_keybox_expired">keybox has expired</string>
+    <string name="home_tee_reason_route_missing">detector route is not written</string>
+    <string name="home_tee_reason_route_off">detector route is off (%1$s)</string>
+    <string name="home_tee_reason_omk_missing">OMK keybox file is missing</string>
+    <string name="home_tee_reason_omk_unknown">OMK keybox state is unknown</string>
+    <string name="home_tee_reason_omk_out_of_sync">OMK keybox is out of sync with carrier</string>
+    <string name="home_tee_reason_proof_pending">hardware proof pending</string>
+    <string name="home_tee_reason_proof_failed">hardware proof failed</string>
+    <string name="home_tee_reason_proof_unverified">hardware proof unverified</string>
+    <string name="home_tee_reason_proof_unlocked">proof reports the device is unlocked</string>
+    <string name="home_tee_reason_proof_boot_unverified">proof reports an unverified boot state</string>
+    <string name="home_tee_reason_proof_root_untrusted">proof chain is not rooted in Google</string>
+    <string name="home_tee_reason_proof_chain_short">proof certificate chain is incomplete</string>
 </resources>

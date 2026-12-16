@@ -63,7 +63,17 @@ fun HomePager(
             CloudAnnouncementRepository.markSeen(item.id)
             announcement = item
         }
-        KeyboxAutoUpdater.maybeUpdate(context)
+        // R-06/R-07：自动更新内部先过真实 `.boot_gate` + HTTPS 源策略；被拦下时返回
+        // Skipped/FeedBlocked 并写入 lastOutcome（WebUI 日志可见），这里只记录结果。
+        when (val update = KeyboxAutoUpdater.maybeUpdate(context)) {
+            is KeyboxAutoUpdater.Outcome.Skipped ->
+                android.util.Log.i("HomeScreen", "auto keybox update skipped: ${update.skip.name}")
+            is KeyboxAutoUpdater.Outcome.FeedBlocked ->
+                android.util.Log.i("HomeScreen", "auto keybox update skipped: feed ${update.reason.name}")
+            is KeyboxAutoUpdater.Outcome.Failed ->
+                android.util.Log.w("HomeScreen", "auto keybox update failed: ${update.reason}")
+            else -> Unit
+        }
     }
 
     var hasActivated by rememberSaveable { mutableStateOf(false) }

@@ -8,6 +8,7 @@ import me.weishu.kernelsu.ui.screen.tools.KeyboxPoolRepository
 import me.weishu.kernelsu.ui.util.TeeEngineHealth
 import me.weishu.kernelsu.ui.util.awaitRootShell
 import me.weishu.kernelsu.ui.util.getKsuDaemonPath
+import me.weishu.kernelsu.ui.util.shQuote
 import org.json.JSONObject
 import java.io.File
 import java.text.SimpleDateFormat
@@ -20,6 +21,9 @@ object TeeDiagnostics {
     private const val TS = "/data/adb/tricky_store"
     private const val SEC = "/data/adb/.xudc_secure"
     private const val LOG = "$SEC/ta-enhanced/logs/main.log"
+    private const val OMK_TARGET = "/data/misc/keystore/omk/keybox.xml"
+    private const val OMK_CARRIER = "$TS/keybox-omk.xml"
+    private const val LIVE_KEYBOX = "$TS/keybox.xml"
 
 
     private val injectionProbe = TeeEngineHealth.injectionProbe
@@ -42,6 +46,19 @@ object TeeDiagnostics {
         "/vendor/bin/KmInstallKeybox",
         "/vendor/bin/km_install_keybox",
         "/system_ext/bin/KmInstallKeybox",
+    )
+
+    /**
+     * 能验证「live → carrier OMK → OMK 真源」一致性的 xudc 候选。
+     *
+     * 随 APK 的 `libxeccli.so` 排第一：它跟管理器同一版本，最可能带 `keybox check`；
+     * `/data/adb/xudc` 是开机实际跑的那份（可能比 APK 旧），后面两条是历史/备用布局。
+     * 旧 xudc 没有该子命令时脚本会输出 `OMK_XC=unsupported`，退回哈希 + 本地校验。
+     */
+    private val XUDC_CANDIDATES = listOf(
+        "/data/adb/xudc",
+        "/data/adb/xudc/bin/xudc",
+        "/data/adb/ksu/bin/xudc",
     )
 
     data class KeyboxReport(
@@ -89,6 +106,21 @@ object TeeDiagnostics {
         /** security_patch.txt 里按应用覆盖的段数（`[包名]`）。 */
         val patchPerPackage: Int,
         val keybox: KeyboxReport?,
+        /** live carrier keybox（`/data/adb/tricky_store/keybox.xml`）的 sha256；读不到为 null。 */
+        val liveSha: String?,
+        /** carrier 侧 OMK 副本（`keybox-omk.xml`）是否存在。 */
+        val carrierOmkPresent: Boolean,
+        /** OMK 引擎真正读取的文件（`/data/misc/keystore/omk/keybox.xml`）是否存在。 */
+        val omkPresent: Boolean,
+        val carrierOmkSha: String?,
+        val omkSha: String?,
+        /**
+         * live / carrier OMK / OMK 真源是否一致且有效（R-04）。
+         * `true` = 通过；`false` = 缺失/不一致/校验失败；`null` = 两份文件都不存在或无法判定。
+         */
+        val omkConsistent: Boolean?,
+        /** 判定方式：`xudc`、`hash`、`hash+validate`、`missing`、`unknown`。 */
+        val omkCheckMethod: String?,
         val realRepairTool: String?,
         val errors: List<String>,
     ) {
@@ -150,6 +182,15 @@ object TeeDiagnostics {
             append("   echo \"KEYBOX_SIZE=\$(stat -c %s '$TS/keybox.xml' 2>/dev/null)\";")
             append("   echo \"KEYBOX_MTIME=\$(stat -c %Y '$TS/keybox.xml' 2>/dev/null)\";")
             append(" else echo 'KEYBOX=0'; fi;")
+            append(" echo \"LIVE_SHA=\$(sha256sum '$LIVE_KEYBOX' 2>/dev/null | cut -d' ' -f1)\";")
+            // R-04：OMK 读的是 /data/misc/keystore/omk/keybox.xml（由 carrier keybox-omk.xml
+            // 或引擎侧派生写入），只校验 live 会漏掉“live 已换、OMK 还是旧箱”的裂脑。
+            append(" if [ -f '$OMK_CARRIER' ]; then echo 'CARRIER_OMK=1';")
+            append("   echo \"CARRIER_OMK_SHA=\$(sha256sum '$OMK_CARRIER' 2>/dev/null | cut -d' ' -f1)\";")
+            append(" else echo 'CARRIER_OMK=0'; echo 'CARRIER_OMK_SHA='; fi;")
+            append(" if [ -f '$OMK_TARGET' ]; then echo 'OMK_PRESENT=1';")
+            append("   echo \"OMK_SHA=\$(sha256sum '$OMK_TARGET' 2>/dev/null | cut -d' ' -f1)\";")
+            append(" else echo 'OMK_PRESENT=0'; echo 'OMK_SHA='; fi;")
             append(" if [ -f '$SEC/keybox.xml' ]; then echo 'KEYBOX_COMPAT=1'; else echo 'KEYBOX_COMPAT=0'; fi;")
             append(" if [ -f '$SEC/keybox/good.xml' ]; then echo 'KEYBOX_GOOD=1'; else echo 'KEYBOX_GOOD=0'; fi;")
             append(" echo \"TARGET_COUNT=\$(grep -cvE '^[[:space:]]*(#|\$)' '$TS/target.txt' 2>/dev/null)\";")
@@ -167,6 +208,21 @@ object TeeDiagnostics {
             }
             append(" if [ -f '$SEC/remote_priority_off' ]; then echo 'REMOTE_PRIO=0'; else echo 'REMOTE_PRIO=1'; fi;")
             append(" echo \"PATCH_PKGS=\$(grep -cE '^[[:space:]]*\\[[A-Za-z0-9_.-]+\\][[:space:]]*\$' '$TS/security_patch.txt' 2>/dev/null)\";")
+            // R-04：优先让新版 xudc 做 live → carrier → OMK 的一致派生校验；旧版没有
+            // `keybox check` 子命令时输出 unsupported，交给 Kotlin 侧哈希 + 本地校验兜底。
+            append(xudcResolveShell())
+            append(" echo \"XUDC_BIN=\$X\";")
+            append(" OMK_XC=unsupported;")
+            append(" if [ -n \"\$X\" ] && [ -f '$LIVE_KEYBOX' ] && [ -f '$OMK_CARRIER' ] && [ -f '$OMK_TARGET' ]; then")
+            append("   if command -v timeout >/dev/null 2>&1; then _kbout=\$(timeout 10 \"\$X\" keybox check '$LIVE_KEYBOX' '$OMK_CARRIER' '$OMK_TARGET' 2>&1); _kbrc=\$?; else _kbout=\$(\"\$X\" keybox check '$LIVE_KEYBOX' '$OMK_CARRIER' '$OMK_TARGET' 2>&1); _kbrc=\$?; fi;")
+            append("   case \"\$_kbout\" in")
+            append("     *keybox_check=ok*) OMK_XC=ok ;;")
+            append("     *keybox_check=mismatch*) OMK_XC=mismatch ;;")
+            append("     *keybox_check=derive-failed*) OMK_XC=derive-failed ;;")
+            append("     *) if [ \$_kbrc -eq 0 ]; then OMK_XC=ok; else OMK_XC=error; fi ;;")
+            append("   esac;")
+            append(" fi;")
+            append(" echo \"OMK_XC=\$OMK_XC\";")
             append(" echo '---LOG---';")
             append(" grep -iE 'ERROR|WARN' '$LOG' 2>/dev/null | tail -n 4;")
         }
@@ -200,6 +256,18 @@ object TeeDiagnostics {
         val daemonBinary = values["DAEMON_BIN"] == "1"
 
         val report = if (keyboxPresent && daemonBinary) validateKeybox(shell, errors) else null
+        val carrierOmkPresent = values["CARRIER_OMK"] == "1"
+        val omkPresent = values["OMK_PRESENT"] == "1"
+        val carrierOmkSha = values["CARRIER_OMK_SHA"]?.takeIf { it.length == 64 }
+        val omkSha = values["OMK_SHA"]?.takeIf { it.length == 64 }
+        val omk = resolveOmkConsistency(
+            shell = shell,
+            carrierPresent = carrierOmkPresent,
+            carrierSha = carrierOmkSha,
+            omkPresent = omkPresent,
+            omkSha = omkSha,
+            xudcResult = values["OMK_XC"],
+        )
 
         Snapshot(
             engineDir = engineDir,
@@ -230,6 +298,13 @@ object TeeDiagnostics {
             remotePriority = values["REMOTE_PRIO"] != "0",
             patchPerPackage = values["PATCH_PKGS"]?.toIntOrNull() ?: 0,
             keybox = report,
+            liveSha = values["LIVE_SHA"]?.takeIf { it.length == 64 },
+            carrierOmkPresent = carrierOmkPresent,
+            omkPresent = omkPresent,
+            carrierOmkSha = carrierOmkSha,
+            omkSha = omkSha,
+            omkConsistent = omk.consistent,
+            omkCheckMethod = omk.method,
             realRepairTool = RKP_TOOLS.indices.firstNotNullOfOrNull { values["RKP_TOOL_$it"] },
             errors = errors,
         )
@@ -262,9 +337,96 @@ object TeeDiagnostics {
         remotePriority = true,
         patchPerPackage = 0,
         keybox = null,
+        liveSha = null,
+        carrierOmkPresent = false,
+        omkPresent = false,
+        carrierOmkSha = null,
+        omkSha = null,
+        omkConsistent = null,
+        omkCheckMethod = null,
         realRepairTool = null,
         errors = listOf(reason),
     )
+
+    // ------------------------------------------------------------------ OMK 一致性（R-04）
+
+    internal data class OmkStatus(val consistent: Boolean?, val method: String?)
+
+    /**
+     * 纯哈希判定（无 shell，供单测）：
+     *  - 两份都不存在 -> null（无从判定）；
+     *  - 缺一份 -> false；
+     *  - 文件在但 sha 读不到 -> null（不猜）；
+     *  - 否则比较两份 sha。
+     */
+    internal fun omkHashVerdict(
+        carrierPresent: Boolean,
+        carrierSha: String?,
+        omkPresent: Boolean,
+        omkSha: String?,
+    ): Boolean? = when {
+        !carrierPresent && !omkPresent -> null
+        !carrierPresent || !omkPresent -> false
+        carrierSha == null || omkSha == null -> null
+        else -> carrierSha == omkSha
+    }
+
+    /**
+     * 一段 POSIX sh：按顺序找**第一个支持 `keybox check` 的**可执行 xudc 存进 `$X`。
+     * 不能只看“第一个可执行文件”：APK 自带 libxeccli.so 与 /data/adb/xudc 可能一新一旧，
+     * 旧的那个虽然可执行但没有子命令；逐个试 --help 才能用上真正支持校验的那份。
+     */
+    private fun xudcResolveShell(): String = buildString {
+        append("X=\n")
+        append("for x in ")
+        append(shQuote(getKsuDaemonPath())).append(' ')
+        XUDC_CANDIDATES.forEach { append(shQuote(it)).append(' ') }
+        append("; do\n")
+        append("  [ -x \"\$x\" ] || continue\n")
+        append("  if \"\$x\" keybox check --help >/dev/null 2>&1; then X=\"\$x\"; break; fi\n")
+        append("done\n")
+    }
+
+    /**
+     * 判定 OMK 实际文件是否与 carrier 副本一致（R-04）。
+     *
+     *  - 新版 xudc 支持 `keybox check <live> <carrier> <target>` 时采用它的派生校验结论
+     *    （同时覆盖 live → carrier → OMK 三者一致）；
+     *  - 旧版 xudc / 缺文件时兜底：carrier sha == OMK sha，再用现有 keybox 校验规则验证
+     *    carrier 是 EC-only 且链/叶子/私钥配对有效——避免“两个文件同样坏/同样 PKCS#8”
+     *    被单纯哈希相等误判成一致。
+     */
+    private fun resolveOmkConsistency(
+        shell: Shell,
+        carrierPresent: Boolean,
+        carrierSha: String?,
+        omkPresent: Boolean,
+        omkSha: String?,
+        xudcResult: String?,
+    ): OmkStatus = when (xudcResult) {
+        "ok" -> OmkStatus(true, "xudc")
+        "mismatch", "derive-failed", "error" -> OmkStatus(false, "xudc")
+        else -> when (omkHashVerdict(carrierPresent, carrierSha, omkPresent, omkSha)) {
+            false -> OmkStatus(false, "hash")
+            null -> OmkStatus(null, "missing")
+            true -> {
+                val carrierXml = readRootFile(shell, OMK_CARRIER)
+                val valid = carrierXml != null && KeyboxPoolRepository.validateOmkCarrierXml(carrierXml)
+                OmkStatus(valid, if (valid) "hash+validate" else "hash+validate-failed")
+            }
+        }
+    }
+
+    /** 读一个 root-only 文件到内存（只用于本地校验；内容绝不写日志/UI）。 */
+    private fun readRootFile(shell: Shell, path: String): ByteArray? {
+        val out = ArrayList<String>()
+        val err = ArrayList<String>()
+        val ok = runCatching {
+            shell.newJob().add("cat " + shQuote(path) + " 2>/dev/null").to(out, err).exec().isSuccess
+        }.getOrDefault(false)
+        if (!ok || out.isEmpty()) return null
+        return out.joinToString("\n").toByteArray(Charsets.UTF_8)
+    }
 
     /** 让守护进程自己校验现场 keybox */
     private fun validateKeybox(shell: Shell, errors: MutableList<String>): KeyboxReport? {

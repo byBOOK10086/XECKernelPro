@@ -8,9 +8,13 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import me.weishu.kernelsu.data.cloud.CloudLinks
+import me.weishu.kernelsu.data.cloud.KeyboxFeedPolicy
 import me.weishu.kernelsu.ksuApp
+import me.weishu.kernelsu.ui.util.KeyboxGate
 import me.weishu.kernelsu.ui.util.awaitRootShell
 import me.weishu.kernelsu.ui.util.shQuote
 import okhttp3.OkHttpClient
@@ -75,9 +79,12 @@ internal object KeyboxPoolRepository {
     // GitHub 路径全部删掉），只读我们自己的国内镜像。`_scratch/keybox_mirror.py`
     // 把当期 RKP 箱与一份长期有效的旧箱合并后上传到 `/keybox/xec`，客户端不再
     // 接触上游；断网时还有 APK 内置副本和设备上已装的 keybox 兜底。
-    private val sources = listOf(
-        Source("XECKernel Ultra 密钥箱", CloudLinks.KEYBOX_URLS, false),
-    )
+    //
+    // R-09：管理器不再通过明文 HTTP 拉 keybox。`CloudLinks.KEYBOX_URLS` 目前仍是
+    // http:// 镜像地址，`KeyboxFeedPolicy` 会把它们全部拦下并给出明确 Skipped/
+    // 提示；等镜像提供 https:// 后再替换地址即可自动恢复云端拉取。
+    private const val CLOUD_SOURCE_NAME = "XECKernel Ultra 密钥箱"
+    private const val CLOUD_FEED_NAME = "XECKernel Ultra 云端密钥箱"
     private val client = OkHttpClient.Builder()
         .connectTimeout(10, TimeUnit.SECONDS).readTimeout(12, TimeUnit.SECONDS)
         .callTimeout(20, TimeUnit.SECONDS).build()
@@ -278,8 +285,14 @@ internal object KeyboxPoolRepository {
         if (local.isNotEmpty()) {
             notices += "设备内置 keybox：已列出 ${local.size} 份，可直接应用。"
         }
-        // 3) 我们自己的国内镜像（唯一的上游入口，不再碰 GitHub）。
-        for (source in sources) {
+        // 3) 我们自己的国内镜像（唯一的上游入口，不再碰 GitHub）。R-09：只允许 HTTPS；
+        //    HTTP/畸形地址由 KeyboxFeedPolicy 直接拦下并给出说明，绝不发起明文请求。
+        val feed = KeyboxFeedPolicy.select(CloudLinks.KEYBOX_URLS)
+        if (feed.allowed.isEmpty()) {
+            notices += ksuApp.getString((feed.primaryBlock ?: KeyboxFeedPolicy.BlockReason.NO_ENDPOINT).label)
+        } else {
+            feed.blocked.firstOrNull()?.let { notices += ksuApp.getString(it.second.label) }
+            val source = Source(CLOUD_SOURCE_NAME, feed.allowed, false)
             currentCoroutineContext().ensureActive()
             var result: SourceResult? = null
             var lastError: Exception? = null
@@ -299,32 +312,50 @@ internal object KeyboxPoolRepository {
             val outcome = result
             if (outcome == null) {
                 notices += "${source.name}：${reasonOf(lastError)}"
-                continue
-            }
-            outcome.candidates.forEach { candidates.putIfAbsent(it.id, it) }
-            when {
-                outcome.candidates.isNotEmpty() && outcome.rejected > 0 ->
-                    notices += "${source.name}：${outcome.rejected} 份未通过本地校验" +
-                        (outcome.rejectReason?.let { "（$it）" } ?: "") + "。"
-                outcome.candidates.isEmpty() && outcome.empty ->
-                    notices += "${source.name}：镜像当前为空。"
-                outcome.candidates.isEmpty() && outcome.reachable ->
-                    notices += "${source.name}：没有 keybox 通过本地校验" +
-                        (outcome.rejectReason?.let { "（$it）" } ?: "") + "。"
-                else -> Unit
+            } else {
+                outcome.candidates.forEach { candidates.putIfAbsent(it.id, it) }
+                when {
+                    outcome.candidates.isNotEmpty() && outcome.rejected > 0 ->
+                        notices += "${source.name}：${outcome.rejected} 份未通过本地校验" +
+                            (outcome.rejectReason?.let { "（$it）" } ?: "") + "。"
+                    outcome.candidates.isEmpty() && outcome.empty ->
+                        notices += "${source.name}：镜像当前为空。"
+                    outcome.candidates.isEmpty() && outcome.reachable ->
+                        notices += "${source.name}：没有 keybox 通过本地校验" +
+                            (outcome.rejectReason?.let { "（$it）" } ?: "") + "。"
+                    else -> Unit
+                }
             }
         }
         Pool(candidates.values.toList(), notices)
     }
 
     /**
+     * 云端候选拉取结果。`blockReason != null` 表示**策略拦截**（没有任何 HTTPS 源，
+     * 例如当前只有明文 HTTP 镜像），调用方必须把它当作 Skipped 展示/记录，而不是
+     * 静默失败或继续尝试明文拉取（R-09）。
+     */
+    internal data class CloudFetch(
+        val candidates: List<Candidate>,
+        val blockReason: KeyboxFeedPolicy.BlockReason?,
+    )
+
+    /**
      * 只拉云端地址（跳过 APK 内置副本和设备本地 keybox），供启动时的自动更新使用。
      * 每个地址都会尝试并合并去重；单个地址解析失败直接跳过，不抛给调用方。
+     * R-09：非 HTTPS 地址在发起请求前就被 [KeyboxFeedPolicy] 拒绝。
      */
-    internal suspend fun fetchCloudCandidates(): List<Candidate> = withContext(Dispatchers.IO) {
+    internal suspend fun fetchCloudCandidates(): CloudFetch = withContext(Dispatchers.IO) {
+        val selection = KeyboxFeedPolicy.select(CloudLinks.KEYBOX_URLS)
+        if (selection.allowed.isEmpty()) {
+            return@withContext CloudFetch(
+                candidates = emptyList(),
+                blockReason = selection.primaryBlock ?: KeyboxFeedPolicy.BlockReason.NO_ENDPOINT,
+            )
+        }
         val found = LinkedHashMap<String, Candidate>()
-        val source = Source("XECKernel Ultra 云端密钥箱", CloudLinks.KEYBOX_URLS, false)
-        for (url in CloudLinks.KEYBOX_URLS) {
+        val source = Source(CLOUD_FEED_NAME, selection.allowed, false)
+        for (url in selection.allowed) {
             currentCoroutineContext().ensureActive()
             val result = try {
                 fetchOne(source, url)
@@ -335,7 +366,7 @@ internal object KeyboxPoolRepository {
             } ?: continue
             result.candidates.forEach { found.putIfAbsent(it.id, it) }
         }
-        found.values.toList()
+        CloudFetch(found.values.toList(), null)
     }
 
     /** Human-readable reason for a failed source, without echoing any response bytes. */
@@ -632,29 +663,70 @@ internal object KeyboxPoolRepository {
         LiveKeyboxState(managed, sha, omkSha)
     }
 
-    /** Only the explicit Apply action calls this; fetching never obtains root or writes live files. */
+    /**
+     * 对象级写入互斥（R-11）：carrier + OMK 整个事务同一时刻只允许一条路径在写。
+     * 自动更新、手动签发、WebUI、KeyboxPoolDialog 最终都落到 [applyDetailed] /
+     * [applyBytes] / [installOmkCopy]，共享这一把锁。
+     *
+     * 注意：`kotlinx.coroutines.sync.Mutex` 不可重入。公开入口自己拿锁，内部只调用
+     * `*Locked` 私有实现；不要在持锁代码里再调用公开入口。
+     * 跨进程（引擎 `keybox-feed.sh`）的写由引擎侧自己的 `flock` 串行，不在这把锁内。
+     */
+    internal suspend fun <T> withApplyLock(block: suspend () -> T): T = applyMutex.withLock { block() }
+
+    private val applyMutex = Mutex()
+
+    /**
+     * 密钥池「应用」入口（手动）；统一委托给 [applyDetailed]（真实 gate 复核 + 对象锁 +
+     * carrier/OMK 两阶段写入）。拉取列表不会调用这里，也不会获得 root 或写 live 文件。
+     */
     suspend fun apply(context: Context, candidate: Candidate): Boolean =
         applyDetailed(context, candidate) == null
 
     /**
      * 写入两条链路；返回 null 表示成功，否则返回固定失败码供 UI/日志定位：
-     * `stale-candidate`、`carrier:<stage>`（ta-enhanced / carrier 侧）或
-     * `omk:<stage>`（OMK 引擎副本侧）。失败码里不含密钥、证书或命令输出。
+     * `stale-candidate`、`gate:<reason>`（R-06 真实 boot gate 拒绝）、
+     * `carrier:<stage>`（ta-enhanced / carrier 侧）或 `omk:<stage>`（OMK 引擎副本侧）。
+     * 失败码里不含密钥、证书或命令输出。
      *
      * 为什么需要区分阶段：carrier 写成功、OMK 写失败时，若只回一个布尔值，
      * 下一次点击会看到 carrier 哈希已匹配而错误地报“已是最新”，引擎却仍拿着旧箱。
+     *
+     * R-06/R-07：事务内部自己再查一次真实 boot gate（默认 [KeyboxGate.evaluate]，
+     * 单测可注入），任何调用方都无法绕过闸门直接写 carrier/OMK。
+     * R-11：整个事务在 [withApplyLock] 内执行，carrier 与 OMK 不会来自不同箱子。
      */
-    internal suspend fun applyDetailed(context: Context, candidate: Candidate): String? {
+    internal suspend fun applyDetailed(
+        context: Context,
+        candidate: Candidate,
+        gate: suspend () -> KeyboxGate.Evaluation = { KeyboxGate.evaluate() },
+    ): String? = withApplyLock {
+        applyDetailedLocked(context, candidate, gate)
+    }
+
+    private suspend fun applyDetailedLocked(
+        context: Context,
+        candidate: Candidate,
+        gate: suspend () -> KeyboxGate.Evaluation,
+    ): String? {
         if (!candidate.isCurrent()) return "stale-candidate"
+        val verdict = try {
+            gate()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Throwable) {
+            KeyboxGate.Evaluation(KeyboxGate.Verdict.UNKNOWN, detail = "gate probe threw")
+        }
+        if (!verdict.allowed) return verdict.failureCode
         // 两条写入链的格式不同：
         // - `ta-enhanced keybox set-custom`（carrier）只吃 PKCS#8；
         // - OMK 1.3.0 的 keymint 导入器只吃 SEC1（带 named-curve 参数）。
         // 所以 EC-only 版本要算两份，不能拿 PKCS#8 去喂 OMK。
         val ecOnly = ecOnlyXml(candidate.bytes()) ?: candidate.bytes()
-        applyBytes(context, ecOnly)?.let { return "carrier:$it" }
+        applyBytesLocked(context, ecOnly)?.let { return "carrier:$it" }
         val ecOnlySec1 = ecOnlySec1Xml(candidate.bytes()) ?: ecOnly
         // carrier 的 keybox-omk.xml / OMK 真源一起更新，不能只写 live 让旧 EC-only 副本继续生效。
-        installOmkCopy(context, ecOnlySec1)?.let { return "omk:$it" }
+        installOmkCopyLocked(context, ecOnlySec1)?.let { return "omk:$it" }
         return null
     }
 
@@ -693,6 +765,30 @@ internal object KeyboxPoolRepository {
         }
         return normalizeEcPrivateKeySec1(ecOnly).toByteArray(Charsets.UTF_8)
     }
+
+    /**
+     * 校验 carrier 侧 OMK 实际文件（`/data/adb/tricky_store/keybox-omk.xml`）本身是否合格，
+     * 供健康检查在旧版 xudc 不支持 `keybox check` 时做兜底（R-04）。
+     *
+     * 复用候选校验同一套规则：单 `<Keybox>`、恰好一个 EC 条目（无 RSA）、私钥与叶证书
+     * 配对、链签验/Google 根/全链有效期。这样“carrier 与 OMK 哈希相等但两者都是坏文件
+     * （或都是 PKCS#8）”不会被误判成一致。不联网做吊销检查（在线吊销由 ta-enhanced
+     * validate 对 live 箱子负责）。
+     */
+    internal fun validateOmkCarrierXml(raw: ByteArray): Boolean = runCatching {
+        if (raw.isEmpty() || raw.size > MAX_BYTES) return false
+        val root = parse(raw)
+        check(root.name == "AndroidAttestation")
+        val boxes = root.children.filter { it.name == "Keybox" }
+        check(boxes.size == 1)
+        val box = boxes.first()
+        val keys = box.children.filter { it.name == "Key" }
+        check(keys.size == 1)
+        val algorithm = keys.first().attrs["algorithm"].orEmpty().lowercase(java.util.Locale.ROOT)
+        check(algorithm == "ec" || algorithm == "ecdsa")
+        validate(box, "omk", "omk", null)
+        true
+    }.getOrDefault(false)
 
     /**
      * 云端池里的 EC 私钥是 SEC1（`BEGIN EC PRIVATE KEY`），而 `ta-enhanced keybox
@@ -814,7 +910,10 @@ internal object KeyboxPoolRepository {
      * 模板，等于白装。云端池里的长期回退箱（Yurikey58）恰好是 EC+RSA 双条目，
      * 所以写 OMK 前必须把 RSA 条目剥掉。
      */
-    internal suspend fun applyBytes(context: Context, xml: ByteArray): String? = withContext(Dispatchers.IO) {
+    internal suspend fun applyBytes(context: Context, xml: ByteArray): String? =
+        withApplyLock { applyBytesLocked(context, xml) }
+
+    private suspend fun applyBytesLocked(context: Context, xml: ByteArray): String? = withContext(Dispatchers.IO) {
         val shell = awaitRootShell()
         if (!shell.isRoot) return@withContext "no-root"
         val file = runCatching { File.createTempFile("keybox_pool_", ".xml", context.cacheDir) }
@@ -862,7 +961,10 @@ internal object KeyboxPoolRepository {
      * （uid 1017、0600），不是 `/data/adb/tricky_store` 里的副本。这里按 service.sh
      * 同一套原子写/属主规则写，写完立刻生效，不等 15 秒对账。
      */
-    internal suspend fun installOmkCopy(context: Context, xml: ByteArray): String? = withContext(Dispatchers.IO) {
+    internal suspend fun installOmkCopy(context: Context, xml: ByteArray): String? =
+        withApplyLock { installOmkCopyLocked(context, xml) }
+
+    private suspend fun installOmkCopyLocked(context: Context, xml: ByteArray): String? = withContext(Dispatchers.IO) {
         val shell = awaitRootShell()
         if (!shell.isRoot) return@withContext "no-root"
         val file = runCatching { File.createTempFile("keybox_omk_", ".xml", context.cacheDir) }

@@ -14,6 +14,7 @@ import me.weishu.kernelsu.R
 import me.weishu.kernelsu.ui.screen.tools.KeyboxAutoUpdater
 import me.weishu.kernelsu.ui.screen.tools.KeyboxPoolRepository
 import me.weishu.kernelsu.ui.util.KeyboxCloudIssue
+import me.weishu.kernelsu.ui.util.KeyboxGate
 import me.weishu.kernelsu.ui.util.awaitRootShell
 import org.json.JSONObject
 import java.io.ByteArrayInputStream
@@ -27,7 +28,8 @@ import java.util.concurrent.Executors
  *
  * 和 yuri 那套模块面板同构：一个**本地 HTML 面板**负责展示与交互，原生侧只暴露
  * 固定的四个动作（status / fetch / setAuto / logs）。页面没有网络权限，下载和
- * 写入全部由原生侧走 `KeyboxPoolRepository` 的完整校验与 `KeyboxGate` 两道闸。
+ * 写入全部由原生侧走 `KeyboxPoolRepository` 的完整校验、真实 boot gate（`KeyboxGate`）
+ * 与 HTTPS 源策略（`KeyboxFeedPolicy`）；手动签发同样不绕过 boot 锁。
  *
  * 为什么不用模块 webroot：我们的引擎是 xudc 内置树（`/data/adb/ksu/builtin`），
  * 不在 `/data/adb/modules`，管理器不会给它挂 WebUI 入口；把面板放在管理器里
@@ -129,6 +131,8 @@ class KeyboxWebUIActivity : Activity() {
                 .put("message", getString(R.string.keybox_web_latest))
             is KeyboxCloudIssue.Result.Skipped -> JSONObject().put("ok", false)
                 .put("message", getString(result.skip.label))
+            is KeyboxCloudIssue.Result.FeedBlocked -> JSONObject().put("ok", false)
+                .put("message", getString(result.reason.label))
             is KeyboxCloudIssue.Result.Failed -> JSONObject().put("ok", false)
                 .put("message", failureMessage(result.reason))
                 .also { android.util.Log.e("KeyboxWebUI", "issue failed: ${result.reason}") }
@@ -193,18 +197,26 @@ class KeyboxWebUIActivity : Activity() {
         status.put("last", formatEpoch(last.ifEmpty { feed.substringBefore(' ').trim() }))
         status.put("autoEnabled", KeyboxAutoUpdater.isAutoEnabled(this))
         status.put("autoHours", KeyboxAutoUpdater.intervalHours(this))
+        status.put("autoOutcome", KeyboxAutoUpdater.lastOutcome(this) ?: "—")
+        runCatching { kotlinx.coroutines.runBlocking { KeyboxGate.evaluate() } }.getOrNull()?.let { gate ->
+            status.put("gate", gate.verdict.name)
+        }
         return status
     }
 
     private fun logs(): String {
-        val shell = runCatching { kotlinx.coroutines.runBlocking { awaitRootShell() } }.getOrNull() ?: return ""
-        return runCatching {
+        // R-07：自动更新被真实 boot gate / HTTPS 源策略拦下时，结果落在 lastOutcome；
+        // WebUI 的日志框必须能看到，不能只留在 logcat。
+        val auto = KeyboxAutoUpdater.lastOutcome(this)?.let { "auto: $it" }
+        val shell = runCatching { kotlinx.coroutines.runBlocking { awaitRootShell() } }.getOrNull()
+        val shellLogs = if (shell == null) "" else runCatching {
             ShellUtils.fastCmd(
                 shell,
                 "tail -n 120 /data/adb/tricky_store/.engine.log 2>/dev/null | " +
                     "grep -E 'keybox|feed|gate' | tail -n 25",
             )
         }.getOrDefault("")
+        return listOfNotNull(auto, shellLogs.takeIf { it.isNotBlank() }).joinToString("\n")
     }
 
     private fun feedText(raw: String): String {

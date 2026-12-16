@@ -8,7 +8,14 @@ import java.security.Signature
 import java.security.cert.CertificateFactory
 import java.security.cert.X509Certificate
 import java.security.spec.PKCS8EncodedKeySpec
+import java.util.Collections
+import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import me.weishu.kernelsu.ui.util.KeyboxGate
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -263,6 +270,110 @@ class KeyboxPoolRepositoryTest {
             KeyboxPoolRepository.applyDetailed(RuntimeEnvironment.getApplication(), candidate)
         }
         assertEquals("stale-candidate", failure)
+    }
+
+    @Test
+    fun blockedBootGateFailsBeforeAnyWrite() {
+        val now = System.currentTimeMillis()
+        val candidate = KeyboxPoolRepository.Candidate(
+            id = "blocked",
+            source = "test",
+            sourceUrl = "asset://test",
+            fetchedAt = now,
+            sourceModifiedAt = null,
+            validFrom = now - 1_000L,
+            expiresAt = now + 86_400_000L,
+            keyCount = 1,
+            xml = ByteArray(0),
+        )
+        val app = RuntimeEnvironment.getApplication()
+        listOf(
+            KeyboxGate.Evaluation(KeyboxGate.Verdict.BLOCKED_TRUE_LOCKED) to "gate:locked",
+            KeyboxGate.Evaluation(KeyboxGate.Verdict.BLOCKED_SPOOF) to "gate:spoof",
+            KeyboxGate.Evaluation(KeyboxGate.Verdict.UNKNOWN, noRoot = true) to "gate:no-root",
+            KeyboxGate.Evaluation(KeyboxGate.Verdict.UNKNOWN) to "gate:unknown",
+        ).forEach { (evaluation, expected) ->
+            val failure = runBlocking {
+                KeyboxPoolRepository.applyDetailed(app, candidate) { evaluation }
+            }
+            assertEquals(expected, failure)
+        }
+        // 闸门探测本身抛异常也必须失败关闭，且不落到普通写入失败。
+        val thrown = runBlocking {
+            KeyboxPoolRepository.applyDetailed(app, candidate) { error("gate probe exploded") }
+        }
+        assertEquals("gate:unknown", thrown)
+    }
+
+    @Test
+    fun applyLockSerializesConcurrentTransactions() = runBlocking {
+        // R-11: 自动/手动/WebUI 共享同一把对象锁；并发进入时事务必须串行执行，
+        // 否则 carrier 与 OMK 可能来自不同箱子。
+        val active = AtomicInteger(0)
+        val maxActive = AtomicInteger(0)
+        val order = Collections.synchronizedList(mutableListOf<Int>())
+        val jobs = (1..3).map { index ->
+            launch(Dispatchers.Default, start = CoroutineStart.UNDISPATCHED) {
+                KeyboxPoolRepository.withApplyLock {
+                    val current = active.incrementAndGet()
+                    maxActive.updateAndGet { maxOf(it, current) }
+                    order += index
+                    delay(40)
+                    active.decrementAndGet()
+                }
+            }
+        }
+        jobs.forEach { it.join() }
+        assertEquals(1, maxActive.get())
+        assertEquals(listOf(1, 2, 3), order.toList())
+    }
+
+    @Test
+    fun applyDetailedSerializesGateCheckAndTransaction() = runBlocking {
+        // R-11 + R-06：applyDetailed 必须先拿对象锁再查 gate / 进入写入事务，
+        // 这样两个并发 apply 不会同时做“查闸门 → 写 carrier → 写 OMK”。
+        val now = System.currentTimeMillis()
+        val candidate = KeyboxPoolRepository.Candidate(
+            id = "concurrent",
+            source = "test",
+            sourceUrl = "asset://test",
+            fetchedAt = now,
+            sourceModifiedAt = null,
+            validFrom = now - 1_000L,
+            expiresAt = now + 86_400_000L,
+            keyCount = 1,
+            xml = ByteArray(0),
+        )
+        val app = RuntimeEnvironment.getApplication()
+        val active = AtomicInteger(0)
+        val maxActive = AtomicInteger(0)
+        val jobs = (1..2).map {
+            launch(Dispatchers.Default, start = CoroutineStart.UNDISPATCHED) {
+                KeyboxPoolRepository.applyDetailed(app, candidate) {
+                    val current = active.incrementAndGet()
+                    maxActive.updateAndGet { maxOf(it, current) }
+                    delay(40)
+                    active.decrementAndGet()
+                    KeyboxGate.Evaluation(KeyboxGate.Verdict.BLOCKED_TRUE_LOCKED)
+                }
+            }
+        }
+        jobs.forEach { it.join() }
+        assertEquals(1, maxActive.get())
+    }
+
+    @Test
+    fun omkCarrierValidationRequiresEcOnlyValidBox() {
+        val fixture = omkFixture()
+        assumeTrue("repository keybox-omk.xml fixture not found", fixture != null)
+        assertTrue(
+            "bundled EC-only OMK carrier must validate",
+            KeyboxPoolRepository.validateOmkCarrierXml(fixture!!.readBytes()),
+        )
+        // 双钥（EC+RSA）箱不能当成 OMK carrier；空/损坏输入不能通过。
+        assertFalse(KeyboxPoolRepository.validateOmkCarrierXml(bundledKeybox()))
+        assertFalse(KeyboxPoolRepository.validateOmkCarrierXml(ByteArray(0)))
+        assertFalse(KeyboxPoolRepository.validateOmkCarrierXml("<AndroidAttestation/>".toByteArray()))
     }
 
     @Test

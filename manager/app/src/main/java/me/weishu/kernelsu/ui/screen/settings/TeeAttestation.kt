@@ -1,10 +1,13 @@
 package me.weishu.kernelsu.ui.screen.settings
 
 import android.os.Build
+import android.os.SystemClock
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.security.keystore.StrongBoxUnavailableException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.security.KeyPairGenerator
 import java.security.KeyStore
@@ -12,11 +15,45 @@ import java.security.SecureRandom
 import java.security.cert.X509Certificate
 import java.security.spec.ECGenParameterSpec
 
-/** 现场取硬件证明：生成带 attestation challenge 的密钥，解析证书里的 KeyDescription。 */
+/**
+ * 现场取硬件证明：生成带 attestation challenge 的密钥，解析证书里的 KeyDescription。
+ *
+ * 首页健康度（R-08）需要把「一次真实验证」纳入判断，但每次 Home 刷新都去 KeyStore
+ * 生成/删除密钥会明显拖慢刷新并反复打扰 KeyMint；因此提供 [probeCached]：进程内缓存
+ * 90 秒，手动诊断（设置页按钮）仍走 [probe] 强制取最新结果并刷新缓存。
+ */
 object TeeAttestation {
 
     private const val ALIAS = "xec_tee_probe"
     private const val KEY_DESCRIPTION_OID = "1.3.6.1.4.1.11129.2.1.17"
+    internal const val CACHE_TTL_MS = 90_000L
+
+    /** 进程内证明结果缓存（纯逻辑，便于单测 TTL 与时钟回退）。 */
+    internal class AttestationCache(private val ttlMs: Long = CACHE_TTL_MS) {
+        private var cached: Result? = null
+        private var cachedAtMs: Long = 0L
+
+        @Synchronized
+        fun get(nowMs: Long): Result? {
+            val value = cached ?: return null
+            return value.takeIf { nowMs - cachedAtMs in 0..ttlMs }
+        }
+
+        @Synchronized
+        fun put(nowMs: Long, value: Result) {
+            cached = value
+            cachedAtMs = nowMs
+        }
+
+        @Synchronized
+        fun clear() {
+            cached = null
+            cachedAtMs = 0L
+        }
+    }
+
+    private val cache = AttestationCache(CACHE_TTL_MS)
+    private val probeLock = Mutex()
 
     /** KeyDescription 的 SecurityLevel 枚举。 */
     object Level {
@@ -68,14 +105,32 @@ object TeeAttestation {
     }
 
     /**
-     * 现场要一张硬件证明。TEE（EC）先试；TEE 不可用再试 StrongBox —— 有些机器把
-     * 两类密钥库挂在不同的 KeyMint 实例上，一个坏另一个还好。
+     * 现场要一张硬件证明（强制取最新结果并更新缓存）。TEE（EC）先试；TEE 不可用再试
+     * StrongBox —— 有些机器把两类密钥库挂在不同的 KeyMint 实例上，一个坏另一个还好。
      */
     suspend fun probe(): Result = withContext(Dispatchers.IO) {
+        probeLock.withLock {
+            probeFresh().also { cache.put(SystemClock.elapsedRealtime(), it) }
+        }
+    }
+
+    /**
+     * 健康度刷新用的缓存探针：90 秒内直接复用上一次证明结果，过期后才重新挑战。
+     * 并发调用由 [probeLock] 合并，避免 Home 多次刷新同时生成密钥。
+     */
+    suspend fun probeCached(): Result = withContext(Dispatchers.IO) {
+        cache.get(SystemClock.elapsedRealtime())?.let { return@withContext it }
+        probeLock.withLock {
+            cache.get(SystemClock.elapsedRealtime())?.let { return@withLock it }
+            probeFresh().also { cache.put(SystemClock.elapsedRealtime(), it) }
+        }
+    }
+
+    private fun probeFresh(): Result {
         val tee = tryProbe(strongBox = false)
-        if (tee.ok) return@withContext tee
+        if (tee.ok) return tee
         val sb = tryProbe(strongBox = true)
-        when {
+        return when {
             sb.ok -> sb
             // 两次都失败：把 TEE 的报错留下（StrongBox 多半只是"这台机器没有"）。
             tee.error?.contains("StrongBox", ignoreCase = true) == true -> sb
