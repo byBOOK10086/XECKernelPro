@@ -58,7 +58,7 @@
 - **manager**：`.\gradlew.bat :app:testDebugUnitTest :app:lintRelease --offline` → **BUILD SUCCESSFUL**；**132 tests, 0 failed**；lintRelease 0 error（2 个既有 `UseKtx` warning，基线外但非阻断；baseline 内 113 errors/257 warnings/2 hints 仍过滤）。
 - **Python host 套件**：`userspace/ksud/tests` 29 OK；`scripts/test_tee_reliability.py` 24 OK（1 skip：本机无 native flock）；`check_keybox_freshness.py` 通过（含 `keybox-omk.xml` 门禁，1380 天）；`tests/module-archive` 7/7、`tests/module-config` 1/1。
 - **守卫**：`check_workflows.py`（18）、`check_server_secrets.py`（514 文件）、`check_network_security.py`、`check_no_kpm.py`、`check_detection_strings.py`、`check_license_matrix.py`、`check_package_identity.py`、`check_ghostlock_profiles.py`、`check_version_monotonic.py`、`test_release_identity.py` 全部通过；`git diff --check` 干净。
-- **发布**：`v31467`（详见 README 与 Release 页面）；CI/官网验证记录在本轮发布完成后补记。
+- **发布**：`v31467-321d0897`（release id `484309687`，13 资产，APK 24,860,172 B / sha256 `5d3f360a…fe5eb`，`versionCode=31467`）；`Build XECKernelPro` run `49724445164` **27/27 jobs 成功**（含 `host-rust-tests`、module-archive/module-config、lintRelease、8 KMI digest 构建、release）；`host-kernel-tests` 随分支推送运行。默认分支已切换为 `codex/next-31455`。
 
 ## 5. 明确未闭环 / 需要你侧或设备
 
