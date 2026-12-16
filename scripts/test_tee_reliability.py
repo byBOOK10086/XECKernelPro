@@ -19,7 +19,7 @@ class CarrierTests(unittest.TestCase):
         self.root = Path(self.tmp.name)
         for name in ['runtime', 'module', 'proc', 'mirror']:
             (self.root / name).mkdir()
-        for name in ['keybox-feed.sh', 'injection-status.sh']:
+        for name in ['keybox-feed.sh', 'engineconf.sh', 'injection-status.sh']:
             self.write(name, (CARRIER / name).read_text(encoding='utf-8'))
         self.write('runtime/keybox.xml', '<AndroidAttestation>old</AndroidAttestation>')
         self.write('module/keybox.xml', '<AndroidAttestation>old</AndroidAttestation>')
@@ -49,10 +49,27 @@ _keybox_health_line() { echo '1 2 google_rkp'; }
 _mirror_keybox_unlocked() { cp "$RUNTIME/keybox.xml" "$FIXTURE/mirror/keybox.xml"; }
 feed_download() { echo "$1" >> "$FIXTURE/requests"; cp "$FIXTURE/candidate" "$2"; }
 XEC_KEYBOX_FEEDS='https://first.invalid/feed https://second.invalid/feed'
+unset XEC_KEYBOX_HTTP_HOSTS XEC_KEYBOX_FEED
 ''' + setup + '\n' + action + '\n')
 
     def status(self):
         return (self.root / 'runtime/.keybox-feed.status').read_text().strip().split(' ', 1)[1]
+
+    def url_allowed(self, url, hosts=''):
+        """Run the real `_xec_url_allowed` parser against one URL/host list."""
+        script = (
+            '. "$FIXTURE/keybox-feed.sh"\n'
+            'if _xec_url_allowed "$1"; then echo allow; else echo deny; fi\n'
+        )
+        result = subprocess.run(
+            [BASH, '-c', script, 'bash', url],
+            env=dict(os.environ, FIXTURE=self.root.as_posix(), XEC_KEYBOX_HTTP_HOSTS=hosts),
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return result.stdout.strip()
 
     def test_http_blocked(self):
         self.assertNotEqual(self.feed("XEC_KEYBOX_FEEDS='http://first.invalid/feed'").returncode, 0)
@@ -60,6 +77,142 @@ XEC_KEYBOX_FEEDS='https://first.invalid/feed https://second.invalid/feed'
         # 现在报 blocked-no-allowed-source（旧文案 blocked-no-https-source 已不再出现）。
         self.assertEqual(self.status(), 'blocked-no-allowed-source')
         self.assertFalse((self.root / 'requests').exists())
+
+    def test_engineconf_ships_empty_feed_and_http_hosts(self):
+        # R-09 第二版：默认不联网；明文 HTTP 只在用户显式同时配置 feeds 与 hosts
+        # 后才可能放行，不能随包默认指向国内镜像。
+        result = self.run_shell(r'''
+unset XEC_KEYBOX_FEEDS XEC_KEYBOX_FEED XEC_KEYBOX_HTTP_HOSTS
+MODPATH="$FIXTURE/module"
+. "$MODPATH/engineconf.sh"
+printf 'feeds=[%s]\nhosts=[%s]\n' "$XEC_KEYBOX_FEEDS" "$XEC_KEYBOX_HTTP_HOSTS"
+''')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('feeds=[]', result.stdout)
+        self.assertIn('hosts=[]', result.stdout)
+
+    def test_default_feed_disabled(self):
+        result = self.feed("XEC_KEYBOX_FEEDS=''")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(self.status(), 'blocked-no-allowed-source')
+        self.assertFalse((self.root / 'requests').exists())
+
+    def test_default_http_hosts_do_not_allow_http_feed(self):
+        result = self.feed("XEC_KEYBOX_FEEDS='http://42.193.123.248:5244/feed'")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(self.status(), 'blocked-no-allowed-source')
+        self.assertFalse((self.root / 'requests').exists())
+
+    def test_explicit_http_opt_in_allows_exact_host_only(self):
+        result = self.feed(
+            "XEC_KEYBOX_FEEDS='http://42.193.123.248:5244/feed'\n"
+            "XEC_KEYBOX_HTTP_HOSTS='42.193.123.248'"
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.status(), 'installed-runtime-unconfirmed')
+        self.assertEqual(
+            (self.root / 'requests').read_text().splitlines(),
+            ['http://42.193.123.248:5244/feed'],
+        )
+
+    def test_userinfo_feed_url_blocked_even_with_host_opt_in(self):
+        # `_host=${_host%%:*}` 时代这个 URL 会被截成白名单主机从而绕过检查。
+        result = self.feed(
+            "XEC_KEYBOX_FEEDS='http://42.193.123.248:5244@evil.example/feed'\n"
+            "XEC_KEYBOX_HTTP_HOSTS='42.193.123.248'"
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(self.status(), 'blocked-no-allowed-source')
+        self.assertFalse((self.root / 'requests').exists())
+
+    def test_explicit_https_feed_still_allowed(self):
+        result = self.feed("XEC_KEYBOX_FEEDS='HTTPS://first.invalid/feed'")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.status(), 'installed-runtime-unconfirmed')
+
+    def test_url_parser_rejects_userinfo_and_malformed_forms(self):
+        hosts = '42.193.123.248'
+        for url in [
+            'http://42.193.123.248:5244@evil.example/feed',
+            'http://evil.example@42.193.123.248:5244/feed',
+            'http://user:pass@42.193.123.248:5244/feed',
+            'HTTP://42.193.123.248:5244@evil.example/feed',
+            'http://42.193.123.248%40evil.example/feed',
+            'http://42.193.123.248.evil.example/feed',
+            'http://42.193.123.248:abc/feed',
+            'http://42.193.123.248:/feed',
+            'http://42.193.123.248:0/feed',
+            'http://42.193.123.248:65536/feed',
+            'http://42.193.123.248:5244:80/feed',
+            'http://42.193.123.248:5244\\@evil.example/feed',
+            ' http://42.193.123.248:5244/feed',
+            'http://42.193.123.248:5244/feed ',
+            'http://42.193.123.248:5244/feed\t',
+            'ftp://42.193.123.248/feed',
+            'http:/42.193.123.248/feed',
+            '//42.193.123.248/feed',
+            'http:///feed',
+            'http://',
+        ]:
+            self.assertEqual(self.url_allowed(url, hosts), 'deny', url)
+        for url in [
+            'https://user@example.com/feed',
+            'HTTPS://user:pass@example.com/feed',
+            'https://example.com:bad/feed',
+            'https://example.com:/feed',
+            'https://example.com:99999/feed',
+            'https://example.com:443:80/feed',
+            ' https://example.com/feed',
+            'ftp://example.com/feed',
+            'https://exa mple.com/feed',
+            'https://[::1/feed',
+        ]:
+            self.assertEqual(self.url_allowed(url, ''), 'deny', url)
+
+    def test_url_parser_allows_valid_uppercase_and_whitelisted(self):
+        hosts = '42.193.123.248'
+        for url in [
+            'https://example.com/feed',
+            'HTTPS://Example.COM/feed?x=1',
+            'http://42.193.123.248:5244/feed',
+            'HTTP://42.193.123.248:5244/feed',
+            'http://42.193.123.248/feed',
+            'http://42.193.123.248:65535/feed',
+            'http://42.193.123.248:5244/feed?x=a@b',
+            'http://42.193.123.248:5244/feed#frag',
+        ]:
+            self.assertEqual(self.url_allowed(url, hosts), 'allow', url)
+        # Bare whitelist host accepts any valid port; host match is exact and
+        # case-insensitive (never a suffix/prefix of the URL authority).
+        self.assertEqual(
+            self.url_allowed('http://mirror.example.com:8080/feed', 'Mirror.Example.COM'),
+            'allow',
+        )
+        self.assertEqual(
+            self.url_allowed('HTTP://MIRROR.EXAMPLE.COM/feed', 'mirror.example.com'),
+            'allow',
+        )
+        self.assertEqual(
+            self.url_allowed('http://mirror.example.com.evil.example/feed', 'mirror.example.com'),
+            'deny',
+        )
+        # host:port whitelist entry pins the port.
+        self.assertEqual(
+            self.url_allowed('http://mirror.example.com:8080/feed', 'mirror.example.com:8080'),
+            'allow',
+        )
+        self.assertEqual(
+            self.url_allowed('http://mirror.example.com:8081/feed', 'mirror.example.com:8080'),
+            'deny',
+        )
+        self.assertEqual(
+            self.url_allowed('http://mirror.example.com/feed', 'mirror.example.com:8080'),
+            'deny',
+        )
+        # no HTTP host configured -> HTTP denied, HTTPS still syntactically allowed.
+        self.assertEqual(self.url_allowed('http://42.193.123.248:5244/feed', ''), 'deny')
+        self.assertEqual(self.url_allowed('https://example.com/feed', ''), 'allow')
+        self.assertEqual(self.url_allowed('http://[::1]:8080/feed', '[::1]:8080'), 'allow')
 
     def test_custom_survives_failed_health(self):
         self.write('runtime/keybox.xml', 'user-file')

@@ -62,6 +62,34 @@ mirror_keybox() (
     _mirror_keybox_unlocked
 )
 
+# 换箱后镜像失败时的回滚：恢复旧 live、旧 ownership/stamp 文件，再从旧 live
+# 重新派生并镜像 OMK。$1=live，$2=旧 live 备份（可能不存在），$3=旧 installed
+# 备份（可能不存在），$4=旧 .keybox_selected 备份（可能不存在）。
+_xec_rollback_live() {
+    local live="$1" prev="$2" installed_prev="$3" selected_prev="$4" restore="$RUNTIME/.keybox.restore.$$"
+    if [ -f "$prev" ]; then
+        cp -f "$prev" "$restore" 2>/dev/null && chmod 644 "$restore" 2>/dev/null && \
+            mv -f "$restore" "$live" 2>/dev/null || rm -f "$restore" 2>/dev/null
+    else
+        rm -f "$live" 2>/dev/null
+    fi
+    if [ -f "$installed_prev" ]; then
+        cp -f "$installed_prev" "$RUNTIME/.keybox_feed.installed" 2>/dev/null
+    else
+        rm -f "$RUNTIME/.keybox_feed.installed" 2>/dev/null
+    fi
+    if [ -f "$selected_prev" ]; then
+        cp -f "$selected_prev" "$RUNTIME/.keybox_selected" 2>/dev/null
+    else
+        rm -f "$RUNTIME/.keybox_selected" 2>/dev/null
+    fi
+    if command -v _mirror_keybox_unlocked >/dev/null 2>&1; then
+        _mirror_keybox_unlocked >/dev/null 2>&1 || \
+            log_line "WARN keybox: rollback mirror also failed; the next tick will retry"
+    fi
+    return 0
+}
+
 # The validator emits formatted JSON. Require every entry to be valid, private-key
 # matched and Google-rooted, not just any matching text in a failed report.
 feed_validate() {
@@ -77,27 +105,150 @@ feed_validate() {
     ' "$report"
 }
 
-# 允许的下载源：HTTPS 一律可以；明文 HTTP 只放行"我们自己的国内镜像"白名单主机
-# （XEC_KEYBOX_HTTP_HOSTS，默认 42.193.123.248）。上游 GitHub 永远不走明文。
-# 2026-11-29：用户确认没有可用的 HTTPS 源，而"当日换箱"是防过期最有效的一环，
-# 所以对自有镜像放开 HTTP；接受的代价是能改包的中人最多塞进另一份**通过完整
-# 校验**的箱子（链验签/全链有效期/私钥匹配/Google 根/未吊销/剩余 >= KEYBOX_FEED_MIN_DAYS），
-# 且不会降级、不会覆盖用户自管箱子。要彻底关掉联网，把 XEC_KEYBOX_FEEDS 设为空。
-_xec_url_allowed() {
-    local _url="$1" _host
+# 允许的下载源（R-09，2026-12-16 第二版审计）：
+#   * 默认**不联网**：XEC_KEYBOX_FEEDS / XEC_KEYBOX_HTTP_HOSTS 都为空（engineconf.sh）。
+#   * HTTPS/HTTP 都必须先通过严格 URL 解析：仅 http/https scheme；authority 不含
+#     userinfo（`@`）、空白/控制字符/反斜杠；端口必须是 1..65535 的十进制数字；
+#     不允许畸形主机、`host:port@evil`、`host.evil` 之类。
+#   * HTTPS 源在用户显式设置 XEC_KEYBOX_FEEDS 后放行（任意合法主机）。
+#   * 明文 HTTP 仅当用户**同时**显式设置了 XEC_KEYBOX_FEEDS 和
+#     XEC_KEYBOX_HTTP_HOSTS，且 URL 主机与白名单精确匹配（大小写不敏感；
+#     白名单项可写 `host`（允许任意合法端口）或 `host:port`（端口必须一致））。
+# 不再使用 `_host=${_url#http://}; _host=${_host%%/*}; _host=${_host%%:*}` 这类
+# 字符串截断：`http://42.193.123.248:5244@evil.example/...` 会被截成白名单主机。
+# 背景：用户确认没有可用的 HTTPS 源时曾放开明文；但明文下载无签名/清单信任根，
+# 能改包的中人最多塞进另一份**通过完整校验**的箱子（换设备身份/降级 RPK），
+# 所以现在默认关闭，改为显式 opt-in 实验能力。要彻底关掉联网：保持默认即可。
+_xec_parse_url() {
+    _XEC_URL_SCHEME=
+    _XEC_URL_HOST=
+    _XEC_URL_PORT=
+    local _url="$1" _rest _auth _host _port _tail _inside _pnum _bracketed=0
+    [ -n "$_url" ] || return 1
+    # 只允许可打印 ASCII；空格、控制字符、非 ASCII、反斜杠一律拒绝。
+    # 两个字符类都写：`[!\ -~]` 在 C locale 是精确 ASCII 范围，`[![:print:]]`
+    # 在部分 locale/壳下语义更稳定；任一命中即拒，避免非 ASCII 主机名混入。
     case "$_url" in
-        https://*) return 0 ;;
-        http://*)
-            _host=${_url#http://}
-            _host=${_host%%/*}
-            _host=${_host%%:*}
-            case " ${XEC_KEYBOX_HTTP_HOSTS:-} " in
-                *" $_host "*) return 0 ;;
+        *[!\ -~]*|*[![:print:]]*|*' '*|*\\*) return 1 ;;
+    esac
+    case "$_url" in
+        [Hh][Tt][Tt][Pp][Ss]://*) _XEC_URL_SCHEME=https ;;
+        [Hh][Tt][Tt][Pp]://*) _XEC_URL_SCHEME=http ;;
+        *) return 1 ;;
+    esac
+    _rest=${_url#*://}
+    _auth=${_rest%%[/?#]*}
+    [ -n "$_auth" ] || return 1
+    # userinfo 一律拒绝：`user@host`、`host:port@evil` 都会走到这里。
+    case "$_auth" in
+        *@*) return 1 ;;
+    esac
+    case "$_auth" in
+        \[*)
+            _bracketed=1
+            _inside=${_auth#\[}
+            [ "${_inside#*"]"}" != "$_inside" ] || return 1
+            _host=${_inside%%"]"*}
+            _tail=${_inside#*"]"}
+            [ -n "$_host" ] || return 1
+            case "$_host" in
+                *[!0-9A-Fa-f:.]*) return 1 ;;
             esac
-            return 1
+            case "$_host" in
+                *:*) : ;;
+                *) return 1 ;;
+            esac
+            case "$_tail" in
+                '') _port= ;;
+                :*) _port=${_tail#:}; [ -n "$_port" ] || return 1 ;;
+                *) return 1 ;;
+            esac
+            ;;
+        *"["*|*"]"*) return 1 ;;
+        *:*)
+            _host=${_auth%%:*}
+            _port=${_auth#*:}
+            [ -n "$_port" ] || return 1
+            case "$_port" in
+                *:*) return 1 ;;
+            esac
+            ;;
+        *)
+            _host=$_auth
+            _port=
             ;;
     esac
-    return 1
+    [ -n "$_host" ] || return 1
+    if [ "$_bracketed" = 0 ]; then
+        case "$_host" in
+            *[!A-Za-z0-9._-]*|.*|*.|-*|*-|*..*|*:*) return 1 ;;
+        esac
+    fi
+    _XEC_URL_HOST=$_host
+    _XEC_URL_PORT=
+    if [ -n "$_port" ]; then
+        case "$_port" in
+            *[!0-9]*) return 1 ;;
+        esac
+        _pnum=${_port#"${_port%%[!0]*}"}
+        [ -n "$_pnum" ] || return 1
+        [ "${#_pnum}" -le 5 ] || return 1
+        [ "$_pnum" -ge 1 ] && [ "$_pnum" -le 65535 ] || return 1
+        _XEC_URL_PORT=$_pnum
+    fi
+    return 0
+}
+
+_xec_url_allowed() {
+    local _url="$1"
+    _xec_parse_url "$_url" || return 1
+    [ "$_XEC_URL_SCHEME" = "https" ] && return 0
+    [ -n "${XEC_KEYBOX_HTTP_HOSTS:-}" ] || return 1
+    # 子 shell + `set -f`：白名单按空白分词，但绝不让 `*`/`?` 在宿主机目录里
+    # 做 pathname 展开（否则 `XEC_KEYBOX_HTTP_HOSTS='*'` 之类配置可能意外命中）。
+    (
+        set -f
+        local _entry _ehost _eport _einside _etail _ep _host_lc _ehost_lc
+        _host_lc=$(printf '%s' "$_XEC_URL_HOST" | tr 'A-Z' 'a-z')
+        for _entry in ${XEC_KEYBOX_HTTP_HOSTS:-}; do
+            _ehost=; _eport=
+            case "$_entry" in
+                \[*)
+                    _einside=${_entry#\[}
+                    [ "${_einside#*"]"}" != "$_einside" ] || continue
+                    _ehost=${_einside%%"]"*}
+                    _etail=${_einside#*"]"}
+                    case "$_etail" in
+                        '') _eport= ;;
+                        :*) _eport=${_etail#:} ;;
+                        *) continue ;;
+                    esac
+                    ;;
+                *"["*|*"]"*|*@*) continue ;;
+                *:*)
+                    _ehost=${_entry%%:*}
+                    _eport=${_entry#*:}
+                    case "$_eport" in *:*) continue ;; esac
+                    ;;
+                *)
+                    _ehost=$_entry
+                    ;;
+            esac
+            [ -n "$_ehost" ] || continue
+            _ehost_lc=$(printf '%s' "$_ehost" | tr 'A-Z' 'a-z')
+            [ "$_host_lc" = "$_ehost_lc" ] || continue
+            if [ -n "$_eport" ]; then
+                case "$_eport" in *[!0-9]*) continue ;; esac
+                _ep=${_eport#"${_eport%%[!0]*}"}
+                [ -n "$_ep" ] || continue
+                [ "${#_ep}" -le 5 ] || continue
+                [ "$_ep" -ge 1 ] && [ "$_ep" -le 65535 ] || continue
+                [ "$_XEC_URL_PORT" = "$_ep" ] || continue
+            fi
+            return 0
+        done
+        return 1
+    )
 }
 
 feed_download() {
@@ -109,7 +260,7 @@ feed_download() {
     fi
     command -v curl >/dev/null 2>&1 || return 1
     case "$1" in
-        https://*)
+        [Hh][Tt][Tt][Pp][Ss]://*)
             curl -fsSL --proto '=https' --proto-redir '=https' --connect-timeout 10 \
                 --max-time 30 --max-filesize 1048576 -o "$2" "$1" 2>/dev/null
             ;;
@@ -612,8 +763,16 @@ select_keybox_from_pool() (
     if cmp -s "$work/candidate.xml" "$live" 2>/dev/null; then
         _keybox_stamp_write "$_sha" "$pick_days" "$pick_root" "$pick_role" "pool" "$pool_sha"
         log_line "INFO keybox: bundled box #$pick_index already live (sha=$_short role=$pick_role days=$pick_days root=$pick_root serial=$pick_serial)"
+        # 现场已是目标箱子：仍要确保 OMK 副本跟 live 一致（陈旧 runtime OMK 可能
+        # 是上一轮失败留下的）；在锁内重跑一次派生/镜像，代价是一次读+比较。
+        if command -v _mirror_keybox_unlocked >/dev/null 2>&1; then
+            _mirror_keybox_unlocked || log_line "WARN keybox: selected box is live but the engine mirror did not update; retrying on the next tick"
+        fi
         return 0
     fi
+    cp -p "$live" "$work/keybox.prev" 2>/dev/null
+    [ -f "$RUNTIME/.keybox_feed.installed" ] && cp -p "$RUNTIME/.keybox_feed.installed" "$work/installed.prev" 2>/dev/null
+    [ -f "$RUNTIME/.keybox_selected" ] && cp -p "$RUNTIME/.keybox_selected" "$work/selected.prev" 2>/dev/null
     cp -f "$work/candidate.xml" "$work/keybox.new" 2>/dev/null || return 1
     chmod 644 "$work/keybox.new" 2>/dev/null
     if ! mv -f "$work/keybox.new" "$live" 2>/dev/null; then
@@ -625,7 +784,11 @@ select_keybox_from_pool() (
     printf '%s\n' "$_sha" > "$RUNTIME/.keybox_feed.installed" 2>/dev/null
     log_line "INFO keybox: selected bundled box #$pick_index (sha=$_short role=$pick_role days=$pick_days root=$pick_root serial=$pick_serial)"
     if command -v _mirror_keybox_unlocked >/dev/null 2>&1; then
-        _mirror_keybox_unlocked || log_line "WARN keybox: selected box is live but the engine mirror did not update; retrying on the next tick"
+        if ! _mirror_keybox_unlocked; then
+            log_line "ERROR keybox: selected box mirror failed; restoring the previous live box"
+            _xec_rollback_live "$live" "$work/keybox.prev" "$work/installed.prev" "$work/selected.prev"
+            return 1
+        fi
     fi
     return 0
 )
@@ -647,7 +810,7 @@ install_last_box_from_pool() (
     keybox_lock || return 1
     feed_recover || return 1
     local live="$RUNTIME/keybox.xml" pool="$MODPATH/keybox.xml"
-    local live_sha pool_sha ship_sha boxes tmp now
+    local live_sha pool_sha ship_sha boxes tmp now work
     [ ! -f "$RUNTIME/.keybox-user-managed" ] || return 0
     [ -f "$live" ] || return 1
     boxes=$(grep -c '<Keybox' "$live" 2>/dev/null)
@@ -662,6 +825,9 @@ install_last_box_from_pool() (
             *) return 0 ;;
         esac
     fi
+    work=$(mktemp -d "$RUNTIME/.keybox-last.XXXXXX" 2>/dev/null) || work="$RUNTIME/.keybox-last.$$"
+    mkdir -p "$work" 2>/dev/null || return 1
+    trap 'rm -rf "$work"' EXIT
     tmp="$RUNTIME/.keybox-last.$$.xml"
     awk '
         /^[[:space:]]*<Keybox/ { inbox = 1; block = $0 "\n"; next }
@@ -680,11 +846,20 @@ install_last_box_from_pool() (
         }
     ' "$live" > "$tmp" 2>/dev/null || { rm -f "$tmp"; log_line "WARN keybox: could not split the last box from the live pool"; return 1; }
     chmod 644 "$tmp" 2>/dev/null
+    cp -p "$live" "$work/keybox.prev" 2>/dev/null
+    [ -f "$RUNTIME/.keybox_feed.installed" ] && cp -p "$RUNTIME/.keybox_feed.installed" "$work/installed.prev" 2>/dev/null
+    [ -f "$RUNTIME/.keybox_selected" ] && cp -p "$RUNTIME/.keybox_selected" "$work/selected.prev" 2>/dev/null
     mv -f "$tmp" "$live" 2>/dev/null || { rm -f "$tmp"; return 1; }
     now=$(feed_sha "$live") || return 1
     printf '%s\n' "$now" > "$RUNTIME/.keybox_feed.installed" 2>/dev/null
     _keybox_stamp_write "$now" -1 unknown fallback "pool-last" "${pool_sha:-unknown}" 2>/dev/null
     log_line "INFO keybox: validator unavailable; installed the last pool box as a single live box (sha=$(printf '%s' "$now" | cut -c1-12))"
-    _mirror_keybox_unlocked || log_line "WARN keybox: single last box is live but the engine mirror did not update; retrying on the next tick"
+    if command -v _mirror_keybox_unlocked >/dev/null 2>&1; then
+        if ! _mirror_keybox_unlocked; then
+            log_line "ERROR keybox: last pool box mirror failed; restoring the previous live pool"
+            _xec_rollback_live "$live" "$work/keybox.prev" "$work/installed.prev" "$work/selected.prev"
+            return 1
+        fi
+    fi
     return 0
 )

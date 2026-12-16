@@ -275,23 +275,91 @@ chmod 644 "$_KB_LIVE" 2>/dev/null
 
 # 镜像到 omk：OMY 在 keystore2 进程里以 uid=keystore 读它，所以 1017:1017 0600。
 # 原子写（tmp + mv）：OMY 的 ConfigObserver 认 MOVED_TO / CLOSE_WRITE。
-_mirror_keybox_unlocked() {
-    local tmp="$OMK/.keybox.xml.tmp.$$" live="$RUNTIME/keybox.xml"
-    # 镜像给 OMK 的必须是 EC-only 转换件（见 post-fs-data.sh 同名说明）。
-    local omksrc="$RUNTIME/keybox-omk.xml"
-    [ -f "$omksrc" ] || omksrc="$MODPATH/keybox-omk.xml"
-    [ -f "$omksrc" ] || omksrc="$live"
-    [ -f "$live" ] || return 0
-    if [ -f "$_KB_OMK" ] && cmp -s "$omksrc" "$_KB_OMK" 2>/dev/null && \
+#
+# R-04：OMK 真源必须由当前 live 单箱派生（EC-only + SEC1 + named-curve 参数），
+# 不再用静态的随包/旧 runtime keybox-omk.xml 顶掉更可用的 live 箱。调用方必须
+# 已持有 keybox_lock（refresh/select/install_last/feed_recover 都在锁内调用；
+# mirror_keybox 也在锁内调用）。只有 live 是多箱池或派生助手不可用/失败时才回退
+# 到随包/运行期 keybox-omk.xml（记 WARN）；回退时也把 runtime keybox-omk.xml
+# 对齐，避免陈旧副本长期遮蔽后续 live。
+_KB_CARRIER_OMK="$RUNTIME/keybox-omk.xml"
+
+# 把派生/回退得到的 OMK 原子写入 carrier 副本（644）；内容与权限已一致时不写。
+_kb_write_carrier_omk() {
+    local src="$1" dst="$_KB_CARRIER_OMK" tmp="$RUNTIME/.keybox-omk.xml.tmp.$$"
+    if [ -f "$dst" ] && cmp -s "$src" "$dst" 2>/dev/null && \
+       [ "$(stat -c %a "$dst" 2>/dev/null)" = "644" ]; then
+        return 0
+    fi
+    cp -f "$src" "$tmp" 2>/dev/null || { rm -f "$tmp"; return 1; }
+    chmod 644 "$tmp" 2>/dev/null || { rm -f "$tmp"; return 1; }
+    mv -f "$tmp" "$dst" 2>/dev/null || { rm -f "$tmp"; return 1; }
+    return 0
+}
+
+# 原子写引擎实际读取的 /data/misc/keystore/omk/keybox.xml（1017:1017 0600）。
+_kb_mirror_omk_target() {
+    local src="$1" tmp="$OMK/.keybox.xml.tmp.$$"
+    if [ -f "$_KB_OMK" ] && cmp -s "$src" "$_KB_OMK" 2>/dev/null && \
        [ "$(stat -c %u "$_KB_OMK" 2>/dev/null)" = "1017" ] && \
        [ "$(stat -c %a "$_KB_OMK" 2>/dev/null)" = "600" ]; then
         return 0
     fi
-    cp -f "$omksrc" "$tmp" 2>/dev/null || return 1
+    cp -f "$src" "$tmp" 2>/dev/null || return 1
     chown 1017:1017 "$tmp" 2>/dev/null && chmod 0600 "$tmp" 2>/dev/null || { rm -f "$tmp"; return 1; }
     mv -f "$tmp" "$_KB_OMK" 2>/dev/null || { rm -f "$tmp"; return 1; }
     log_line "INFO keybox: mirrored to $OMK (DeviceID=$(_kb_device_id "$_KB_OMK") sha=$(_kb_sha "$_KB_OMK"))"
     return 0
+}
+
+_mirror_keybox_unlocked() {
+    local live="$RUNTIME/keybox.xml" tmp="$RUNTIME/.keybox-omk.derive.$$.xml"
+    local boxes=0 omksrc="" helper=missing
+    # 闸门拒绝（免解锁 / 伪回锁）时不写任何 keybox/OMK。ENGINE_ALLOWED 由 service.sh
+    # 在 source 之后设置；未设置的直接调用/单测默认放行。
+    if [ "${ENGINE_ALLOWED:-1}" = "0" ]; then
+        return 0
+    fi
+    [ -f "$live" ] || return 0
+    rm -f "$tmp" 2>/dev/null
+    if _keybox_derive_omk "$live" "$tmp"; then
+        helper=ok
+        if ! _kb_write_carrier_omk "$tmp"; then
+            rm -f "$tmp" 2>/dev/null
+            log_line "ERROR keybox: failed to update $RUNTIME/keybox-omk.xml from live"
+            return 1
+        fi
+        rm -f "$tmp" 2>/dev/null
+        omksrc="$_KB_CARRIER_OMK"
+    else
+        rm -f "$tmp" 2>/dev/null
+        helper=$_KB_HELPER_STATE
+        boxes=$(grep -c '<Keybox' "$live" 2>/dev/null | head -n 1)
+        case "$boxes" in ''|*[!0-9]*) boxes=0 ;; esac
+        log_line "WARN keybox: live OMK derivation failed (boxes=$boxes helper=$helper); falling back to a packaged OMK copy"
+        # Multi-box pool / missing live: the packaged OMK matches the pool's last
+        # box. A capable helper failing on a single-box live means the live
+        # document itself is not derivable (e.g. no EC key), so trust the
+        # release-gated packaged copy over a possibly stale runtime copy. Only
+        # when the helper is missing or too old to know `keybox omk` is the
+        # manager-written runtime copy the freshest available source.
+        if [ "$boxes" -ge 2 ] || [ "$helper" = ok ] || [ "$helper" = capable ]; then
+            omksrc="$MODPATH/keybox-omk.xml"
+            [ -f "$omksrc" ] || omksrc="$_KB_CARRIER_OMK"
+        else
+            omksrc="$_KB_CARRIER_OMK"
+            [ -f "$omksrc" ] || omksrc="$MODPATH/keybox-omk.xml"
+        fi
+        [ -f "$omksrc" ] || { log_line "WARN keybox: no OMK fallback copy available"; return 1; }
+        # Align the carrier copy with the fallback so a stale runtime OMK cannot
+        # shadow the live box later; `_kb_write_carrier_omk` is a no-op when equal.
+        if ! _kb_write_carrier_omk "$omksrc"; then
+            log_line "ERROR keybox: failed to align $RUNTIME/keybox-omk.xml with fallback"
+            return 1
+        fi
+        omksrc="$_KB_CARRIER_OMK"
+    fi
+    _kb_mirror_omk_target "$omksrc"
 }
 
 if [ -f "$_KB_LIVE" ] && ! _kb_looks_valid "$_KB_LIVE"; then
@@ -318,10 +386,13 @@ fi
 # "最后一份箱子可用"，所以这个失败路径也不会拿到过期链。
 # 2026-11-30：若选箱器还没就绪（首启 TA 未 stage），把池的最后一份箱子先落成
 # 单箱——否则 health 对整份池取 min(天数)，主箱进入 <1 天窗口时首轮路由会误判 off。
-select_keybox_from_pool || install_last_box_from_pool || \
-    log_line "WARN keybox: pool selection failed; keeping the bundled pool as the live copy"
-log_keybox_selection
-[ "$ENGINE_ALLOWED" = "1" ] && mirror_keybox
+# 闸门拒绝时不选择、不写 live/OMK（"不启动、也不写 keybox"）。
+if [ "$ENGINE_ALLOWED" = "1" ]; then
+    select_keybox_from_pool || install_last_box_from_pool || \
+        log_line "WARN keybox: pool selection failed; keeping the bundled pool as the live copy"
+    log_keybox_selection
+    mirror_keybox
+fi
 
 if [ ! -f "$RUNTIME/target.txt" ]; then
     stage_file "$MODPATH/target.txt" "$RUNTIME/target.txt" 644 || exit 1
@@ -452,11 +523,13 @@ capture_engine_state() {
     # 2026-11-29：keybox 先换箱/选箱/镜像，**再**算路由——反过来会有一个窗口：
     # 路由读到"已过期的主箱"判 off，几秒后选择器才切到回退箱，而路由要等下一轮
     # 巡检才重算（最长 5 分钟）。顺序调过来后，路由看到的永远是刚落好的箱子。
-    # 换箱失败不影响 live/镜像，也不会中断开机。
-    refresh_keybox_if_stale
-    select_keybox_from_pool || install_last_box_from_pool
-    mirror_keybox
-    log_keybox_selection
+    # 换箱失败不影响 live/镜像，也不会中断开机。闸门拒绝时不选箱、不写 keybox。
+    if [ "${ENGINE_ALLOWED:-0}" = "1" ]; then
+        refresh_keybox_if_stale
+        select_keybox_from_pool || install_last_box_from_pool
+        mirror_keybox
+        log_keybox_selection
+    fi
     apply_detector_routing
     sync_scoop
     log_attest_trust_state
@@ -538,23 +611,25 @@ _sync_input_stamp() {
         sync_conf target.txt
         sync_conf security_patch.txt
         sync_scoop
-        mirror_keybox
+        [ "${ENGINE_ALLOWED:-0}" = "1" ] && mirror_keybox
         # 对账自己会写 live/镜像/injector.toml，重新采样，免得下一轮把
         # "自己刚写的"当成外部改动再空跑一遍。
         _stamp=$(_sync_input_stamp)
     fi
     # keybox 先行：换箱/选箱/镜像都排在路由之前（换箱失败不影响后面的步骤）。
     # 首启 10 分钟每 1 分钟一轮，稳定后也是 1 分钟一轮；选择器有自己的快路径，
-    # 健康时只跑一次离线 health，不会重复跑校验器。
+    # 健康时只跑一次离线 health，不会重复跑校验器。闸门拒绝时不联网/不选箱。
     if [ $((_n % 4)) -eq 0 ]; then
-        _kb_prev=$(feed_sha "$RUNTIME/keybox.xml" 2>/dev/null)
-        refresh_keybox_if_stale
-        select_keybox_from_pool || install_last_box_from_pool
-        mirror_keybox
-        _kb_now=$(feed_sha "$RUNTIME/keybox.xml" 2>/dev/null)
-        # 真换了箱子就立刻重算路由，不等 5 分钟的常规节奏——否则"主箱今天到期、
-        # 选择器刚切到回退箱"之后，路由还会按旧箱的健康度再判一次 off。
-        [ "$_kb_prev" != "$_kb_now" ] && apply_detector_routing
+        if [ "${ENGINE_ALLOWED:-0}" = "1" ]; then
+            _kb_prev=$(feed_sha "$RUNTIME/keybox.xml" 2>/dev/null)
+            refresh_keybox_if_stale
+            select_keybox_from_pool || install_last_box_from_pool
+            mirror_keybox
+            _kb_now=$(feed_sha "$RUNTIME/keybox.xml" 2>/dev/null)
+            # 真换了箱子就立刻重算路由，不等 5 分钟的常规节奏——否则"主箱今天到期、
+            # 选择器刚切到回退箱"之后，路由还会按旧箱的健康度再判一次 off。
+            [ "$_kb_prev" != "$_kb_now" ] && apply_detector_routing
+        fi
     fi
     # 验机工具路由：首启 10 分钟每 1 分钟重算一次（ta-enhanced 可能还没 stage），
     # 稳定后降到 5 分钟一次。

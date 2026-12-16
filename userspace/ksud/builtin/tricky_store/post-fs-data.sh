@@ -59,23 +59,86 @@ for wrapper in keymint-daemon injector-daemon; do
     fi
 done
 
+# OMK 派生助手（_xudc_bin / _keybox_derive_omk）与 feed 配置定义在 engineconf.sh；
+# 这里只需要函数定义，不会联网或写文件。缺失时仍可回退随包 keybox-omk.xml。
+if [ -f "$MODPATH/engineconf.sh" ]; then
+    . "$MODPATH/engineconf.sh"
+fi
+
 # 3) keybox 播种：只补缺失，不覆盖用户/引擎自己拉来的副本。
-#    实时真源是 $RUNTIME/keybox.xml（管理器、TA 自检都读它），这里只是把它镜像给 OMY。
+#    实时真源是 $RUNTIME/keybox.xml（管理器、TA 自检都读它），这里把它镜像给 OMY。
+#
+#    R-04：OMK 1.3.0 只接受 EC-only + 带 `[0]` named-curve 参数的 SEC1 私钥，含 RSA
+#    的整份文档会被它判无效并退回模板。所以优先由 live 单箱派生 OMK（同一份
+#    `xudc keybox omk`，与 service.sh 的 mirror 完全一致），并同步更新 runtime
+#    carrier 副本 `$RUNTIME/keybox-omk.xml`，不让陈旧的 runtime/随包 keybox-omk.xml
+#    顶掉可派生的 live 箱。只有 live 是多箱池、缺失或派生助手不可用/失败时才回退
+#    到随包/运行期 keybox-omk.xml（记 WARN）。
+#    闸门不过（免解锁 / 伪回锁）一律不写。
 seed_keybox() {
-    local src="$RUNTIME/keybox.xml" dst="$OMK/keybox.xml" tmp="$OMK/.keybox.xml.tmp.$$"
-    [ -f "$src" ] || src="$MODPATH/keybox.xml"
-    # OMK 读的那一份必须用 EC-only 转换件：OMK 1.3.0 的 RSA 解析器会拒绝含 RSA 的箱子，
-    # 写进去会被它判为无效并反复重写回内置模板（fallback=true）。
-    [ -f "$RUNTIME/keybox-omk.xml" ] && src="$RUNTIME/keybox-omk.xml"
-    [ -f "$src" ] || { [ -f "$MODPATH/keybox-omk.xml" ] && src="$MODPATH/keybox-omk.xml"; }
+    local live="$RUNTIME/keybox.xml" dst="$OMK/keybox.xml" tmp="$OMK/.keybox.xml.tmp.$$"
+    local omk="$RUNTIME/keybox-omk.xml" derive_tmp="$RUNTIME/.keybox-omk.derive.$$.xml"
+    local omk_tmp="$RUNTIME/.keybox-omk.xml.tmp.$$" src="" boxes=0 helper=missing
     # 闸门不过就不写（免解锁 / 伪回锁）。
     if [ -f "$MODPATH/engine-gate.sh" ]; then
         . "$MODPATH/engine-gate.sh"
         engine_gate_check >/dev/null 2>&1 || { log_line "INFO gate: keybox not mirrored"; return 0; }
     fi
+    mkdir -p "$RUNTIME" "$OMK" 2>/dev/null
+    rm -f "$derive_tmp" 2>/dev/null
+    if [ -f "$live" ] && _keybox_derive_omk "$live" "$derive_tmp" 2>/dev/null; then
+        helper=ok
+        if ! cmp -s "$derive_tmp" "$omk" 2>/dev/null || \
+           [ "$(stat -c %a "$omk" 2>/dev/null)" != "644" ]; then
+            cp -f "$derive_tmp" "$omk_tmp" 2>/dev/null && \
+                chmod 644 "$omk_tmp" 2>/dev/null && \
+                mv -f "$omk_tmp" "$omk" 2>/dev/null || {
+                    rm -f "$omk_tmp" "$derive_tmp" 2>/dev/null
+                    log_line "ERROR post-fs-data: failed to update $omk from live"
+                    return 1
+                }
+        fi
+        rm -f "$derive_tmp" 2>/dev/null
+        src="$omk"
+    else
+        rm -f "$derive_tmp" 2>/dev/null
+        helper=$_KB_HELPER_STATE
+        boxes=$(grep -c '<Keybox' "$live" 2>/dev/null | head -n 1)
+        case "$boxes" in ''|*[!0-9]*) boxes=0 ;; esac
+        if [ -f "$live" ]; then
+            log_line "WARN post-fs-data: live OMK derivation failed (boxes=$boxes helper=$helper); falling back to a packaged OMK copy"
+        fi
+        # 多箱池/无 live -> 随包 OMK（对应池最后一份）；助手确认支持 `keybox omk`
+        # 却在单箱 live 上失败，说明 live 本身不可派生（如无 EC 键），信发布门禁
+        # 的随包副本；只有助手缺失或过旧（不认识该子命令）时，管理器写的 runtime
+        # 副本才可能是最新真源。
+        if [ "$boxes" -ge 2 ] || [ ! -f "$live" ] || [ "$helper" = ok ] || [ "$helper" = capable ]; then
+            src="$MODPATH/keybox-omk.xml"
+            [ -f "$src" ] || src="$omk"
+        else
+            src="$omk"
+            [ -f "$src" ] || src="$MODPATH/keybox-omk.xml"
+        fi
+        [ -f "$src" ] || { log_line "WARN post-fs-data: no OMK fallback copy available"; return 0; }
+        # Keep the carrier copy aligned with the fallback as well; a stale runtime
+        # keybox-omk.xml must not survive here only to be trusted later.
+        if cmp -s "$src" "$omk" 2>/dev/null && \
+           [ "$(stat -c %a "$omk" 2>/dev/null)" = "644" ]; then
+            src="$omk"
+        elif cp -f "$src" "$omk_tmp" 2>/dev/null && \
+             chmod 644 "$omk_tmp" 2>/dev/null && \
+             mv -f "$omk_tmp" "$omk" 2>/dev/null; then
+            src="$omk"
+        else
+            rm -f "$omk_tmp" 2>/dev/null
+            log_line "WARN post-fs-data: failed to align $omk with fallback; mirroring fallback directly"
+        fi
+    fi
     [ -f "$src" ] || return 0
-    if [ -f "$dst" ]; then
-        cmp -s "$src" "$dst" 2>/dev/null && return 0
+    if [ -f "$dst" ] && cmp -s "$src" "$dst" 2>/dev/null && \
+       [ "$(stat -c %u "$dst" 2>/dev/null)" = "1017" ] && \
+       [ "$(stat -c %a "$dst" 2>/dev/null)" = "600" ]; then
+        return 0
     fi
     cp -f "$src" "$tmp" 2>/dev/null || return 1
     chown 1017:1017 "$tmp" 2>/dev/null

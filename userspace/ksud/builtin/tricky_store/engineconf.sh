@@ -422,17 +422,27 @@ sync_scoop() {
 #      开机/巡检按 ta-enhanced 的完整校验挑一份能用的单箱落到 live，主箱将过期时
 #      自动切回退箱——路由不再因为主箱到期就整批剥掉检测工具。
 #   2. 允许的源：https:// 一律可以；明文 HTTP **只**放行自有国内镜像白名单
-#      （XEC_KEYBOX_HTTP_HOSTS，默认 42.193.123.248）。上游 GitHub 不走明文，
-#      也不在任何默认源里。
+#      （XEC_KEYBOX_HTTP_HOSTS）。上游 GitHub 不走明文，也不在任何默认源里。
 #   3. 候选必须通过 ta-enhanced 完整校验（全部 ok / Google 根 / key_match /
 #      叶子剩余 >= KEYBOX_FEED_MIN_DAYS），叶子序列号不在 keybox-denylist.txt，
 #      且剩余天数明显优于在用箱子（防降级）；用户自管箱子一律不动。
 #   4. 替换是事务化的：flock 串行 + 备份 + pending 日志，失败可回滚；
 #      镜像同步失败不会破坏 live 文件。
-# 要彻底关掉联网换箱：导出 XEC_KEYBOX_FEEDS="" 即可（选择器仍然工作）。
+#
+# 2026-12-16（R-09 第二版审计）：**默认不再联网**。随包长期箱 + 从 live 派生的
+# OMK 副本足以离线工作；HTTP 源没有签名/清单信任根，默认启用等于给中间人留
+# "换一份有效但不同身份/降级箱子"的口子。现在：
+#   * XEC_KEYBOX_FEEDS 默认为空；XEC_KEYBOX_HTTP_HOSTS 默认为空；
+#   * HTTPS 源：用户显式设置 XEC_KEYBOX_FEEDS=https://... 即可用；
+#   * HTTP 源（实验性、仅内网/自有镜像）：必须**同时**显式设置 XEC_KEYBOX_FEEDS
+#     和 XEC_KEYBOX_HTTP_HOSTS，且 URL 的 scheme/authority 通过 keybox-feed.sh
+#     的严格解析（拒绝 userinfo `@`、畸形端口、空白/反斜杠；主机必须与白名单
+#     精确匹配，可带 `host:port`；HTTPS 也要求合法 authority）。
+# 选择器（select_keybox_from_pool）本身不联网，默认空 feed 下仍照常工作。
+# 要彻底关掉联网换箱：保持 XEC_KEYBOX_FEEDS 为空/未设置即可（默认即关闭）。
 # 注意这里用 `-` 而不是 `:-`：空字符串是"明确关闭"，不能被默认值顶掉。
-XEC_KEYBOX_FEEDS=${XEC_KEYBOX_FEEDS-${XEC_KEYBOX_FEED-http://42.193.123.248:5244/d/keybox/xec http://42.193.123.248:5244/d/keybox/yurikey}}
-XEC_KEYBOX_HTTP_HOSTS=${XEC_KEYBOX_HTTP_HOSTS:-42.193.123.248}
+XEC_KEYBOX_FEEDS=${XEC_KEYBOX_FEEDS-${XEC_KEYBOX_FEED-}}
+XEC_KEYBOX_HTTP_HOSTS=${XEC_KEYBOX_HTTP_HOSTS:-}
 
 _busybox_bin() {
     local c
@@ -442,6 +452,66 @@ _busybox_bin() {
     c=$(command -v busybox 2>/dev/null)
     [ -n "$c" ] || return 1
     printf '%s\n' "$c"
+}
+
+# xudc 可执行文件候选：`xudc keybox omk` 是 OMK 派生助手。设备上的真实布局：
+#   /data/adb/xudc             —— 内核态守护进程本体（xudc install 写入，defs::DAEMON_PATH）
+#   /data/adb/ksu/bin/xudc     —— 同上的 /data/adb/ksu/bin 别名（defs::DAEMON_LINK_PATH）
+#   /data/adb/xudc/bin/xudc    —— 部分历史/备用布局（TeeDiagnostics 也探测此路径）
+#   /data/adb/ksu/bin/ksud     —— KernelSU 兼容别名（同一 daemon；/data/adb/ksud 是外部官方实现时会在其前）
+#   /data/adb/xecpro/bin/xudc  —— 挂载态工具目录（XECPRO_BIN_DIR）
+#   PATH 中的 xudc             —— 模块脚本的 PATH 由 xudc 注入，含 binary dir
+# 顺序与 manager TeeDiagnostics 的 XUDC_CANDIDATES 对齐（APK 内 libxeccli.so 只在
+# 管理器进程内可用，脚本侧从磁盘布局找）；XUDC_BIN 可覆盖（离线单测 / 非标准安装）。
+# 旧版 xudc 不认识 `keybox omk`：`_keybox_derive_omk` 会识别为 unsupported 并让调用方
+# 回退到 runtime/随包 OMK，不会误判成 live 不可派生。
+_xudc_bin() {
+    local _bin
+    for _bin in "${XUDC_BIN:-}" \
+        /data/adb/xudc \
+        /data/adb/ksu/bin/xudc \
+        /data/adb/xudc/bin/xudc \
+        /data/adb/ksu/bin/ksud \
+        /data/adb/xecpro/bin/xudc; do
+        [ -n "$_bin" ] || continue
+        [ -x "$_bin" ] || continue
+        printf '%s\n' "$_bin"
+        return 0
+    done
+    _bin=$(command -v xudc 2>/dev/null) || return 1
+    [ -n "$_bin" ] && [ -x "$_bin" ] || return 1
+    printf '%s\n' "$_bin"
+    return 0
+}
+
+# 从 live 单箱派生 EC-only SEC1 OMK：$1=源 XML，$2=输出临时文件。
+# 返回 0 仅当助手成功运行且产物非空；多箱池/缺 EC 键/助手缺失/失败一律返回非 0，
+# 由调用方回退到随包/运行期 keybox-omk.xml 并记 WARN（绝不把半成品当 OMK）。
+# 失败时把助手状态写到 _KB_HELPER_STATE（调用方当前 shell 可读）：
+#   ok         派生成功
+#   capable    助手支持 `keybox omk`，但这份 live 不可派生（多箱池/缺 EC 键/坏 DER）
+#   unsupported 旧版 xudc（没有 keybox 子命令）——此时管理器写的 runtime OMK 可能更新
+#   missing    找不到可执行 xudc
+_KB_HELPER_STATE=missing
+_keybox_derive_omk() {
+    local _src="$1" _dst="$2" _bin
+    _KB_HELPER_STATE=missing
+    [ -f "$_src" ] || return 1
+    rm -f "$_dst" 2>/dev/null
+    _bin=$(_xudc_bin) || return 1
+    if "$_bin" keybox omk "$_src" "$_dst" >/dev/null 2>&1 && [ -s "$_dst" ]; then
+        _KB_HELPER_STATE=ok
+        return 0
+    fi
+    rm -f "$_dst" 2>/dev/null
+    # 只有确认二进制支持该子命令，才把失败归因于 live 内容；旧版 xudc 会把
+    # 未知子命令也报成非零，不能据此把管理器刚写的 runtime OMK 判成陈旧。
+    if "$_bin" keybox omk --help >/dev/null 2>&1; then
+        _KB_HELPER_STATE=capable
+    else
+        _KB_HELPER_STATE=unsupported
+    fi
+    return 1
 }
 
 . "$MODPATH/keybox-feed.sh"

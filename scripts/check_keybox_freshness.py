@@ -44,6 +44,21 @@ What the gate enforces (build fails):
      an expired or revoked box. It must also carry every algorithm used earlier
      in the pool, otherwise OMY would pair the EC key of one keybox with the RSA
      key of another.
+  5. The engine copy (`keybox-omk.xml`, mirrored to
+     `/data/misc/keystore/omk/keybox.xml`) is a separate gate (2026-12-16, U7):
+     exactly one `<Keybox>`, EC-only (`algorithm="ec"`/`"ecdsa"`, no RSA entry),
+     its private key in SEC1 `EC PRIVATE KEY` form with `[0]` named-curve
+     parameters matching the leaf certificate's curve OID, a Google root, a
+     currently-valid chain and leaf with `--require-days` left, and no revoked
+     serial. OMK 1.3.0 rejects PKCS#8 / missing curve parameters / RSA entries
+     and silently falls back to its AOSP template, so a fresh-looking carrier
+     pool is not enough for a release.
+
+  6. Root accounting is per key, never last-wins: every `<Key>` in every box
+     must chain to one of the Google anchors, and all keys of a box must share
+     the same root kind. A mixed-root box (e.g. EC chain under AOSP + RSA chain
+     under Google) is a hard failure rather than being judged by whichever key
+     happens to be last in the document.
 
 What is a warning, not a failure (rotation in progress):
 
@@ -76,6 +91,7 @@ import xml.etree.ElementTree as ET
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 CARRIER = ROOT / "userspace/ksud/builtin/tricky_store"
 BUILTIN = CARRIER / "keybox.xml"
+OMK = CARRIER / "keybox-omk.xml"
 DENYLIST = CARRIER / "keybox-denylist.txt"
 POOL = ROOT / "manager/app/src/main/assets/xec_keybox.xml"
 # 信任锚（公钥 PEM），与 third_party/tricky-addon-enhanced 的 validate.rs 一致。
@@ -83,6 +99,8 @@ ROOT_PEMS = {
     "google": ROOT / "third_party/tricky-addon-enhanced/rust/src/keybox/roots/google.pem",
     "google_rkp": ROOT / "third_party/tricky-addon-enhanced/rust/src/keybox/roots/google_rkp.pem",
 }
+
+OID_EC_PUBLIC_KEY = bytes.fromhex("2a8648ce3d0201")
 
 _OPENSSL = None
 
@@ -218,6 +236,105 @@ def root_kind(pems):
     return "unknown"
 
 
+def der_tlv(data, offset=0):
+    """Read one strict DER TLV; return (tag, content_bytes, next_offset)."""
+    if offset + 2 > len(data):
+        raise ValueError("truncated DER")
+    tag = data[offset]
+    first = data[offset + 1]
+    pos = offset + 2
+    if first < 0x80:
+        length = first
+    else:
+        count = first & 0x7F
+        if count == 0 or count > 4 or pos + count > len(data):
+            raise ValueError("malformed DER length")
+        length = int.from_bytes(data[pos : pos + count], "big")
+        pos += count
+    end = pos + length
+    if end > len(data):
+        raise ValueError("DER value overruns buffer")
+    return tag, data[pos:end], end
+
+
+def pem_der(text):
+    """DER bytes of one PEM block (certificate or private key)."""
+    body = "".join(
+        line.strip()
+        for line in (text or "").splitlines()
+        if line.strip() and not line.strip().startswith("-----")
+    )
+    if not body:
+        raise ValueError("empty PEM body")
+    return base64.b64decode(body, validate=True)
+
+
+def sec1_curve_oid(pem_text):
+    """Return the named-curve OID bytes from SEC1 `[0] parameters`, or None.
+
+    OMK 1.3.0's `import_sec1_private_key()` requires `ECPrivateKey.parameters`
+    to be a named-curve OID; it rejects a PKCS#8 wrapper and a SEC1 key with
+    no `[0]` field. A SEC1 key that embeds curve parameters inside PKCS#8 (or
+    carries explicit parameters) is not acceptable either.
+    """
+    der = pem_der(pem_text)
+    tag, body, end = der_tlv(der, 0)
+    if tag != 0x30 or end != len(der):
+        raise ValueError("SEC1 ECPrivateKey is not a single SEQUENCE")
+    pos = 0
+    tag, _version, pos = der_tlv(body, pos)
+    if tag != 0x02:
+        raise ValueError("SEC1 ECPrivateKey has no version INTEGER")
+    tag, _key, pos = der_tlv(body, pos)
+    if tag != 0x04:
+        raise ValueError("SEC1 ECPrivateKey has no privateKey OCTET STRING")
+    params = None
+    while pos < len(body):
+        tag, value, pos = der_tlv(body, pos)
+        if tag == 0xA0:
+            ptag, oid, pend = der_tlv(value, 0)
+            if ptag != 0x06 or pend != len(value):
+                raise ValueError("SEC1 [0] parameters are not a named-curve OID")
+            params = oid
+    return params
+
+
+def cert_curve_oid(cert_pem):
+    """Named-curve OID bytes from the leaf certificate SubjectPublicKeyInfo."""
+    der = pem_der(cert_pem)
+    tag, cert_body, end = der_tlv(der, 0)
+    if tag != 0x30 or end != len(der):
+        raise ValueError("certificate is not a single SEQUENCE")
+    tag, tbs, _ = der_tlv(cert_body, 0)
+    if tag != 0x30:
+        raise ValueError("certificate has no TBSCertificate SEQUENCE")
+    pos = 0
+    tag, _first, next_pos = der_tlv(tbs, pos)
+    if tag == 0xA0:
+        pos = next_pos
+    tag, _serial, pos = der_tlv(tbs, pos)
+    if tag != 0x02:
+        raise ValueError("TBSCertificate has no serialNumber INTEGER")
+    # signature, issuer, validity, subject
+    for _ in range(4):
+        tag, _field, pos = der_tlv(tbs, pos)
+        if tag != 0x30:
+            raise ValueError("TBSCertificate field is not a SEQUENCE")
+    tag, spki, _ = der_tlv(tbs, pos)
+    if tag != 0x30:
+        raise ValueError("TBSCertificate has no SubjectPublicKeyInfo SEQUENCE")
+    tag, algorithm, _ = der_tlv(spki, 0)
+    if tag != 0x30:
+        raise ValueError("SubjectPublicKeyInfo has no AlgorithmIdentifier")
+    tag, oid, pos = der_tlv(algorithm, 0)
+    if tag != 0x06 or oid != OID_EC_PUBLIC_KEY:
+        raise ValueError("leaf public key is not id-ecPublicKey")
+    tag, curve_oid, pos = der_tlv(algorithm, pos)
+    if tag != 0x06 or pos != len(algorithm):
+        raise ValueError("leaf EC public key has no named-curve parameter OID")
+    return curve_oid
+
+
 def load_denylist():
     if not DENYLIST.is_file():
         return None
@@ -238,7 +355,8 @@ class Box:
         self.algorithm = set()
         self.days = None            # ta-style floor((notAfter - now)/86400), min over keys
         self.valid_now = True       # every cert of every key inside its window
-        self.root = "unknown"
+        self.roots = []             # trust-root kind of every key (never last-wins)
+        self.root = "unknown"       # single kind, "mixed", or "unknown"
         self.serials = []
         self.revoked = []           # denylisted serials found in this box
         self.errors = []            # structural problems (hard failures)
@@ -250,6 +368,8 @@ class Box:
             and self.days is not None
             and self.days >= min_days
             and self.root in ("google", "google_rkp")
+            and bool(self.roots)
+            and all(root in ("google", "google_rkp") for root in self.roots)
             and "ecdsa" in self.algorithm
             and not self.revoked
         )
@@ -267,12 +387,17 @@ class Box:
         )
 
 
-def inspect_box(index, box, now, denylist):
+def inspect_box(index, box, now, denylist, omk=False):
     facts = Box(index)
     keys = box.findall("Key")
     if not keys:
         facts.errors.append("box[%d] has no <Key>" % index)
         return facts
+    if omk and len(keys) != 1:
+        facts.errors.append(
+            "box[%d] OMK copy must carry exactly one EC <Key> (found %d)"
+            % (index, len(keys))
+        )
     for key_index, key in enumerate(keys):
         label = "box[%d].key[%d]" % (index, key_index)
         chain = key.find("CertificateChain")
@@ -294,13 +419,19 @@ def inspect_box(index, box, now, denylist):
             )
             continue
 
-        algorithm = (key.get("algorithm") or "").strip().lower()
+        raw_algorithm = (key.get("algorithm") or "").strip()
+        algorithm = raw_algorithm.lower()
         if algorithm in ("ec", "ecdsa"):
             facts.algorithm.add("ecdsa")
         elif algorithm:
             facts.algorithm.add(algorithm)
         else:
             facts.errors.append("%s has no algorithm attribute" % label)
+        if omk and raw_algorithm not in ("ec", "ecdsa"):
+            facts.errors.append(
+                "%s OMK copy is not EC-only with lowercase algorithm=\"ec\"/\"ecdsa\" "
+                "(found algorithm=%r)" % (label, raw_algorithm or "missing")
+            )
 
         pems = [clean_pem(node.text) for node in cert_nodes]
         try:
@@ -332,13 +463,53 @@ def inspect_box(index, box, now, denylist):
             if private is None or not (private.text or "").strip():
                 facts.errors.append("%s has no PrivateKey" % label)
             else:
-                # ta-enhanced 的 Rust 解析器只认 PKCS#8（BEGIN PRIVATE KEY）。
-                # SEC1（BEGIN EC PRIVATE KEY / RSA PRIVATE KEY）在 Python 这侧能解析、
-                # 门禁全绿，但设备上会报 "private key present but unparseable"，
-                # key_match=mismatched → 引擎签不出证明 → 检测工具拿到真实 TEE。
-                # 31461 随包的箱子就是这个形态，2026-12-08 真机定位。
                 private_text = clean_pem(private.text)
-                if "BEGIN PRIVATE KEY" not in private_text:
+                if omk:
+                    # OMK 1.3.0 只走 import_sec1_private_key：SEC1 EC PRIVATE KEY
+                    # 且必须带 [0] named-curve OID；PKCS#8 / 缺参数会被它判无效并
+                    # 静默退回内置 AOSP 模板（fallback=true）。
+                    if "BEGIN EC PRIVATE KEY" not in private_text:
+                        facts.errors.append(
+                            "%s OMK private key must be SEC1 EC PRIVATE KEY "
+                            "(found %s); OMK 1.3.0 cannot import it"
+                            % (
+                                label,
+                                "PKCS#8"
+                                if "BEGIN PRIVATE KEY" in private_text
+                                else "other/unparseable",
+                            )
+                        )
+                    else:
+                        try:
+                            sec1_oid = sec1_curve_oid(private_text)
+                            leaf_oid = cert_curve_oid(pems[0])
+                        except (ValueError, RuntimeError) as der_error:
+                            facts.errors.append(
+                                "%s OMK SEC1 key cannot be checked: %s"
+                                % (label, der_error)
+                            )
+                        else:
+                            if sec1_oid is None:
+                                facts.errors.append(
+                                    "%s OMK SEC1 key has no [0] named-curve parameters "
+                                    "(OMK 1.3.0 rejects it and falls back to its template)"
+                                    % label
+                                )
+                            elif leaf_oid is None:
+                                facts.errors.append(
+                                    "%s leaf certificate has no named-curve OID" % label
+                                )
+                            elif sec1_oid != leaf_oid:
+                                facts.errors.append(
+                                    "%s OMK SEC1 curve OID does not match the leaf "
+                                    "certificate" % label
+                                )
+                elif "BEGIN PRIVATE KEY" not in private_text:
+                    # ta-enhanced 的 Rust 解析器只认 PKCS#8（BEGIN PRIVATE KEY）。
+                    # SEC1（BEGIN EC PRIVATE KEY / RSA PRIVATE KEY）在 Python 这侧能解析、
+                    # 门禁全绿，但设备上会报 "private key present but unparseable"，
+                    # key_match=mismatched → 引擎签不出证明 → 检测工具拿到真实 TEE。
+                    # 31461 随包的箱子就是这个形态，2026-12-08 真机定位。
                     facts.errors.append(
                         "%s private key is not PKCS#8 (BEGIN PRIVATE KEY); "
                         "ta-enhanced cannot parse it" % label
@@ -351,14 +522,33 @@ def inspect_box(index, box, now, denylist):
         ok, detail = verify_chain(pems)
         if not ok:
             facts.errors.append("%s chain signature verify failed: %s" % (label, detail))
-        facts.root = root_kind(pems)
+        kind = root_kind(pems)
+        facts.roots.append(kind)
+        if kind not in ("google", "google_rkp"):
+            facts.errors.append(
+                "%s root is %s; every key must chain to a Google/Google RKP root"
+                % (label, kind)
+            )
         # 与 ta-enhanced 一致：叶子剩余天数按整日向下取整，>=1 才够"今天之后继续用"。
         leaf_days = int((dates[0][1] - now).total_seconds() // 86400)
         facts.days = leaf_days if facts.days is None else min(facts.days, leaf_days)
+    kinds = sorted(set(facts.roots))
+    if not kinds:
+        facts.root = "unknown"
+    elif len(kinds) == 1:
+        facts.root = kinds[0]
+    else:
+        facts.root = "mixed(%s)" % ",".join(kinds)
+        facts.errors.append(
+            "box[%d] mixes trust roots across keys (%s); every key in a box must "
+            "share one Google/Google RKP root" % (index, ",".join(kinds))
+        )
     return facts
 
 
-def check_document(path, now, denylist, min_days, warn_days, require_last_usable):
+def check_document(
+    path, now, denylist, min_days, warn_days, require_last_usable, omk=False
+):
     """Return (errors, warnings, notes). Errors fail the build; warnings do not."""
     errors, warnings, notes = [], [], []
     if not path.is_file():
@@ -372,13 +562,21 @@ def check_document(path, now, denylist, min_days, warn_days, require_last_usable
     boxes = root.findall("Keybox")
     if not boxes:
         return errors + ["%s carries no <Keybox>" % path], warnings, notes
+    if omk and len(boxes) != 1:
+        errors.append(
+            "%s OMK copy must carry exactly one <Keybox> (found %d)"
+            % (path.name, len(boxes))
+        )
     declared = root.find("NumberOfKeyboxes")
     if declared is None or (declared.text or "").strip() != str(len(boxes)):
         errors.append(
             "%s NumberOfKeyboxes does not match the %d boxes it carries" % (path, len(boxes))
         )
 
-    facts = [inspect_box(index, box, now, denylist) for index, box in enumerate(boxes)]
+    facts = [
+        inspect_box(index, box, now, denylist, omk=omk)
+        for index, box in enumerate(boxes)
+    ]
     for fact in facts:
         notes.append("  " + fact.describe())
         errors.extend("%s %s" % (path.name, error) for error in fact.errors)
@@ -390,18 +588,26 @@ def check_document(path, now, denylist, min_days, warn_days, require_last_usable
                 % (path.name, fact.index, ",".join(fact.revoked))
             )
         if not fact.valid_now:
-            warnings.append(
-                "%s box[%d] is outside its validity window right now "
-                "(leaf_days_left=%s) - the selector will skip it"
-                % (path.name, fact.index, fact.days)
-            )
+            if omk:
+                errors.append(
+                    "%s box[%d] OMK copy is outside its validity window right now "
+                    "(leaf_days_left=%s); the engine would present an expired chain"
+                    % (path.name, fact.index, fact.days)
+                )
+            else:
+                warnings.append(
+                    "%s box[%d] is outside its validity window right now "
+                    "(leaf_days_left=%s) - the selector will skip it"
+                    % (path.name, fact.index, fact.days)
+                )
 
     usable = [fact for fact in facts if fact.usable(min_days)]
     if not usable:
+        target = "OMK copy" if omk else "box"
         errors.append(
-            "%s: no box is usable right now (need: currently-valid chain, Google root, "
+            "%s: no %s is usable right now (need: currently-valid chain, Google root, "
             "ECDSA key, leaf >= %.1f days left, not revoked); detector routing would "
-            "fall back to the real TEE" % (path.name, min_days)
+            "fall back to the real TEE" % (path.name, target, min_days)
         )
         return errors, warnings, notes
 
@@ -409,17 +615,26 @@ def check_document(path, now, denylist, min_days, warn_days, require_last_usable
     notes.append(
         "  best usable box[%d] leaf_days_left=%s root=%s" % (best.index, best.days, best.root)
     )
-    primary = facts[0]
-    if primary.days is None or primary.days < warn_days:
-        warnings.append(
-            "%s: primary (first) box[%d] has %s day(s) left (< %.1f). Release is allowed "
-            "because the pool falls back to box[%d] (%s days) and the carrier refreshes "
-            "from the domestic mirror, but rotate the bundled generation as soon as "
-            "upstream publishes one"
-            % (path.name, primary.index, primary.days, warn_days, best.index, best.days)
-        )
+    if omk:
+        for fact in facts:
+            if fact.days is not None and fact.days < warn_days:
+                warnings.append(
+                    "%s: OMK box[%d] has %s day(s) left (< %.1f); rotate the OMK copy "
+                    "before it expires"
+                    % (path.name, fact.index, fact.days, warn_days)
+                )
+    else:
+        primary = facts[0]
+        if primary.days is None or primary.days < warn_days:
+            warnings.append(
+                "%s: primary (first) box[%d] has %s day(s) left (< %.1f). Release is allowed "
+                "because the pool falls back to box[%d] (%s days) and the carrier refreshes "
+                "from the domestic mirror, but rotate the bundled generation as soon as "
+                "upstream publishes one"
+                % (path.name, primary.index, primary.days, warn_days, best.index, best.days)
+            )
 
-    if require_last_usable:
+    if require_last_usable and not omk:
         last = facts[-1]
         if not last.usable(min_days):
             errors.append(
@@ -488,17 +703,35 @@ def main():
         return 1
 
     if args.files:
-        targets = [(pathlib.Path(item), False) for item in args.files]
+        targets = []
+        for item in args.files:
+            path = pathlib.Path(item)
+            # Explicit files named keybox-omk.xml are validated as the OMK copy.
+            targets.append((path, False, path.name == "keybox-omk.xml"))
     else:
-        # 引擎随包池：最后一份必须是可用箱（OMY 的"最后一块"语义）。
-        targets = [(BUILTIN, True), (POOL, False)]
+        # 引擎随包池：最后一份必须是可用箱（OMY 的"最后一块"语义）；OMK 副本走
+        # 独立门禁（EC-only + SEC1 named-curve 参数 + Google 根 + 有效期/吊销）。
+        targets = [
+            (BUILTIN, True, False),
+            (OMK, False, True),
+            (POOL, False, False),
+        ]
 
     all_errors, all_warnings = [], []
-    for path, require_last in targets:
+    for path, require_last, omk in targets:
         errors, warnings, notes = check_document(
-            path, now, denylist, args.require_days, args.min_days, require_last
+            path,
+            now,
+            denylist,
+            args.require_days,
+            args.min_days,
+            require_last,
+            omk=omk,
         )
-        print("== %s (as of %s UTC)" % (path, now.strftime("%Y-%m-%d")))
+        print(
+            "== %s%s (as of %s UTC)"
+            % (path, " [OMK copy]" if omk else "", now.strftime("%Y-%m-%d"))
+        )
         for note in notes:
             print(note)
         for warning in warnings:
@@ -517,6 +750,9 @@ def main():
             "  long-lived unrevoked fallback as the last box (never the revoked Yurikey54;\n"
             "  see keybox-denylist.txt), and rebuild\n"
             "  manager/app/src/main/assets/xec_keybox.xml from the merged feed.\n"
+            "  keybox-omk.xml must be a single EC-only box in SEC1 form with [0]\n"
+            "  named-curve parameters matching its leaf certificate (and a Google root);\n"
+            "  regenerate it together with the bundled generation.\n"
             "See docs/tee-reliability-plan.md for the full procedure."
         )
         return 1

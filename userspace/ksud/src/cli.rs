@@ -10,8 +10,8 @@ use crate::lkm_image::BootPatchV2Args;
 #[cfg(target_arch = "aarch64")]
 use crate::susfs;
 use crate::{
-    apk_sign, assets, builtin, debug, defs, init_event, ksu_uapi, ksucalls, module, module_config,
-    sulog, utils,
+    apk_sign, assets, builtin, debug, defs, init_event, keybox_omk, ksu_uapi, ksucalls, module,
+    module_config, sulog, utils,
 };
 
 /// KernelSU userspace cli
@@ -34,6 +34,12 @@ enum Commands {
     Builtin {
         #[command(subcommand)]
         command: BuiltinCmd,
+    },
+
+    /// Derive or verify the EC-only OMK copy of the live keybox
+    Keybox {
+        #[command(subcommand)]
+        command: KeyboxCmd,
     },
 
     /// Trigger `post-fs-data` event
@@ -468,6 +474,36 @@ enum BuiltinCmd {
     ForceBoot {
         /// on or off; omit to print the current state
         value: Option<String>,
+    },
+}
+
+/// EC-only OMK derivation for the engine copy of the live keybox.
+#[derive(clap::Subcommand, Debug)]
+enum KeyboxCmd {
+    /// Derive the EC-only SEC1 OMK copy from a single-box keybox XML
+    ///
+    /// Strips RSA `<Key>` entries and rewrites the EC private key as SEC1 with
+    /// `[0]` named-curve parameters derived from the leaf certificate. Multi-box
+    /// pools and non-EC boxes are rejected with a fixed reason token.
+    Omk {
+        /// source keybox XML
+        src: PathBuf,
+        /// destination OMK XML (written atomically)
+        dst: PathBuf,
+    },
+
+    /// Check live, carrier and engine OMK copies agree
+    ///
+    /// Exits 0 only when the OMK derived from `<live>` is byte-identical to both
+    /// `<carrier>` and `<target>`. Prints only fixed markers and SHA-256 digests
+    /// (never key material).
+    Check {
+        /// live keybox (source of truth)
+        live: PathBuf,
+        /// carrier OMK copy (`/data/adb/tricky_store/keybox-omk.xml`)
+        carrier: PathBuf,
+        /// engine OMK copy (`/data/misc/keystore/omk/keybox.xml`)
+        target: PathBuf,
     },
 }
 
@@ -1020,6 +1056,75 @@ pub fn run() -> Result<()> {
                     }
                 }
                 Ok(())
+            }
+        },
+
+        Commands::Keybox { command } => match command {
+            KeyboxCmd::Omk { src, dst } => {
+                let raw = std::fs::read(&src).with_context(|| format!("read {}", src.display()))?;
+                let std::result::Result::Ok(text) = std::str::from_utf8(&raw) else {
+                    println!("keybox_omk=failed reason=invalid-utf8");
+                    bail!("keybox_omk=failed reason=invalid-utf8");
+                };
+                match keybox_omk::derive_omk_details(text) {
+                    std::result::Result::Ok(derived) => {
+                        keybox_omk::write_atomic(&dst, derived.xml.as_bytes())
+                            .with_context(|| format!("write {}", dst.display()))?;
+                        println!(
+                            "keybox_omk=ok bytes={} rsa_removed={} key_converted={} algorithm={} sha256={}",
+                            derived.xml.len(),
+                            derived.rsa_removed,
+                            u8::from(derived.key_converted),
+                            derived.algorithm,
+                            sha256::digest(derived.xml.as_bytes())
+                        );
+                        Ok(())
+                    }
+                    Err(error) => {
+                        println!("keybox_omk=failed reason={}", error.reason());
+                        bail!("keybox_omk=failed reason={}", error.reason())
+                    }
+                }
+            }
+            KeyboxCmd::Check {
+                live,
+                carrier,
+                target,
+            } => {
+                let live_bytes =
+                    std::fs::read(&live).with_context(|| format!("read {}", live.display()))?;
+                let carrier_bytes = std::fs::read(&carrier).unwrap_or_default();
+                let target_bytes = std::fs::read(&target).unwrap_or_default();
+                match keybox_omk::consistency(&live_bytes, &carrier_bytes, &target_bytes) {
+                    std::result::Result::Ok(report) => {
+                        if report.is_consistent() {
+                            println!("keybox_check=ok sha256={}", report.derived_sha256);
+                            Ok(())
+                        } else {
+                            println!(
+                                "keybox_check=mismatch carrier={} target={} derived_sha256={} carrier_sha256={} target_sha256={}",
+                                if report.carrier_matches {
+                                    "match"
+                                } else {
+                                    "mismatch"
+                                },
+                                if report.target_matches {
+                                    "match"
+                                } else {
+                                    "mismatch"
+                                },
+                                report.derived_sha256,
+                                report.carrier_sha256,
+                                report.target_sha256,
+                            );
+                            bail!("keybox_check=mismatch")
+                        }
+                    }
+                    Err(error) => {
+                        println!("keybox_check=derive-failed reason={}", error.reason());
+                        bail!("keybox_check=derive-failed reason={}", error.reason())
+                    }
+                }
             }
         },
 

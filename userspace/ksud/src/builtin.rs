@@ -99,9 +99,14 @@ pub fn tee_engine_enabled() -> bool {
 ///
 /// 必须同时满足：引擎开关开、bootloader 闸门放行、内置树已落盘、keymint 进程
 /// 存活、keystore2 全部实例已注入、检测器路由为 `on`（engineconf 已按 keybox
-/// 校验结果决定检测器是否走软件链）、运行期 keybox 存在。任一不满足都说明证明
-/// 链会落到真实 TEE，此时继续伪装 locked 属性/cmdline 就会制造「证明与启动命令
-/// 行不符 / TEE 验证状态异常」。
+/// 校验结果决定检测器是否走软件链）、运行期 keybox 存在，并且引擎真正读取的
+/// OMK 副本（`/data/misc/keystore/omk/keybox.xml`）与 carrier 副本、由 live
+/// 箱子派生出的 EC-only SEC1 内容逐字节一致。任一不满足都说明证明链会落到真实
+/// TEE 或引擎在用的箱子与 live/路由不一致，此时继续伪装 locked 属性/cmdline 就会
+/// 制造「证明与启动命令行不符 / TEE 验证状态异常」。
+///
+/// OMK 一致性只做内存读取与比较，不 spawn 进程：live 不可派生（多箱池/缺 EC 键）
+/// 或任一副本缺失/陈旧时直接返回 false，由调用方回退诚实解锁视图。
 pub fn tee_ready_for_bootstate() -> bool {
     if !tee_engine_enabled() || !crate::boot_gate::engines_allowed() {
         return false;
@@ -123,7 +128,29 @@ pub fn tee_ready_for_bootstate() -> bool {
     if !route.trim_start().starts_with("on") {
         return false;
     }
-    Path::new("/data/adb/tricky_store/keybox.xml").is_file()
+    keybox_omk_consistent()
+}
+
+/// Paths of the three keybox copies that must agree before bootstate may claim
+/// the engine is ready: carrier live (source of truth), carrier OMK copy, and
+/// the engine's actual `/data/misc/keystore/omk/keybox.xml`.
+const LIVE_KEYBOX_PATH: &str = "/data/adb/tricky_store/keybox.xml";
+const CARRIER_OMK_PATH: &str = "/data/adb/tricky_store/keybox-omk.xml";
+const ENGINE_OMK_PATH: &str = "/data/misc/keystore/omk/keybox.xml";
+
+/// Whether live, the carrier OMK copy and the engine OMK copy all agree with
+/// the OMK derived from live. False when any file is missing, live is a
+/// multi-box pool / not derivable, or either mirror is stale.
+fn keybox_omk_consistent() -> bool {
+    let (Ok(live), Ok(carrier), Ok(target)) = (
+        fs::read(LIVE_KEYBOX_PATH),
+        fs::read(CARRIER_OMK_PATH),
+        fs::read(ENGINE_OMK_PATH),
+    ) else {
+        return false;
+    };
+    crate::keybox_omk::consistency(&live, &carrier, &target)
+        .is_ok_and(|report| report.is_consistent())
 }
 
 /// 引擎载荷是否「确定可执行」：service.sh 与三个原生二进制（daemon、keymint、
