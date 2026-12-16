@@ -1,16 +1,17 @@
 # 对《审计.md》的逐项回应与修复记录（2026-12-16）
 
 - 被审报告：`C:\Users\Lenovo\Desktop\审计.md`（审查基线 `fresh-main` @ `d7fe83c3`，`versionCode=31461`）
-- 本轮修复基线：`codex/next-31455`（31464 之后、本轮提交前）
-- 发布目标：`v31465`
+- 本轮修复基线：`codex/next-31455`（31465 之后，第二轮整改）
+- 发布目标：`v31466`
 - 说明：报告基于 31461 快照；31462–31464 已经修掉其中一部分。下表**逐项对照当前代码**，标明“本轮前已修 / 本轮已修 / 部分修复与残余 / 未做及原因”。所有结论以当前工作树与可执行测试为准；无真机，设备侧验证均单列为待办。
 
 ## 0. 结论
 
-- **S-01～S-07、M-01～M-07、L-01～L-08 已逐项处理**；其中 L-09（巨型文件拆分/视觉层收编）只完成了“删除死组件 + 标注实验层 + 删除无效玻璃滑杆”，**没有做大规模文件拆分**，列为后续维护项。
-- 安全面最重的三项：**公开凭据已从仓库移除并轮换**（旧 OpenList `xupload` 口令已作废，新口令入库 GitHub secret，由 CI 注入 BuildConfig）；**远程模块下载改为必须携带并校验 SHA-256，缺失/不符一律拒绝刷入**；**TEE 关闭、bootstate 与引擎健康联动、诊断/修复 UI 已接通**。
+- **S-01～S-07、M-01～M-07、L-01～L-08 已逐项处理**；L-09（巨型文件拆分/视觉层收编）只完成了“删除死组件 + 标注实验层 + 删除无效玻璃滑杆 + 移除过时截图”，**没有做大规模文件拆分**，列为后续维护项。
+- 安全面最重的三项：**公开发布层面**：旧 OpenList `xupload` 口令已轮换并验证旧 token 失效；Telegram 通知链路因 API Hash 无法在无账号侧轮换而整体移除并删除相关 secret；**远程模块默认只允许下载未签名链接，只有 XEC 发布私钥签名的链接才能一键 root 刷入**（见 `docs/remote-module-signing.md`）；**TEE 关闭、bootstate 与引擎健康联动、诊断/修复 UI 已接通**。
 - 测试与门禁：新增 manager 单测（TEE 健康/选箱/远程完整性/根证书）、修复并接入 `userspace/ksud/tests`（10/10）、开启 Android `lintRelease` 发布门禁（基线固化 114 条历史问题、新增问题阻断构建）、全部远程 Action 固定 SHA、`secrets: inherit` 移除。
-- 仍属外部/设备侧确认：OMY 1.3.0 的对应源码与授权外部确认、真机 AVC/注入/证明链验收、L-09 的持续拆分、客户端内置上传口令的固有限制（彻底解决需服务端短期令牌）。
+- **第二轮（v31466）新增**：远程模块 ECDSA P-256 签名与未签名仅下载落盘；Telegram 链路移除；OpenList 会话撤销实测；DDK 镜像 digest 固定；BTF `LOADING_MODULE` 冲突校验修复 + 完整 `xudc` Host 35 用例进入 CI（release 依赖该 job）；过时 README 截图移除；`enableBlur` 等仍待后续。
+- 仍属外部/设备侧确认：OMY 1.3.0 的对应源码与授权外部确认、`keybox.xml` 来源/权属/分发授权、真机 AVC/注入/证明链验收、G2–G10 发布验收、L-09 的持续拆分、客户端内置上传口令的固有限制（彻底解决需服务端短期令牌）。
 
 ## 1. 严重项（S）
 
@@ -20,8 +21,8 @@
 | **S-02** bootstate 与 TEE 证明没有同源联动 | **已修（内核路径）/ 挂载态保持原行为** | `userspace/ksud/src/bootstate.rs` 新增：武装前保存原始属性与原始 cmdline/bootconfig；`should_spoof()` 要求 bootstate 开关开 + 引擎开关开 + bootloader 闸门放行；`revert_to_honest()` 恢复原属性并卸载 cmdline/bootconfig bind；`sync_with_tee_budget()` 以 `builtin::tee_ready_for_bootstate()`（引擎树、keymint 进程、全部 keystore2 注入、`.detector_route` 为 `on`、运行期 keybox 存在、闸门放行；route 由 engineconf 按 keybox 校验/吊销/天数计算）为唯一判据。开机 post-fs-data 先按闸门决定是否伪装，boot-completed 派生后台 `xudc builtin sync-bootstate --wait 45`（不阻塞启动），late-load 同样派生；`builtin start`（一键修复/启用）与 `builtin tee off`/`builtin spoof` 即时同步。`<5.10` 挂载态依赖 Magisk/外部引擎、无法用内置探针判定，沿用旧行为（残余）。 | `cargo ndk check / clippy -D warnings / fmt --check` 通过；无真机，按 `docs/maple-residual-31462.md` 的复测口径验证（Maple `tee_secure_boot_mismatch`/`attestation_root_of_trust`）。 |
 | **S-03** 健康度误报绿色 | **已修** | `TeeEngineHealth.assessFull()` 要求：引擎开关开、树存在、keymint pid>0、keystore2 注入为真、keybox 校验 ok 且剩余天数≥1、检测器路由以 `on` 开头；任一不满足返回 false + 具体原因。`HomeViewModel` 改用 `TeeDiagnostics.probe()`（10s 缓存）+ `assess`，`HomeUiState.teeHealthy/teeHealthIssues` 供首页 TEE 行与 XEC Score 使用；首页显示“内置 · OMK（异常：具体原因）”；`XecScore` TEE 分改为 `teeHealthy==true`。 | 新增 `TeeEngineHealthTest` 用例（过期 keybox、路由关闭、缺失证据等）；manager 单测全过。残余：keybox validate 超时（8s）或离线按“校验不可用”保守报异常，不报绿。 |
 | **S-04** 诊断/修复/硬件证明代码不可达 | **已修** | 设置页 TEE 行下新增“TEE 诊断与修复”入口与弹窗（`TeeDiagnosticsDialog.kt`）：展示引擎目录/PID/注入、keybox 校验（根/天数/吊销/错误）、检测器路由、target、boot 属性、RKP 工具、日志；按钮：重新探测、一键修复、硬件证明探测（`TeeAttestation.probe` + summary）、厂商 RKP 重签（`RkpRepair.probeTool/installLive`，仅在存在可信 `KmInstallKeybox` 时显示）。`repairEngine/oneTapRepair` 关键步骤失败时返回 `RepairFailed`（带步骤与原因），UI 明确显示，不再 `Result.success` 包装失败。 | manager 编译/单测通过；`TeeDiagnostics/TeeAttestation/RkpRepair` 全部有真实调用方。真机验收待做。 |
-| **S-05** 远程模块只验 ZIP 头即 root 刷入 | **已修（摘要强制）/ 残余见说明** | `RemoteEntry` 增加 `sha256` 片段；上传时计算并绑定文件 SHA-256；下载边写边算 SHA-256；`flashFromUrl` 在刷入前要求链接带 64 位 hex 摘要且与实际一致，**缺失或不匹配直接删除临时文件并拒绝刷入**；旧版无摘要的裸链接/分享码不再能一键刷入。 | 新增 `RemoteIntegrityTest`（annotate/parse 保留摘要、非法摘要忽略、无摘要为空）；manager 单测通过。残余：摘要绑定在分享码里，能防传输损坏/链接替换，但不是发送者身份签名（分享码 CRC32 只是混淆），恶意发送者仍可给出匹配其恶意文件的摘要——要防“恶意发送者”需要发布者 Ed25519 清单/可信审核，当前无密钥分发体系，记录为后续。 |
-| **S-06** 硬编码 OpenList 凭据与 Telegram API Hash；签名口令入 argv | **已修 / 口令已轮换** | ① `RemoteUploader.kt` 删除硬编码 `BASE/USER/PASS`，改为 `BuildConfig.XEC_UPLOAD_BASE/USER/PASS`；`build.gradle.kts` 从 Gradle 属性或环境变量注入，CI 用 `secrets.XEC_UPLOAD_USER/XEC_UPLOAD_PASS`；未注入时上传明确报“上传通道未配置”，不再静默。② **旧 `xupload` 口令已在 OpenList 上轮换**（新口令仅存 GitHub secret 与 `_scratch/openlist_xupload_rotation.txt`），已实测新口令可登录/写入 `/uploads`、旧凭据失效；`xecupl4` 未在仓库中出现，未动。③ `scripts/ksubot.py` 的 `API_ID/API_HASH` 改为 `TELEGRAM_API_ID/TELEGRAM_API_HASH` 环境变量，CI 已配置对应 secret。④ `repack_apk.py` 改为 `apksigner --ks-pass env:/--key-pass env:` + 子进程环境变量，错误日志脱敏；工作流不再把 `-P/-S` 放进 argv。 | 已实测 OpenList 轮换；`check_workflows` 通过；CI 构建 v31465 时将首次验证 `env:` 签名与 BuildConfig 注入。残余：客户端内置上传口令仍可被逆向提取（客户端直连 OpenList 的固有缺陷）；彻底方案是服务端签发短期/范围令牌，列为后续；当前已将账号权限限制在 `/uploads` 并完成轮换。 |
+| **S-05** 远程模块只验 ZIP 头即 root 刷入 | **已修（v31466）** | `RemoteEntry` 携带 `sha256` + `sig`；新增 `RemoteModuleSignature`（ECDSA P-256，公钥钉在内置代码，规范串 `xec-remote-v1\nurl\nsha256\nplan`）；`scripts/sign_remote_module.py` 用离线私钥签发链接/短码（`docs/remote-module-signing.md`）。接收端：SHA-256 必须匹配；**签名验证通过才自动 root 刷入**；未签名/签名不符的链接只保存到公共 `Download/XECKernelRemote/`，提示到模块页手动安装，不再自动刷入；管理器上传/出码仍带摘要但不带签名（普通链接因此只能下载）。 | 新增 `RemoteIntegrityTest` 生产签名向量（Python 签发 ↔ Kotlin 验签）、篡改 URL/摘要/计划必须失败、未签名一律 false；manager 测试通过。残余：发布私钥可签发任意模块（信任边界同发布流程；私钥泄露需轮换公钥发版）；无在线撤销列表；签名不解决“恶意发布者”，只保证来源与完整性。 |
+| **S-06** 硬编码 OpenList 凭据与 Telegram API Hash；签名口令入 argv | **已修（v31466）** | ① `RemoteUploader.kt` 删除硬编码凭据，改由 `BuildConfig` 注入（CI secret `XEC_UPLOAD_USER/XEC_UPLOAD_PASS`）；未注入时明确报“上传通道未配置”。② **旧 `xupload` 口令已在 OpenList 上轮换**（新口令仅存 GitHub secret 与本机 `_scratch/openlist_xupload_rotation.txt`），实测新口令可登录/写入 `/uploads`、旧口令与**旧 token 均被拒绝**（临时用户实验：改密后旧 token 返回 401 `Password has been changed`，说明轮换已撤销旧会话）。③ Telegram 通知链路**整体移除**（`scripts/ksubot.py`、`build-manager.yml` 的 upload-to-telegram 步骤与 `need_upload`；删除 GitHub secrets `TELEGRAM_API_ID/HASH`）——原 API Hash 无法在无 Telegram 账号侧轮换，且仓库原本未配置 `BOT_TOKEN`，该步骤实际未运行；移除后不再持有/使用该凭据。④ `repack_apk.py` 改 `apksigner env:` + 日志脱敏；工作流已去掉 `-P/-S`，v31465 发布首次实测 env-only 签名成功。 | OpenList 轮换/旧 token 失效已实测；`check_workflows` 与 `check_server_secrets`（已扩展到 manager/scripts/workflows）通过；v31465 CI 验证 env-only 签名与 BuildConfig 注入。残余：客户端内嵌上传口令仍可被逆向提取（客户端直连 OpenList 的固有缺陷，彻底方案是服务端短期令牌）；`xecupl4` 账号未在仓库出现，未动。 |
 | **S-07** `clearKeyStore()` 直接 `rm -rf /data/misc/keystore/*` | **已修** | `TeeDiagnostics.clearKeyStore()` 整段删除；全仓已无 `rm -rf /data/misc/keystore` 调用。 | `git grep` 核对；manager 单测通过。 |
 
 ## 2. 适中项（M）
@@ -34,7 +35,7 @@
 | **M-04** 载体 SELinux 规则通配 | **已修（规则收敛）** | `tricky_store/sepolicy.rule`：`file * / dir * / sock_file * / process *` 全部拆为精确权限；移除 `shell_data_file`（`/data/local/tmp` 不在引擎数据路径）与 `crash_dump platform_app process`；`crash_dump keystore` 仅保留 `getattr getsched getsession ptrace signal sigchld sigstop`；keystore 对 tmpfs/adb_data_file/system_file 只保留 execute/getattr/map/open/read、dir search/getattr/open/read、sock_file read/write/getattr。 | `scripts/test_tee_reliability.py` 通过；manager 无变化。**残余：真机 AVC 验收**——若某机型 keystore2 需要额外权限，会以 AVC 拒绝呈现，需按设备日志补；无真机本轮无法闭环。 |
 | **M-05** Suki 只覆盖首页/设置/底栏 | **已修（明确标注实验层）** | `settings_suki` 改为 “SukiSU Nova（实验：首页 / 设置 / 底栏）”；设置行新增 `settings_ui_mode_summary` 说明覆盖范围（en/zh）；`UiLayer.kt` KDoc/HomeScreen 注释同步；Home 自定义画布仍强制 MIUIX。跨语言至少 en/zh 已本地化，其余语言回退英文。 | 字符串目录已重建（1422 keys）；manager 编译/单测通过。残余：未扩展 Suki 到其它页面（按“实验层”定位）。 |
 | **M-06** 明文策略与上传/下载冲突 | **本轮前已修** | `network_security_config.xml` 明确放行明文并说明原因（镜像/远程助手直链）；`docs/cloud-links.md` 不再声称会被阻断。 | 政策文件与文档一致；实际上传/下载见 S-06/M-01。 |
-| **M-07** CI Action 未固定 SHA、`secrets: inherit`、`--privileged` | **已修** | 全部 92 条 `uses:` 中 11 条本地 reusable 跳过、81 条远程引用：80 条重写为 `@<40位SHA> # 原tag`，1 条原有 SHA 保留（softprops）；19 个唯一 ref 全部解析成功，版本未变。`build-manager.yml`/`build-xecpro.yml` 的 `secrets: inherit` 改为 `secrets: {}`（被调 `build-lkm` 链无任何 secret 引用）。三处 `--privileged` 保留（DDK 构建必需）并添加范围/风险注释；镜像为参数化 tag，未 digest 固定。 | `scripts/check_workflows.py`：18 workflows 通过；`git grep 'secrets: inherit'` 为空；全部 `uses:` 经正则校验为 SHA。残余：DDK 镜像仍按 tag 拉取，彻底固定需重做 KMI/DDK 输入设计；记录为后续。 |
+| **M-07** CI Action 未固定 SHA、`secrets: inherit`、`--privileged` | **已修（v31466 补镜像 digest）** | ① 全部远程 Action 固定 40 位 SHA；`secrets: inherit` 移除；`--privileged` 保留并注明 DDK 构建必需、无 secret、随 job 销毁。② **DDK 镜像按 digest 固定**：`build-lkm.yml` 与 `build-susfs-lkm.yml` 的 8 个 KMI matrix 均带 `ghcr.io/ylarod/ddk-min@sha256:…`，经 `ddk-lkm.yml`/`ddk-susfs-lkm.yml` 的 `image` 输入传入（表见 §5）；`build-susfs-gki.yml` 支持 `image` 输入（手工 GKI 构建传 digest，省略时退回 tag 兼容）。 | `check_workflows` 通过；8 个 digest 已对 GHCR 做 manifest 回读校验；v31466 CI 实际用 digest 拉镜像构建。残余：`build-susfs-gki.yml` 手工调用未传 image 时仍是 tag（无发布链调用）；`--privileged` 未移除（DDK 内核构建需要；已缩到无 secret 的构建容器）。 |
 
 ## 3. 简易项（L）
 
@@ -45,10 +46,10 @@
 | **L-03** README 预编译/引擎描述失实 | **已修** | README 明确写“内核/守护/管理器 CI 从源码构建；OMY 为原样 vendored 载荷；少数上游辅助二进制见 THIRD_PARTY_NOTICES”，不再声称“不放任何预编译二进制”；引擎描述统一 OMY。 |
 | **L-04** ksud 启动顺序测试失真且不在 CI | **已修** | 重写 `userspace/ksud/tests/test_boot_stage_order.py` 以解析当前 `init_event.rs` 函数体，覆盖 boot_txn/UAPI 门、bootstate、模块准备、stage 顺序、`run_stage`、`on_services`、`on_boot_completed` 等 10 个用例，`Ran 10 tests ... OK`；`host-kernel-tests.yml` 新增该测试步骤。`TEST_REPORT.md` 历史“16/16”记录以本轮为准更新说明（见下）。 |
 | **L-05** AGENTS/SECURITY/COLLAB 失效与隐私 | **已修** | `AGENTS.md` 按真实目录/符号重写（所有路径程序化校验存在）；`SECURITY.md` 改为本项目 Security Advisory 并保留上游链接；`COLLAB-STATE.md` 清理本机绝对路径与过期分支信息；OMY 授权/上游版本记录同步。`SECURITY_AUDIT.md` 顶部加后续处置说明并修正授权版本与已修项描述。 |
-| **L-06** 死 UI 组件与失效玻璃设置 | **已修（死代码/文案/无效果滑杆）** | 删除 17 个确认无引用的文件（`component/miuix/effect/*` 6 个、`JellyBar`、旧 `FloatingBottomBar` 链 5 个、`MainPagerBus`、`Xc8Radar`、`SukiDetail`、`ThemeTextEditor`）并清理调用点，约 2.4k 行；`WaterDrop`/`XcBlockRender` 经引用核查是**活代码**，保留（原审计误判）；移除 40 条孤儿模糊/液态玻璃字符串并重建主题文本目录；修正壁纸/主题玻璃文案为真实行为；主题编辑器只保留仍有效的 `tintAlpha/rimAlpha` 滑杆；移除 MainActivity 里为不存在消费者录制整页 layer 的死代码。 |
-| **L-07** Android lint 关闭且无静态门禁 | **已修（基线门禁）** | `lint { abortOnError = true; checkReleaseBuilds = true; baseline = file("lint-baseline.xml") }`；生成 114 errors/260 warnings 的基线文件，`./gradlew :app:lintRelease --offline` 实测通过；之后任何新增 lint 错误会阻断 release 构建。基线更新流程写入 `docs/audit-response`。 |
+| **L-06** 死 UI 组件与失效玻璃设置 | **部分完成（v31465 + v31466）** | 已删除 17 个无引用文件（约 2.4k 行）、40 条孤儿模糊字符串、为死消费者录制的整页 layer；`WaterDrop`/`XcBlockRender` 经核查是活代码保留；修正壁纸/主题玻璃文案；隐藏无效玻璃滑杆；**README 过时截图（31413）已移除**，说明将在真机验证后补当前截图，并注明 `sukisu-layer-*.png` 为设计稿而非实机截图。**残余**：`Lens`/`InnerShadow`/`Vibrancy`/`ClearGlassShader` 等运行时不可达玻璃分支未删；`enableBlur` 旧 prefs/`LocalEnableBlur` 固定 false 的 plumbing 仍在（无可见开关、无孤儿字符串）；`XGlassDialog` 无用 `backdrop` 参数未清。 |
+| **L-07** Android lint 关闭且无静态门禁 | **已修（基线门禁）/ 残余见说明** | `lint { abortOnError = true; checkReleaseBuilds = true; baseline = file("lint-baseline.xml") }`；生成 114 errors/260 warnings 基线，`./gradlew :app:lintRelease --offline` 实测通过；v31465 与 v31466 CI 均实际执行。**残余**：基线内历史问题未清零；debug 构建仍 `-x lint`；无 Detekt/ktlint/Compose UI/截图/覆盖率门禁。 |
 | **L-08** TeeEngineStartup 未校验 boot_id | **已修** | 启动自修的闸门检查改为同时校验 `.boot_gate` 的 `unlocked=1` 与 `boot_id == /proc/sys/kernel/random/boot_id`，与 `boot_gate::state()` 同口径；残留旧 gate 不再触发多余修复。 |
-| **L-09** 巨型文件/重复视觉层 | **部分完成** | 本轮清除约 2.4k 行死 UI 代码与 40 条孤儿字符串，删除停用玻璃分支的死消费者；巨型文件拆分**未做**：`HomeMiuix`(≈1.5k)、`RemoteAssistantScreen`(≈1.4k)、`StoreComponents`(≈1.4k)、`KsuCli`(≈1.4k)、`ModuleRepoMiuix`(≈1.3k) 等仍是单文件。已留下安全抽取清单（`StoreComponents` 纯格式化、`ThemeEditorTab` 常量、`HomeMiuix` 品牌组件、`ModuleMiuix` 对话框、`RemoteAssistantScreen` `KeyPlanResolver`），建议后续按文件逐个迁移并配合截图/单测。 |
+| **L-09** 巨型文件/重复视觉层 | **部分完成** | 清除约 2.4k 行死 UI 代码、40 条孤儿字符串、过时截图，删除停用玻璃分支的死消费者；巨型文件拆分**未做**：`HomeMiuix`(≈1.5k)、`RemoteAssistantScreen`(≈1.4k)、`StoreComponents`(≈1.4k)、`KsuCli`(≈1.4k)、`ModuleRepoMiuix`(≈1.3k) 等仍是单文件。已留下安全抽取清单；Compose UI/截图回归与无障碍验收也未做。 |
 
 ## 4. TEE 链路与发布阻断项对照
 
@@ -56,11 +57,15 @@
 - **发布标签/源码一致性**：历史 31461 标签错位属旧问题；31463/31464 均按 `v<versionCode>-<sha>` 校验发布，本轮 31465 同样走 `check_version_monotonic.py --release` 门禁；`SECURITY_AUDIT` 保留历史记录并注明已由流程门禁覆盖。
 - **OMY 1.3.0 授权/来源**：`AUTHORIZATION.md` 已把集成范围从 1.2.6 更新为当前内置的 `1.3.0-7742865`（保留“维护者陈述、非独立法律核验、不授予商业权”的边界）；`UPSTREAM.md` 补充 release/artifact 对应；仓库内保留 `src/` 快照与完整许可文本，TEE 包内带协议。**外部对应源码/授权确认仍是发布前由维护者完成的事项**，不在代码可闭环范围；若无法确认，应移除/替换该载荷或取得书面授权。
 - **发布资格文档**：`RELEASE_QUALIFICATION_REPORT.md` 不在当前树中（历史文件）；`SECURITY_AUDIT.md` 已加入本轮处置索引。真机 G2–G10 验收仍为发布前独立步骤。
+- **README 视觉材料**：31413 旧截图已撤下（不再展示与当前扁平 UI、OMK 文案不符的图片）；新截图待真机验证后补充。
+- **完整 xudc Host 套件与 BTF（§6.2）**：已实现 `LOADING_MODULE` 枚举冲突校验（ENUM/ENUM64），本地 `cargo test --manifest-path userspace/ksud/Cargo.toml --locked` **35 passed / 0 failed**（使用发布 LKM 作为内嵌 fixture）；`build-xecpro.yml` 新增 `host-rust-tests` job（下载真实 LKM artifacts、安装 `gcc-aarch64-linux-gnu` 后跑完整套件），并加入 `release` 的 `needs`，失败即阻断发布。
+- **DDK 镜像 digest 表（`build-lkm` / `build-susfs-lkm`，都对应 `20260828`）**：`android12-5.10` `sha256:272ada1e…cb78e`；`android13-5.10` `sha256:e5ce038b…94f5b`；`android13-5.15` `sha256:9e68cd9f…81cd`；`android14-5.15` `sha256:bbf697a8…4a6a`；`android14-6.1` `sha256:1dd6ac34…d5d3`；`android15-6.6` `sha256:51159bc9…32e2`；`android16-6.12` `sha256:fd3ec5cc…49ee`；`android17-6.18` `sha256:fb8b6620…e6e`。完整值见两个 workflow 的 matrix。
 
 ## 5. 本轮新增测试与验证记录
 
 - `cargo ndk -t arm64-v8a check/clippy -- -D warnings`、`cargo fmt --all --check`：**通过**（xudc）。
-- `./gradlew :app:testDebugUnitTest --offline`：**BUILD SUCCESSFUL**；15 个测试类共 **88** 个用例全过（含新增 `TeeEngineHealthTest` 5、`KeyboxAutoUpdaterTest` 2、`RemoteIntegrityTest` 3、`KeyboxPoolRepositoryTest` 8）。
+- `./gradlew :app:testDebugUnitTest --offline`：**BUILD SUCCESSFUL**；15 个测试类共 **90** 个用例全过（含新增 `TeeEngineHealthTest` 5、`KeyboxAutoUpdaterTest` 2、`RemoteIntegrityTest` 5、`KeyboxPoolRepositoryTest` 8）。
+- `cargo test --manifest-path userspace/ksud/Cargo.toml --locked --offline`（真实 LKM fixture）：**35 passed; 0 failed**（含 BTF `LOADING_MODULE` 冲突用例）；`build-xecpro.yml` 的 `host-rust-tests` 在 CI 复跑该套件并作为 release 依赖。
 - `./gradlew :app:lintRelease --offline`（带 baseline）：**BUILD SUCCESSFUL**。
 - `python -m unittest discover -s userspace/ksud/tests -p 'test_*.py'`：**Ran 10 tests, OK**。
 - 守卫：`tests/kernel/check_kernel_sources.py`、`test_kernel_regressions.py`、`check_uapi_mirror.py`、`check_no_kpm.py`、`check_detection_strings.py`、`check_license_matrix.py`、`check_keybox_freshness.py`、`check_package_identity.py`、`check_server_secrets.py`、`test_release_identity.py`、`test_tee_reliability.py`、`check_ghostlock_profiles.py`、`check_version_monotonic.py`、`check_workflows.py`：全部 exit 0。

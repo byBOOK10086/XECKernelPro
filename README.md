@@ -57,12 +57,7 @@ There is no `android17-6.18` GKI image yet: susfs4ksu publishes no `gki-android1
 
 ## Screenshots
 
-| Device | Modules |
-|:---:|:---:|
-| <img src="docs/assets/screenshots/home.webp" width="290" alt="Device page with XEC Score"> | <img src="docs/assets/screenshots/modules.webp" width="290" alt="Module list"> |
-| XEC Score, running mode and system information | Module list with per-module switches |
-
-<sub>Real device screenshots from build 31413 (2026-11-09). The UI is still moving, so a newer build can differ in details — these are not mockups.</sub>
+The previous screenshots were taken from build 31413 and no longer match the current flat-panel UI (MIUI 8 rework, OMK labels, TEE diagnostics entry). They have been removed rather than left as misleading product material; fresh real-device screenshots will be added after the next device validation pass. The `artifacts/sukisu-layer-*.png` files are design mockups for the experimental Suki layer, not device screenshots.
 
 ## Install
 
@@ -118,6 +113,7 @@ CI (`.github/workflows/build-xecpro.yml`) builds the eight `kernelsu.ko`, the SU
 ## Documentation
 
 - [Audit response and remediation (2026-12-16)](docs/audit-response-2026-12-16.md)
+- [Remote module signing and one-tap flashing boundary](docs/remote-module-signing.md)
 - [Project-wide review and optimization plan (2026-12-16)](docs/project-review-2026-12-16.md)
 - [Maple 3.5.2 review and open engine issues](docs/maple-3.5.2-review-2026-12-15.md)
 - [TEE integration reliability](docs/tee-reliability-plan.md)

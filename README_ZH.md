@@ -57,12 +57,7 @@ XECKernel Ultra 是 [KernelSU](https://github.com/tiann/KernelSU) 的独立维�
 
 ## 截图
 
-| 设备 | 模块 |
-|:---:|:---:|
-| <img src="docs/assets/screenshots/home.webp" width="290" alt="设备页与 XEC Score"> | <img src="docs/assets/screenshots/modules.webp" width="290" alt="模块列表"> |
-| XEC Score、运行模式与系统信息 | 模块列表与逐个模块的开关 |
-
-<sub>真机截图，取自 2026-11-09 的 31413 构建。界面仍在调整，新版本细节可能不同——这些不是示意图。</sub>
+旧版截图取自 2026-11-09 的 31413 构建，已与当前的扁平化界面（MIUI 8 换装、OMK 文案、TEE 诊断入口）明显不符；为避免误导已移除，将在下一次真机验证后补上新版实机截图。`artifacts/sukisu-layer-*.png` 是实验性 Suki 层的设计稿，不是实机截图。
 
 ## 安装
 
@@ -118,6 +113,7 @@ CI（`.github/workflows/build-xecpro.yml`）会构建八份 `kernelsu.ko`、SUSF
 ## 文档
 
 - [审计回应与整改记录（2026-12-16）](docs/audit-response-2026-12-16.md)
+- [远程模块签名与一键刷入边界](docs/remote-module-signing.md)
 - [全项目审阅与优化方案（2026-12-16）](docs/project-review-2026-12-16.md)
 - [Maple 3.5.2 审查与待处理引擎问题](docs/maple-3.5.2-review-2026-12-15.md)
 - [TEE 集成可靠性](docs/tee-reliability-plan.md)
