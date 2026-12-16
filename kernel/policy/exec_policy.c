@@ -19,6 +19,14 @@
 #include "klog.h" // IWYU pragma: keep
 
 #define POLICY_BUCKETS 8
+/* A restricted su invocation only needs a short command line; bound the scan
+ * so a caller cannot make the kernel walk an arbitrarily large user buffer. */
+#define EXEC_POLICY_CMD_MAX 4096
+/* argv[0] + flags + "-c" + command + args; xudc joins trailing slots. */
+#define EXEC_POLICY_MAX_ARGV 32
+/* xudc's default shell (su.rs); an explicit -s/--shell is accepted only when
+ * it names this exact path, so the caller cannot swap in another executable. */
+#define EXEC_POLICY_DEFAULT_SHELL "/system/bin/sh"
 
 struct exec_policy_entry {
     u32 uid;
@@ -64,27 +72,196 @@ bool ksu_exec_policy_is_restricted(uid_t uid)
     return restricted;
 }
 
-/* Does @cmd (first token of the -c string, possibly a full path) match the
- * whitelist? Full-string match or basename-on-both-sides match. */
+/*
+ * The restricted uid's su is turned into `xudc` by sucompat, and xudc runs
+ * `sh -c <command>` for the `-c` form. Matching only the first token is not
+ * enough: bytes after that token are still parsed by the shell, and xudc's
+ * other argv forms (especially `-s <shell> user <executable>`, where the
+ * executable comes from a later slot) let the caller choose the program
+ * without ever putting it in the -c string. The policy below therefore:
+ *   - accepts only `su [safe flags] -c <command> [args...]` for restricted
+ *     uids and rejects every other option or non-option argument before the
+ *     command (fail closed). An explicit `-s`/`--shell` is allowed only for
+ *     xudc's default `/system/bin/sh`; another shell, `-Z`/`--context`,
+ *     `-g`/`-G`/`--group`, or the `su user executable` form is refused.
+ *     Only the short `-c` form is accepted: xudc has
+ *     no `-c` option marker for `--command`, so its first-non-option
+ *     heuristic treats `--command <cmd> <extra>` as `user executable` and
+ *     runs <extra> directly;
+ *   - validates the entire command (and every trailing argv slot xudc joins
+ *     with spaces) as shell-inert before matching;
+ *   - requires a byte-exact absolute path for rules containing '/', and uses
+ *     basename (PATH-style) matching only for rules without '/'.
+ */
+
+/* Shell metacharacters and control bytes that /system/bin/sh would act on.
+ * Quotes are deliberately allowed: with separators, expansions, redirection,
+ * globbing, escapes and control characters gone, quotes can only group
+ * arguments. A quoted command token no longer equals the rule, so it fails
+ * closed instead of bypassing the check. */
+static bool cmd_char_is_forbidden(unsigned char c)
+{
+    if (c < 0x20 || c == 0x7f)
+        return true;
+    switch (c) {
+    case ';':
+    case '|':
+    case '&':
+    case '$':
+    case '`':
+    case '(':
+    case ')':
+    case '<':
+    case '>':
+    case '{':
+    case '}':
+    case '[':
+    case ']':
+    case '*':
+    case '?':
+    case '~':
+    case '!':
+    case '#':
+    case '\\':
+        return true;
+    default:
+        return false;
+    }
+}
+
+/* Copy a NUL-terminated user string, rejecting truncation: a cut-off option
+ * could compare differently here than the full string xudc parses. */
+static int copy_arg_exact(const char __user *src, char *dst, u32 size)
+{
+    long n = strncpy_from_user(dst, src, size);
+
+    if (n < 0)
+        return -EFAULT;
+    if (n >= size)
+        return -ENAMETOOLONG;
+    return 0;
+}
+
+/*
+ * Scan one argv string. When @token is not NULL it extracts the first
+ * whitespace-separated token (the command basename/path used for matching).
+ *
+ * The copy is chunked and bounded instead of truncating into the 96-byte rule
+ * buffer: a metacharacter placed past a silent truncation point would still be
+ * parsed by the shell while the kernel saw a clean prefix.
+ */
+static int scan_command_arg(const char __user *src, char *token, u32 token_size)
+{
+    char chunk[KSU_EXEC_POLICY_PATH];
+    const char __user *p = src;
+    u32 total = 0;
+    u32 token_len = 0;
+    bool token_done = false;
+    bool terminated = false;
+
+    while (total < EXEC_POLICY_CMD_MAX) {
+        long n = strncpy_from_user(chunk, p, sizeof(chunk));
+        long i;
+
+        if (n < 0)
+            return -EFAULT;
+        if (n == 0) {
+            terminated = true;
+            break;
+        }
+        for (i = 0; i < n; i++) {
+            unsigned char c = chunk[i];
+
+            if (cmd_char_is_forbidden(c))
+                return -EINVAL;
+            if (!token || token_done)
+                continue;
+            if (c == ' ') {
+                /* Leading or all-whitespace command: the shell would ignore
+                 * it, while a naive trim would let it denote another token. */
+                if (token_len == 0)
+                    return -EINVAL;
+                token_done = true;
+                continue;
+            }
+            if (c == '\'' || c == '"') {
+                /* A quoted command word is unquoted by the shell before exec;
+                 * fail closed instead of comparing the quoted text to a rule. */
+                return -EINVAL;
+            }
+            if (token_len + 1 >= token_size)
+                return -ENAMETOOLONG;
+            token[token_len++] = c;
+        }
+        total += n;
+        if (n < (long)sizeof(chunk)) {
+            terminated = true;
+            break;
+        }
+        p += n;
+    }
+    if (!terminated)
+        return -E2BIG;
+    if (token) {
+        if (token_len == 0)
+            return -EINVAL;
+        token[token_len] = '\0';
+    }
+    return 0;
+}
+
+/* Flags that do not alter which program xudc executes or under which identity
+ * / SELinux context it runs. Non-default -s/--shell and -Z/--context are
+ * rejected: `su -s /allowed/cmd 0 /data/local/tmp/evil` executes evil directly
+ * with the whitelisted path appearing only in the shell option. */
+static bool exec_policy_flag_is_safe(const char *arg)
+{
+    static const char *const safe_flags[] = {
+        "-M", "--mount-master", "-mm", "-p", "--preserve-environment", "-l", "--login",
+        "-W", "--no-wrapper", "--ksu-no-new-privs",
+    };
+    u32 i;
+
+    for (i = 0; i < sizeof(safe_flags) / sizeof(safe_flags[0]); i++) {
+        if (!strcmp(arg, safe_flags[i]))
+            return true;
+    }
+    return false;
+}
+
+/*
+ * Whitelist matching for the first command token.
+ *  - A rule containing '/' must be an absolute path and the token must be
+ *    byte-identical: no basename fallback, no relative path, no normalisation.
+ *  - A rule without '/' is a PATH-style name: the token's basename must match.
+ *    The kernel cannot constrain the caller-controlled PATH xudc's shell uses,
+ *    so such rules do not pin a directory; absolute-path rules are preferred.
+ */
 static bool token_matches(const char *cmd, const char *rule)
 {
+    const char *base;
+
     if (!cmd[0] || !rule[0])
         return false;
-    if (!strcmp(cmd, rule))
-        return true;
-    const char *cmd_base = strrchr(cmd, '/');
-    cmd_base = cmd_base ? cmd_base + 1 : cmd;
-    const char *rule_base = strrchr(rule, '/');
-    rule_base = rule_base ? rule_base + 1 : rule;
-    return !strcmp(cmd_base, rule_base);
+    if (strchr(rule, '/')) {
+        if (rule[0] != '/')
+            return false;
+        return !strcmp(cmd, rule);
+    }
+    base = strrchr(cmd, '/');
+    base = base ? base + 1 : cmd;
+    return !strcmp(base, rule);
 }
 
 bool ksu_exec_policy_allows_argv(uid_t uid, const char __user *const __user *argv_user)
 {
     char command[KSU_EXEC_POLICY_PATH];
+    char arg[KSU_EXEC_POLICY_PATH];
     struct exec_policy_entry *entry;
     bool restricted;
     bool allowed = false;
+    bool have_command = false;
+    bool argv_terminated = false;
     int i;
 
     if (!argv_user)
@@ -107,42 +284,81 @@ bool ksu_exec_policy_allows_argv(uid_t uid, const char __user *const __user *arg
         return true;
 
     /*
-     * Phase B, with no lock held: walk up to 8 argv slots, skip argv[0] and
-     * any option ("-c", "-mm", ...). The first non-option slot is the command
-     * string; take its first whitespace-delimited token. No non-option slot
-     * found (interactive su) => denied, and argv read errors => denied (fail
-     * closed).
+     * Phase B, with no lock held: parse the canonical xudc invocation shape.
+     * Only safe flags may precede "-c"; the next slot is the command string,
+     * and any trailing slots are joined by xudc with spaces into that same
+     * shell command line, so each of them is charset-checked too. No command
+     * (interactive su, other forms) or any read/parse error => denied.
      */
     command[0] = '\0';
-    for (i = 0; i < 8; i++) {
+    {
         const char __user *slot;
-        char buf[KSU_EXEC_POLICY_PATH];
+
+        /* argv[0] is only the program name for xudc, but it must exist. */
+        if (get_user(slot, argv_user) || !slot)
+            goto phase_c;
+    }
+
+    for (i = 1; i < EXEC_POLICY_MAX_ARGV; i++) {
+        const char __user *slot;
 
         if (get_user(slot, argv_user + i)) {
             command[0] = '\0';
             break;
         }
         if (!slot) {
-            // End of argv without a command: interactive shell.
+            argv_terminated = true;
+            break;
+        }
+        if (have_command) {
+            if (scan_command_arg(slot, NULL, 0)) {
+                have_command = false;
+                command[0] = '\0';
+                break;
+            }
+            continue;
+        }
+        if (copy_arg_exact(slot, arg, sizeof(arg))) {
             command[0] = '\0';
             break;
         }
-        if (i == 0)
+        if (!strcmp(arg, "-c")) {
+            i++;
+            if (i >= EXEC_POLICY_MAX_ARGV || get_user(slot, argv_user + i) || !slot) {
+                command[0] = '\0';
+                break;
+            }
+            if (scan_command_arg(slot, command, sizeof(command))) {
+                command[0] = '\0';
+                break;
+            }
+            have_command = true;
             continue;
-        if (strncpy_from_user(buf, slot, sizeof(buf)) < 0) {
-            command[0] = '\0';
-            break;
         }
-        buf[sizeof(buf) - 1] = '\0';
-        if (buf[0] == '-')
+        if (!strcmp(arg, "-s") || !strcmp(arg, "--shell")) {
+            i++;
+            if (i >= EXEC_POLICY_MAX_ARGV || get_user(slot, argv_user + i) || !slot) {
+                command[0] = '\0';
+                break;
+            }
+            if (copy_arg_exact(slot, arg, sizeof(arg)) || strcmp(arg, EXEC_POLICY_DEFAULT_SHELL)) {
+                command[0] = '\0';
+                break;
+            }
             continue;
-
-        // First token of the command string.
-        char *sp = strnchr(buf, sizeof(buf), ' ');
-        if (sp)
-            *sp = '\0';
-        strscpy(command, buf, sizeof(command));
+        }
+        if (!strcmp(arg, "--shell=" EXEC_POLICY_DEFAULT_SHELL))
+            continue;
+        if (arg[0] == '-' && exec_policy_flag_is_safe(arg))
+            continue;
+        /* Unknown option, or a non-option before the command (e.g. the
+         * `su user executable` form whose argv[1] is not what runs). */
+        command[0] = '\0';
         break;
+    }
+    if (!have_command || !argv_terminated) {
+        have_command = false;
+        command[0] = '\0';
     }
 
     /*
@@ -150,6 +366,7 @@ bool ksu_exec_policy_allows_argv(uid_t uid, const char __user *const __user *arg
      * the uid up again and decide against the current policy. A uid that is
      * no longer restricted is allowed, mirroring the phase A early return.
      */
+phase_c:
     rcu_read_lock();
     entry = lookup_entry(uid);
     if (!entry || !entry->restricted || entry->count == 0) {

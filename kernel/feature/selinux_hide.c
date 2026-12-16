@@ -879,6 +879,25 @@ void ksu_selinux_hide_handle_post_fs_data()
     ksu_avc_spoof_init();
 }
 
+/*
+ * R-14: late-load never runs on_post_fs_data(), so the normal-boot enable path
+ * above is never reached. ksu_selinux_hide_init() already initialized
+ * fake_status for xec_late_loaded; this helper runs after the late-load init
+ * path has applied the KernelSU rules and cached SIDs, and installs the same
+ * context/access/xattr/setprocattr hiding surface (without the lazy-init
+ * static key disable that only applies to the normal boot sequence).
+ */
+void ksu_selinux_hide_handle_late_load(void)
+{
+    mutex_lock(&selinux_hide_mutex);
+    if (ksu_selinux_hide_enabled && !ksu_selinux_hide_running && ksu_selinux_hide_enable() == 0)
+        ksu_selinux_hide_running = true;
+    mutex_unlock(&selinux_hide_mutex);
+    if (!fake_status)
+        initialize_fake_status();
+    ksu_avc_spoof_init();
+}
+
 static void hook_selinux_status_open()
 {
     if (orig_sel_open_handle_status)

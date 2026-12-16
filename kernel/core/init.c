@@ -211,7 +211,11 @@ int __init kernelsu_init(void)
         apply_kernelsu_rules();
         cache_sid();
         setup_ksu_cred();
-        ksu_avc_spoof_init();
+        /*
+         * R-14: late-load skips on_post_fs_data(), so enable SELinux hiding here
+         * (plus the AVC spoof hook that normal boot initializes alongside it).
+         */
+        ksu_selinux_hide_handle_late_load();
 
         // Grant current process (ksud late-load) root
         // with KSU SELinux domain before enforcing SELinux, so it

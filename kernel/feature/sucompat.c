@@ -4,10 +4,17 @@
 #include "linux/fcntl.h"
 #include "linux/namei.h"
 #include <linux/compiler_types.h>
+#include <linux/kernel.h>
 #include <linux/preempt.h>
 #include <linux/printk.h>
 #include <linux/mm.h>
 #include <linux/pgtable.h>
+#include <linux/sched.h>
+#include <linux/sched/signal.h>
+#include <linux/sched/task.h>
+#include <linux/signal.h>
+#include <linux/task_work.h>
+#include <linux/thread_info.h>
 #include <linux/uaccess.h>
 #include <asm/current.h>
 #include <linux/cred.h>
@@ -114,6 +121,43 @@ static char __user *empty_user_path(void)
 
 static const char su_path[] = SU_PATH;
 
+/*
+ * R-02 hardening: escape_with_root_profile() commits the root credentials (and
+ * clears seccomp, switches the mount namespace and marks tracepoints) before
+ * the su exec runs. If that exec then fails, the error path used to restore
+ * only the syscall registers and return, leaving the caller in user mode with
+ * root creds. Rolling all of that back is not reliably reversible, so a failed
+ * exec after an actual credential change terminates the task instead.
+ *
+ * A caller that was already root (escape_with_root_profile() refuses to change
+ * an euid-0 task), or whose escape was refused by
+ * TIF_KSU_DISABLE_ESCAPE_WITH_ROOT, keeps its old creds. Track whether the
+ * current cred pointer changed so those callers are still returned normally.
+ */
+struct ksu_su_escape_state {
+    const struct cred *before;
+};
+
+static void ksu_su_escape_begin(struct ksu_su_escape_state *state)
+{
+    /* Pin the old cred: commit_creds() drops the task's own reference. */
+    state->before = get_cred(current_cred());
+}
+
+static bool ksu_su_escape_end(struct ksu_su_escape_state *state)
+{
+    bool committed = current_cred() != state->before;
+
+    put_cred(state->before);
+    state->before = NULL;
+    return committed;
+}
+
+static bool ksu_sucompat_should_kill_on_failed_exec(bool escaped)
+{
+    return escaped;
+}
+
 #ifndef CONFIG_KSU_SUSFS
 static bool is_ksud_exists()
 {
@@ -209,6 +253,8 @@ static long ksu_handle_execve_sucompat_common(const char __user **filename_user,
     int tmp_fd;
     struct file *ksud_file;
     const struct cred *old_cred;
+    struct ksu_su_escape_state escape;
+    bool escaped;
 
     if (execveat && ((int)PT_REGS_SYSCALL_PARM1(regs) != AT_FDCWD || (int)PT_REGS_PARM5(regs) != 0))
         goto do_orig_execve;
@@ -275,7 +321,9 @@ static long ksu_handle_execve_sucompat_common(const char __user **filename_user,
     regs->__PT_PARM2_REG = empty_user_path();
     PT_REGS_SYSCALL_PARM1(regs) = tmp_fd;
 
+    ksu_su_escape_begin(&escape);
     ret = escape_with_root_profile();
+    escaped = ksu_su_escape_end(&escape);
     ksu_sulog_emit_pending(pending_sucompat, ret, GFP_KERNEL);
     if (ret) {
         /*
@@ -302,6 +350,15 @@ static long ksu_handle_execve_sucompat_common(const char __user **filename_user,
         regs->__PT_PARM3_REG = orig_regs[2];
         regs->__PT_SYSCALL_PARM4_REG = orig_regs[3];
         regs->__PT_PARM5_REG = orig_regs[4];
+        if (ksu_sucompat_should_kill_on_failed_exec(escaped)) {
+            /*
+             * R-02: the root profile was committed before execveat(). Do not
+             * return to user mode with those credentials when the exec fails
+             * (e.g. bad envp/argv or a binary that cannot be loaded).
+             */
+            pr_err("sucompat: exec failed after root escape: %ld, killing task\n", ret);
+            do_exit(SIGKILL);
+        }
     } else {
         // Only grant the scoped driver capability after the selected root
         // profile has been applied successfully.
@@ -334,6 +391,81 @@ long ksu_handle_execveat_sucompat(const char __user **filename_user, int orig_nr
 // 与上面的 LKM pt_regs 版并存：SUSFS GKI 内核里 hook 挂在 fs/exec.c、
 // fs/open.c、fs/stat.c 源码层，操作对象是 struct filename（内核态路径），
 // allow-uid 门控由 50_ 的调用点完成。签名必须与 50_ 的 extern 声明一致。
+
+/*
+ * R-02, SUSFS path: the 50_add_susfs fs/exec.c hook calls
+ * ksu_handle_execveat_sucompat() before bprm_execve() and
+ * ksu_handle_post_execveat_sucompat() only after bprm_execve() returns.
+ * Failures between the two (bad envp/argv, E2BIG, allocation failures, ...)
+ * jump to out_free and skip the post hook entirely, after the pre-hook has
+ * already committed the root creds. A thread flag records the pending escape:
+ * the post hook kills on a failed exec and clears the flag on success, while
+ * a queued TWA_RESUME task_work kills the task on syscall exit whenever the
+ * flag is still set, covering the early-failure path too.
+ *
+ * Thread-flag bit 36 is used: SUSFS uses 33-35 and KernelSU's
+ * TIF_KSU_DISABLE_ESCAPE_WITH_ROOT is 63 (all other bits are arch/generic).
+ */
+#define TIF_KSU_SU_ESCAPE_PENDING 36
+
+struct ksu_su_escape_work {
+    struct callback_head cb;
+};
+
+static void ksu_su_escape_work_fn(struct callback_head *cb)
+{
+    struct ksu_su_escape_work *work = container_of(cb, struct ksu_su_escape_work, cb);
+
+    kfree(work);
+    /* do_exit() itself runs task_work while PF_EXITING is set; a recursive
+     * do_exit() would hit the kernel's "recursive fault" path. The task is
+     * already dying, so its root creds cannot reach user mode. */
+    if (current->flags & PF_EXITING)
+        return;
+    if (test_and_clear_thread_flag(TIF_KSU_SU_ESCAPE_PENDING)) {
+        pr_err("sucompat: su exec did not complete after root escape, killing task\n");
+        do_exit(SIGKILL);
+    }
+}
+
+static int ksu_su_escape_track(void)
+{
+    struct ksu_su_escape_work *work = kzalloc(sizeof(*work), GFP_KERNEL);
+
+    if (!work)
+        return -ENOMEM;
+    work->cb.func = ksu_su_escape_work_fn;
+    set_thread_flag(TIF_KSU_SU_ESCAPE_PENDING);
+    if (task_work_add(current, &work->cb, TWA_RESUME)) {
+        clear_thread_flag(TIF_KSU_SU_ESCAPE_PENDING);
+        kfree(work);
+        return -EAGAIN;
+    }
+    return 0;
+}
+
+static void ksu_su_escape_untrack(void)
+{
+    struct callback_head *cb = task_work_cancel(current, ksu_su_escape_work_fn);
+
+    if (cb)
+        kfree(container_of(cb, struct ksu_su_escape_work, cb));
+}
+
+enum ksu_su_post_exec_action {
+    KSU_SU_POST_EXEC_NONE = 0,
+    KSU_SU_POST_EXEC_INSTALL_FD,
+    KSU_SU_POST_EXEC_KILL,
+};
+
+static enum ksu_su_post_exec_action ksu_sucompat_post_exec_action(bool escape_pending, int retval)
+{
+    if (ksu_sucompat_should_kill_on_failed_exec(escape_pending) && retval < 0)
+        return KSU_SU_POST_EXEC_KILL;
+    if (retval >= 0)
+        return KSU_SU_POST_EXEC_INSTALL_FD;
+    return KSU_SU_POST_EXEC_NONE;
+}
 
 // init/zygote 阶段的 execve 处理。返回 0 表示已处理（外层结束），
 // 非 0 表示继续后续 sucompat 判定。
@@ -432,6 +564,9 @@ int ksu_handle_execveat_sucompat(int *fd, struct filename **filename_ptr, void *
     }
 
     {
+        struct ksu_su_escape_state escape;
+        bool escaped;
+
 #ifdef CONFIG_COMPAT
         if (filename->uptr && !((struct user_arg_ptr *)argv_user)->is_compat)
 #else
@@ -440,11 +575,23 @@ int ksu_handle_execveat_sucompat(int *fd, struct filename **filename_ptr, void *
             pending_sucompat =
                 ksu_sulog_capture_sucompat(filename->uptr, ((struct user_arg_ptr *)argv_user)->ptr.native, GFP_KERNEL);
 
+        ksu_su_escape_begin(&escape);
         ret = escape_with_root_profile();
+        escaped = ksu_su_escape_end(&escape);
         ksu_sulog_emit_pending(pending_sucompat, ret, GFP_KERNEL);
         if (ret) {
             pr_err("escape_with_root_profile() failed: %d\n", ret);
             return ret;
+        }
+        /*
+         * R-02: the root profile is committed now, before the exec has even
+         * started. Record it so a failed exec cannot return to user mode with
+         * those credentials; if the record cannot be installed, fail closed
+         * and terminate the task here instead of continuing unguarded.
+         */
+        if (ksu_sucompat_should_kill_on_failed_exec(escaped) && ksu_su_escape_track()) {
+            pr_err("sucompat: cannot track su escape after root commit, killing task\n");
+            do_exit(SIGKILL);
         }
     }
 
@@ -459,15 +606,28 @@ int ksu_handle_execveat_sucompat(int *fd, struct filename **filename_ptr, void *
 int ksu_handle_post_execveat_sucompat(int *fd, struct filename **filename_ptr, void *argv_user, void *envp_user,
                                       int *__never_use_flags, int *retval)
 {
+    bool escape_pending;
+    enum ksu_su_post_exec_action action;
+
     (void)fd;
     (void)filename_ptr;
     (void)argv_user;
     (void)envp_user;
     (void)__never_use_flags;
 
-    if (*retval >= 0) {
-        (void)ksu_install_su_fd();
+    escape_pending = test_and_clear_thread_flag(TIF_KSU_SU_ESCAPE_PENDING);
+    ksu_su_escape_untrack();
+    action = ksu_sucompat_post_exec_action(escape_pending, *retval);
+    if (action == KSU_SU_POST_EXEC_KILL) {
+        /* If a fatal signal already marked the task exiting, do_exit() would
+         * recurse; the task is dying and cannot return to user mode anyway. */
+        if (!(current->flags & PF_EXITING)) {
+            pr_err("sucompat: exec failed after root escape: %d, killing task\n", *retval);
+            do_exit(SIGKILL);
+        }
     }
+    if (action == KSU_SU_POST_EXEC_INSTALL_FD)
+        (void)ksu_install_su_fd();
     return 0;
 }
 

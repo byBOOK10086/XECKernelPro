@@ -82,7 +82,135 @@ CASES = {
     "manager_rescan": [
         ("kernel/manager/pkg_observer.c", "ksu_maybe_rescan_manager"),
     ],
+    "exec_policy": [
+        ("kernel/policy/exec_policy.c", "cmd_char_is_forbidden"),
+        ("kernel/policy/exec_policy.c", "copy_arg_exact"),
+        ("kernel/policy/exec_policy.c", "scan_command_arg"),
+        ("kernel/policy/exec_policy.c", "exec_policy_flag_is_safe"),
+        ("kernel/policy/exec_policy.c", "token_matches"),
+        ("kernel/policy/exec_policy.c", "lookup_entry"),
+        ("kernel/policy/exec_policy.c", "ksu_exec_policy_is_restricted"),
+        ("kernel/policy/exec_policy.c", "ksu_exec_policy_allows_argv"),
+    ],
+    "sucompat_failure": [
+        ("kernel/feature/sucompat.c", "ksu_su_escape_begin"),
+        ("kernel/feature/sucompat.c", "ksu_su_escape_end"),
+        ("kernel/feature/sucompat.c", "ksu_sucompat_should_kill_on_failed_exec"),
+        ("kernel/feature/sucompat.c", "ksu_su_escape_work_fn"),
+        ("kernel/feature/sucompat.c", "ksu_su_escape_track"),
+        ("kernel/feature/sucompat.c", "ksu_su_escape_untrack"),
+        ("kernel/feature/sucompat.c", "ksu_sucompat_post_exec_action"),
+        ("kernel/feature/sucompat.c", "ksu_handle_post_execveat_sucompat"),
+    ],
 }
+
+EXEC_POLICY_CONSTANTS = {
+    "EXEC_POLICY_CMD_MAX": ("kernel/policy/exec_policy.c", 4096),
+    "EXEC_POLICY_MAX_ARGV": ("kernel/policy/exec_policy.c", 32),
+    "KSU_EXEC_POLICY_MAX": ("uapi/supercall.h", 8),
+    "KSU_EXEC_POLICY_PATH": ("uapi/supercall.h", 96),
+}
+
+
+def assert_exec_policy_constants() -> None:
+    """The host fixture duplicates the policy constants; keep them in sync."""
+    for name, (path, value) in EXEC_POLICY_CONSTANTS.items():
+        source = (ROOT / path).read_text(encoding="utf-8")
+        pattern = rf"#define\s+{name}\s+{value}\b"
+        assert re.search(pattern, source), f"{name} drifted from {value} in {path}"
+    source = (ROOT / "kernel/policy/exec_policy.c").read_text(encoding="utf-8")
+    shell = re.search(r'#define\s+EXEC_POLICY_DEFAULT_SHELL\s+"([^"]+)"', source)
+    assert shell and shell.group(1) == "/system/bin/sh", "EXEC_POLICY_DEFAULT_SHELL drifted"
+
+
+def assert_sucompat_failure_wiring() -> None:
+    """R-02 wiring: both exec-failure paths must terminate after a root escape.
+
+    The compiled fixture above tests the decision helpers; this check keeps the
+    actual kernel call sites wired to them.
+    """
+    source = (ROOT / "kernel/feature/sucompat.c").read_text(encoding="utf-8")
+    lkm = function("kernel/feature/sucompat.c", "ksu_handle_execve_sucompat_common")
+    assert "ksu_su_escape_begin(&escape)" in lkm
+    assert "ksu_su_escape_end(&escape)" in lkm
+    syscall_at = lkm.index("ksu_syscall_table[__NR_execveat](regs);")
+    failure = lkm[syscall_at:]
+    if_at = failure.index("if (ret < 0)")
+    else_at = failure.index("} else {", if_at)
+    failure_branch = failure[if_at:else_at]
+    assert "ksu_sucompat_should_kill_on_failed_exec(escaped)" in failure_branch
+    assert "do_exit(SIGKILL)" in failure_branch
+
+    post = function("kernel/feature/sucompat.c", "ksu_handle_post_execveat_sucompat")
+    assert "test_and_clear_thread_flag(TIF_KSU_SU_ESCAPE_PENDING)" in post
+    assert "ksu_su_escape_untrack()" in post
+    assert "ksu_sucompat_post_exec_action(escape_pending, *retval)" in post
+    assert "do_exit(SIGKILL)" in post
+
+    # SUSFS pre-hook: only an actual credential change is tracked, and failure
+    # to install the safety net fails closed instead of continuing unguarded.
+    tracking_check = "ksu_sucompat_should_kill_on_failed_exec(escaped) && ksu_su_escape_track()"
+    assert tracking_check in source
+
+
+def assert_late_load_selinux_hide_wiring() -> None:
+    """R-14: late-load must enable the SELinux hiding surface after rules/SIDs.
+
+    Normal boot enables it from on_post_fs_data(), which late-load never runs;
+    the late-load init branch has to call the dedicated helper itself.
+    """
+    header = (ROOT / "kernel/feature/selinux_hide.h").read_text(encoding="utf-8")
+    assert "void ksu_selinux_hide_handle_late_load();" in header
+    hide = function("kernel/feature/selinux_hide.c", "ksu_selinux_hide_handle_late_load")
+    assert "ksu_selinux_hide_enable()" in hide
+    assert "ksu_avc_spoof_init()" in hide
+    assert "ksu_selinux_hide_running = true" in hide
+
+    init = (ROOT / "kernel/core/init.c").read_text(encoding="utf-8")
+    late_start = init.index("if (xec_late_loaded) {")
+    late_end = init.index("} else {", late_start)
+    late_branch = init[late_start:late_end]
+    order = (
+        "apply_kernelsu_rules();",
+        "cache_sid();",
+        "ksu_selinux_hide_handle_late_load();",
+    )
+    positions = [late_branch.index(statement) for statement in order]
+    assert positions == sorted(positions), "late-load SELinux hide must run after rules/SIDs"
+    assert "ksu_avc_spoof_init();" not in late_branch, (
+        "late-load must enable avc_spoof through the shared helper, not twice"
+    )
+
+
+def assert_bootstate_early_window_wiring() -> None:
+    """R-05: post-fs-data must not spoof locked before the TEE evidence chain is ready."""
+    init = (ROOT / "userspace/ksud/src/init_event.rs").read_text(encoding="utf-8")
+
+    def rust_fn(source: str, signature: str) -> str:
+        lines = source[source.index(signature):].splitlines()
+        for index, line in enumerate(lines[1:], start=1):
+            if line == "}":
+                return "\n".join(lines[: index + 1])
+        raise AssertionError(f"unterminated Rust function: {signature}")
+
+    post = rust_fn(init, "pub fn post_fs_data() -> Result<bool> {")
+    assert "crate::bootstate::apply()" not in post
+    assert "crate::bootstate::harden_readability()" not in post
+    assert "crate::bootstate::apply_bootparam_overlay()" not in post
+    assert post.index("if mount_state {") < post.index("crate::bootstate::apply_locked_view()")
+    assert post.index("crate::bootstate::apply_locked_view()") < post.index(
+        "crate::bootstate::apply_if_ready()"
+    )
+    services = rust_fn(init, "pub fn on_services() -> Result<()> {")
+    assert services.index('run_stage("service", ScriptWait::NoWait)') < services.index(
+        "crate::bootstate::spawn_sync_after_boot(45)"
+    )
+    late = (ROOT / "userspace/ksud/src/late_load.rs").read_text(encoding="utf-8")
+    assert "crate::bootstate::apply()" not in late
+    assert late.index("crate::bootstate::apply_if_ready()") < late.index(
+        "crate::bootstate::spawn_sync_after_boot(45)"
+    )
+    assert "spawn_sync_after_boot" in init
 
 
 def main() -> None:
@@ -92,6 +220,10 @@ def main() -> None:
     cc = os.environ.get("CC") or shutil.which("gcc") or shutil.which("clang")
     if not cc:
         raise SystemExit("A host C compiler (gcc or clang) is required")
+    assert_exec_policy_constants()
+    assert_sucompat_failure_wiring()
+    assert_late_load_selinux_hide_wiring()
+    assert_bootstate_early_window_wiring()
     with tempfile.TemporaryDirectory(prefix="xec-kernel-regressions-") as directory:
         out = Path(directory)
         for case, functions in CASES.items():
