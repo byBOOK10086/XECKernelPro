@@ -259,6 +259,22 @@ private suspend fun flashFromUrl(
     }
     log("  ✓ SHA-256 校验通过 ${digest.take(16)}…")
 
+    // S-05：只有 XEC 发布密钥签名的链接允许一键 root 刷入；未签名链接只保存到公共
+    // Downloads，用户必须到模块页手动选择安装（不再“下载即 root 刷入”）。
+    if (!RemoteModuleSignature.verify(entry)) {
+        val display = "${digest.take(8)}_${sanitizeName(name)}"
+        val saved = RemoteDownloadStore.save(context, target, display)
+        target.delete()
+        if (saved != null) {
+            log("✗ $name 未通过 XEC 发布签名，已阻止一键刷入")
+            log("  ↓ 已保存到 $saved；如需安装请到「模块」页手动选择该文件")
+        } else {
+            log("✗ $name 未通过 XEC 发布签名，且保存到下载目录失败；已拒绝刷入")
+        }
+        return "签名 $name"
+    }
+    log("  ✓ XEC 发布签名校验通过")
+
     val moduleId = readModuleId(target)
     val resolver = KeyPlanResolver(context, forcedPlanText)
     val (plan, planSource) = resolver.resolve(entry, moduleId)

@@ -485,7 +485,7 @@ XEC 项目组
     <string name="remote_assistant_subtitle">模块直链的分享与接收</string>
     <string name="remote_assistant_share">分享模块</string>
     <string name="remote_assistant_receive">接收模块</string>
-    <string name="remote_share_hint">粘贴模块 zip 直链，或点下方按钮把本地文件上传到 XEC 模块仓库——然后生成一条短码发给接收者。短码需登录生成，可设置可使用次数与有效期；一条短码可包含多个模块。注意：网盘的「分享页」链接是网页不是文件，程序无法下载。</string>
+    <string name="remote_share_hint">粘贴模块 zip 直链，或点下方按钮把本地文件上传到 XEC 模块仓库——然后生成一条短码发给接收者。短码需登录生成，可设置可使用次数与有效期；一条短码可包含多个模块。这里生成的链接带 SHA-256 但不含 XEC 发布签名：接收端只能保存到下载目录后手动安装；需要一键刷入的链接请用 scripts/sign_remote_module.py 签发。注意：网盘的「分享页」链接是网页不是文件，程序无法下载。</string>
     <string name="remote_add_link">添加链接</string>
     <string name="remote_link_label">链接 %1$d</string>
     <string name="remote_remove">移除</string>
@@ -514,8 +514,8 @@ XEC 项目组
     <string name="remote_hub_code_label">短码（发给接收者）</string>
     <string name="remote_hub_bad_uses">可使用次数需为 1-9999</string>
     <string name="remote_hub_bad_days">有效期需为 0-3650 天</string>
-    <string name="remote_upload_done">已上传 %1$d 个文件，设置次数后点「生成短码」。</string>
-    <string name="remote_recv_hint">粘贴分享者给你的短码（XEC- 开头，需登录），旧的加密码或直链也兼容，将自动下载并按顺序刷入。可多次点「添加链接」批量填写，一次性全部刷入。</string>
+    <string name="remote_upload_done">已上传 %1$d 个文件（未签名，接收端只能保存到下载目录），设置次数后点「生成短码」。</string>
+    <string name="remote_recv_hint">粘贴分享者给你的短码（XEC- 开头，需登录），旧加密码或直链也兼容。只有携带 XEC 发布签名的链接会被自动刷入；未签名链接只校验 SHA-256 并保存到 Download/XECKernelRemote，请到「模块」页手动选择安装。</string>
     <string name="remote_recv_link_placeholder">粘贴加密码或直链</string>
     <string name="remote_recv_start">开始刷入</string>
     <string name="remote_recv_running">正在处理，请保持屏幕常亮…</string>
@@ -524,7 +524,7 @@ XEC 项目组
 详情见下方日志。</string>
     <string name="remote_recv_back">返回</string>
     <string name="remote_recv_warning_title">刷入前必读</string>
-    <string name="remote_recv_warning">请确保你充分了解对方是谁，对方的目的，及刷入后的风险。此刷入模式若对方传递恶意文件将无法阻拦，可能会对你的财产造成不可逆的损失，若造成损失我们将不承担任何法律责任。</string>
+    <string name="remote_recv_warning">请确保你充分了解对方是谁，对方的目的，及刷入后的风险。只有带 XEC 发布签名的链接会被自动刷入；未签名链接只保存到下载目录，不会自动安装。已签名发布的内容仍可能包含你不想要的代码，刷入前请确认来源。若造成损失我们将不承担任何法律责任。</string>
     <string name="remote_recv_warning_confirm">确定</string>
     <string name="remote_recv_warning_reject">拒绝</string>
     <string name="remote_key_plan_label">按键脚本（可空）</string>

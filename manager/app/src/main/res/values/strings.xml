@@ -481,7 +481,7 @@ XEC Project Team
     <string name="remote_assistant_subtitle">Share and receive module direct links</string>
     <string name="remote_assistant_share">Share module</string>
     <string name="remote_assistant_receive">Receive module</string>
-    <string name="remote_share_hint">Paste direct links to module zips — or upload local files to the XEC module repo — then generate a SHORT code for the receiver. Codes require sign-in and let you set max uses and validity; one code can carry multiple modules. Note: cloud-drive SHARE PAGE links are web pages, not files — the app cannot download them.</string>
+    <string name="remote_share_hint">Paste direct links to module zips — or upload local files to the XEC module repo — then generate a SHORT code for the receiver. Codes require sign-in and let you set max uses and validity; one code can carry multiple modules. Links generated here carry SHA-256 but no XEC release signature: the receiver can only save them to Downloads and install manually. Use scripts/sign_remote_module.py for signed one-tap links. Note: cloud-drive SHARE PAGE links are web pages, not files — the app cannot download them.</string>
     <string name="remote_add_link">Add link</string>
     <string name="remote_link_label">Link %1$d</string>
     <string name="remote_remove">Remove</string>
@@ -510,8 +510,8 @@ XEC Project Team
     <string name="remote_hub_code_label">Code (send to receiver)</string>
     <string name="remote_hub_bad_uses">Max uses must be 1-9999</string>
     <string name="remote_hub_bad_days">Validity must be 0-3650 days</string>
-    <string name="remote_upload_done">Uploaded %1$d file(s) — set uses, then tap \"Generate code\".</string>
-    <string name="remote_recv_hint">Paste the short code from the sender (starts with XEC-, sign-in required); legacy share codes and raw direct links still work. Every module is downloaded and flashed automatically, in order. Use \"Add link\" to batch multiple codes.</string>
+    <string name="remote_upload_done">Uploaded %1$d file(s) — unsigned; the receiver can only save them to Downloads. Set uses, then tap \"Generate code\".</string>
+    <string name="remote_recv_hint">Paste the short code from the sender (starts with XEC-, sign-in required); legacy codes and raw links still work. Only links carrying the XEC release signature are flashed automatically; unsigned links are verified for SHA-256 and saved to Download/XECKernelRemote for manual install in the Modules page.</string>
     <string name="remote_recv_link_placeholder">Paste share code or direct link</string>
     <string name="remote_recv_start">Flash now</string>
     <string name="remote_recv_running">Working, please keep the screen on…</string>
@@ -520,7 +520,7 @@ XEC Project Team
 See the log below for details.</string>
     <string name="remote_recv_back">Go back</string>
     <string name="remote_recv_warning_title">Read this before flashing</string>
-    <string name="remote_recv_warning">Make sure you fully understand who the sender is, what their purpose is, and the risks after flashing. This flashing mode cannot block malicious files sent by the other party, which may cause irreversible damage to your property. We assume no legal responsibility for any loss caused.</string>
+    <string name="remote_recv_warning">Make sure you fully understand who the sender is, what their purpose is, and the risks after flashing. Only links signed with the XEC release key are flashed automatically; unsigned links are saved to Downloads and never auto-installed. A signed release can still contain code you do not want, so verify the source before flashing. We assume no legal responsibility for any loss caused.</string>
     <string name="remote_recv_warning_confirm">Confirm</string>
     <string name="remote_recv_warning_reject">Reject</string>
     <string name="remote_key_plan_label">Key script (optional)</string>

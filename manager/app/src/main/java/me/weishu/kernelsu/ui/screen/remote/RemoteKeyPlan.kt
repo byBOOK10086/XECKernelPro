@@ -314,6 +314,8 @@ data class RemoteEntry(
     val planText: String,
     /** 发送端绑定的 zip 内容 SHA-256（hex，小写）；缺失时拒绝刷入。 */
     val sha256: String? = null,
+    /** XEC 远程模块发布密钥对 url+sha256+plan 的 ECDSA P-256 签名（base64url）；缺失时只允许下载、不允许一键刷入。 */
+    val signature: String? = null,
 ) {
     val plan: RemoteKeyPlan get() = RemoteKeyPlan.parse(planText).getOrDefault(RemoteKeyPlan.EMPTY)
 
@@ -323,19 +325,22 @@ data class RemoteEntry(
     companion object {
         private const val FRAGMENT_KEY = "xec"
         private const val SHA256_KEY = "sha256"
+        private const val SIGNATURE_KEY = "sig"
         private val SHA256_RE = Regex("^[0-9a-fA-F]{64}$")
 
-        /** 把脚本/摘要挂到链接上；两者都为空时原样（或保留已有 fragment）。 */
-        fun annotate(url: String, planText: String, sha256: String = ""): String {
+        /** 把脚本/摘要/签名挂到链接上；空参数保留已有 fragment 值。 */
+        fun annotate(url: String, planText: String, sha256: String = "", signature: String = ""): String {
             val clean = url.trim()
             val base = clean.substringBefore('#')
             val existing = parse(clean)
             val digest = sha256.trim().lowercase().takeIf { SHA256_RE.matches(it) } ?: existing.sha256
+            val sig = signature.trim().takeIf { it.isNotEmpty() } ?: existing.signature
             val plan = planText.trim()
-            if (plan.isEmpty() && digest == null) return base
+            if (plan.isEmpty() && digest == null && sig == null) return base
             val parts = mutableListOf<String>()
             if (plan.isNotEmpty()) parts += "$FRAGMENT_KEY=" + URLEncoder.encode(plan, "UTF-8")
             if (digest != null) parts += "$SHA256_KEY=$digest"
+            if (sig != null) parts += "$SIGNATURE_KEY=$sig"
             return "$base#" + parts.joinToString("&")
         }
 
@@ -343,7 +348,7 @@ data class RemoteEntry(
         fun parse(raw: String): RemoteEntry {
             val trimmed = raw.trim()
             val hash = trimmed.indexOf('#')
-            if (hash < 0) return RemoteEntry(trimmed, "", null)
+            if (hash < 0) return RemoteEntry(trimmed, "", null, null)
             val url = trimmed.substring(0, hash)
             val fragment = trimmed.substring(hash + 1)
             val pairs = fragment.split('&')
@@ -358,7 +363,12 @@ data class RemoteEntry(
                 ?.trim()
                 ?.lowercase()
                 ?.takeIf { SHA256_RE.matches(it) }
-            return RemoteEntry(url, planText, sha256)
+            val signature = pairs
+                .firstOrNull { it.startsWith("$SIGNATURE_KEY=") }
+                ?.substringAfter('=')
+                ?.trim()
+                ?.takeIf { it.isNotEmpty() }
+            return RemoteEntry(url, planText, sha256, signature)
         }
     }
 }
