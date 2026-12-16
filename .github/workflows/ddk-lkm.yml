@@ -12,6 +12,11 @@ on:
         required: false
         default: '20260828'
         type: string
+      image:
+        description: 'Fully qualified DDK container image (pinned digest)'
+        required: false
+        default: ''
+        type: string
       package_name:
         description: 'package name of manager'
         required: false
@@ -33,7 +38,9 @@ jobs:
     name: Build kernelsu.ko for ${{ inputs.kmi }}
     runs-on: ubuntu-latest
     container:
-      image: ghcr.io/ylarod/ddk-min:${{ inputs.kmi }}-${{ inputs.ddk_release }}
+      # Release callers (build-lkm.yml) pass an immutable digest; the tag fallback
+      # is only for ad-hoc manual calls.
+      image: ${{ inputs.image || format('ghcr.io/ylarod/ddk-min:{0}-{1}', inputs.kmi, inputs.ddk_release) }}
       # Kept --privileged because the DDK image's kernel build is not validated
       # in an unprivileged container (upstream KernelSU's ddk-lkm.yml uses the
       # same option); the flag is scoped to this build job's container only,

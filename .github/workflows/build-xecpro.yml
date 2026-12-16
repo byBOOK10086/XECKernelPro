@@ -218,6 +218,45 @@ jobs:
       pack_xecinit: true
       pack_susfs: true
 
+  # 完整 xudc Host 测试（审计 §6.2）：用真实 LKM 产物作为内嵌资产 fixture，
+  # 覆盖 lkm_image/lkm_image_btf/boot_patch 等 35 个用例；此前只在 Windows 本机跑过。
+  host-rust-tests:
+    name: xudc host tests
+    needs: [guards, build-lkm]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+
+      - name: Download LKM artifacts
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          pattern: aarch64-*-lkm
+          path: artifacts/ko-raw
+
+      - name: Stage embedded LKM fixtures
+        run: |
+          set -e
+          mkdir -p userspace/ksud/bin/aarch64
+          find artifacts/ko-raw -name '*_kernelsu.ko' -exec cp -f {} userspace/ksud/bin/aarch64/ \;
+          ls -l userspace/ksud/bin/aarch64/*_kernelsu.ko
+
+      - name: Install AArch64 bootstrap assembler
+        run: sudo apt-get update && sudo apt-get install -y gcc-aarch64-linux-gnu
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+
+      - name: Cache Rust
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: userspace/ksud
+
+      - name: Run full xudc host test suite
+        run: cargo test --manifest-path userspace/ksud/Cargo.toml --locked
+
   build-manager:
     needs: [guards, generate-key]
     runs-on: ubuntu-latest
@@ -821,7 +860,7 @@ jobs:
     # 发布的 Release 里追加资产。2026-11-05 就这么发生过两次 —— v31347 与 v31348
     # 各被塞进第二个 APK（重跑产物与首发**不是逐字节一致**），用户会看到同一版本
     # 两个不同的安装包。守卫存在的前提是它能挡住下游，不能只是报红。
-    needs: [guards, repack, build-ksud, build-ksuinit, build-manager]
+    needs: [guards, repack, build-ksud, build-ksuinit, build-manager, host-rust-tests]
     if: github.ref_type == 'branch' && github.ref != 'refs/heads/codex/test-31445' && github.event_name == 'workflow_dispatch' && inputs.publish
     concurrency:
       group: xecpro-github-release
