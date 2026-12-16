@@ -10,6 +10,7 @@ import unittest
 
 
 SOURCE = pathlib.Path(__file__).resolve().parents[1] / "src" / "init_event.rs"
+LATE_LOAD_SOURCE = pathlib.Path(__file__).resolve().parents[1] / "src" / "late_load.rs"
 
 TIMEOUT_DECLARATION = (
     "let wait = ScriptWait::Until(Instant::now() + defs::BOOT_STAGE_TIMEOUT);"
@@ -60,6 +61,10 @@ class BootStageOrderTests(unittest.TestCase):
         cls.services = function_body(
             cls.source, "pub fn on_services() -> Result<()> {"
         )
+        cls.late_load = function_body(
+            LATE_LOAD_SOURCE.read_text(encoding="utf-8"),
+            "pub fn run(package_name: &String, kmi: Option<String>, allow_shell: bool) -> Result<()> {",
+        )
         cls.boot_completed_hook = function_body(
             cls.source, "pub fn on_boot_completed() -> Result<()> {"
         )
@@ -91,9 +96,8 @@ class BootStageOrderTests(unittest.TestCase):
                 "ksucalls::recover_manager_at_boot()",
                 "ksucalls::ensure_uapi_version_matched()",
                 "ksucalls::report_post_fs_data()",
-                "crate::bootstate::apply()",
-                "crate::bootstate::harden_readability()",
-                "crate::bootstate::apply_bootparam_overlay()",
+                "crate::bootstate::apply_locked_view()",
+                "crate::bootstate::apply_if_ready()",
                 "handle_updated_modules()",
                 POST_FS_DATA_STAGES[0],
                 "mount_modules(module_dir)",
@@ -105,7 +109,43 @@ class BootStageOrderTests(unittest.TestCase):
             (
                 "boot transaction rollback completed",
                 "skip on_post_fs_data",
-                "crate::bootstate::apply()",
+                "crate::bootstate::apply_if_ready()",
+            ),
+        )
+
+    def test_bootstate_is_not_applied_before_tee_evidence(self):
+        # R-05: the kernel path must not spoof locked during post-fs-data before
+        # the engine is running. Only the mount-state legacy path keeps the
+        # immediate full apply; the kernel path waits for apply_if_ready().
+        self.assertNotIn("crate::bootstate::apply()", self.boot)
+        self.assertNotIn("crate::bootstate::harden_readability()", self.boot)
+        self.assertNotIn("crate::bootstate::apply_bootparam_overlay()", self.boot)
+        self.assertLess(
+            self.position(self.boot, "if mount_state {"),
+            self.position(self.boot, "crate::bootstate::apply_locked_view()"),
+        )
+        self.assertLess(
+            self.position(self.boot, "crate::bootstate::apply_locked_view()"),
+            self.position(self.boot, "crate::bootstate::apply_if_ready()"),
+        )
+        # The service stage spawns the reconciliation as soon as the engine
+        # scripts are launched, so the locked view can land before boot-completed.
+        self.assert_order(
+            self.services,
+            (
+                'run_stage("service", ScriptWait::NoWait)',
+                "!utils::is_mount_state() && crate::bootstate::should_spoof()",
+                "crate::bootstate::spawn_sync_after_boot(45)",
+            ),
+        )
+        # late-load follows the same rule: no early spoof, sync after the stages.
+        self.assertNotIn("crate::bootstate::apply()", self.late_load)
+        self.assert_order(
+            self.late_load,
+            (
+                "crate::bootstate::apply_if_ready()",
+                'init_event::run_stage("service", ScriptWait::NoWait)',
+                "crate::bootstate::spawn_sync_after_boot(45)",
             ),
         )
 

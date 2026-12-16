@@ -241,6 +241,32 @@ pub fn revert_to_honest() {
 /// Reconcile the boot-state view with live TEE health: only spoof locked when
 /// the engine process, keystore2 injection, keybox route and bootloader gate
 /// all agree; otherwise fall back to the honest unlocked view.
+///
+/// R-05: 伪装不再在 post-fs-data 抢跑。调用方只有拿到 `tee_ready_for_bootstate()`
+/// 的肯定证据后才应用整套锁定视图（属性 + 读取加固 + cmdline/bootconfig 覆盖）；
+/// 任何失败/超时都回退诚实解锁态。
+pub fn apply_locked_view() {
+    apply();
+    harden_readability();
+    apply_bootparam_overlay();
+}
+
+/// 仅当 TEE 证据链已经就绪时应用锁定视图；否则立即回退诚实视图。
+/// 开机早期调用它保持诚实解锁，等 service 脚本拉起引擎后由后台同步接管。
+pub fn apply_if_ready() -> bool {
+    if !should_spoof() {
+        revert_to_honest();
+        return false;
+    }
+    if crate::builtin::tee_ready_for_bootstate() {
+        apply_locked_view();
+        true
+    } else {
+        revert_to_honest();
+        false
+    }
+}
+
 pub fn sync_with_tee_budget(budget: Duration) {
     if !should_spoof() {
         revert_to_honest();
@@ -249,7 +275,7 @@ pub fn sync_with_tee_budget(budget: Duration) {
     let deadline = Instant::now() + budget;
     loop {
         if crate::builtin::tee_ready_for_bootstate() {
-            apply();
+            apply_locked_view();
             return;
         }
         if Instant::now() >= deadline {

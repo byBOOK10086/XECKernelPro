@@ -142,20 +142,15 @@ pub fn run(package_name: &String, kmi: Option<String>, allow_shell: bool) -> Res
     // previously failed daemon start cannot keep Zygisk disabled this boot.
     crate::module::clear_zygisk_failure_markers();
 
-    // Late-load activates the kernel without a patched init_boot, so the
-    // boot-state pass has to run here as well (it is idempotent). Same S-02
-    // gate as post-fs-data: only spoof locked when the engine is enabled and
-    // the captured bootloader gate allows it; the background sync at the end
-    // confirms engine/injection/keybox route before keeping the locked view.
-    if crate::bootstate::should_spoof() {
-        crate::bootstate::apply();
-        crate::bootstate::harden_readability();
-        crate::bootstate::apply_bootparam_overlay();
+    // R-05：late-load 同样不在引擎启动前抢跑伪装。此刻常驻引擎尚未由下面的
+    // service 阶段拉起，先保持诚实解锁态；末尾的后台对账拿到
+    // `tee_ready_for_bootstate()` 证据后再应用锁定视图，失败/超时保持诚实态。
+    if crate::bootstate::apply_if_ready() {
+        info!("late-load: TEE evidence already ready; locked view applied");
     } else {
-        warn!(
-            "late-load: TEE engine disabled or bootloader gate locked; keeping honest unlocked view"
+        info!(
+            "late-load: keeping honest unlocked view until the TEE engine, injection, keybox route and OMK copy are ready"
         );
-        crate::bootstate::revert_to_honest();
     }
 
     // SUSFS baseline (kernel-support probe; no-op on kernels without SUSFS).

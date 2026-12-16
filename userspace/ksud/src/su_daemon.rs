@@ -26,6 +26,7 @@ use std::os::fd::{AsRawFd, OwnedFd, RawFd};
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::Path;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use anyhow::{Context, Result, bail, ensure};
@@ -37,6 +38,11 @@ use crate::defs;
 /// 协议魔数（必须与 `userspace/xecsu` 里的一致）。
 const MAGIC: u32 = 0x5845_4353; // "XECS"
 const DENIED: i32 = -1;
+/// 并发连接已满时的快速拒绝码（xecsu 按普通退出码处理）。
+const BUSY: i32 = 126;
+/// R-12：交互式 shell 会一直占着一个 worker；限制 worker 数，避免把 daemon
+/// 线程资源耗尽（其余连接仍可继续 accept，满员时立即返回 BUSY）。
+const MAX_CONCURRENT_CLIENTS: usize = 32;
 /// 一次请求最多接受几个参数/多长，防止对端拿畸形报文把 daemon 拖死。
 const MAX_ARGS: usize = 64;
 const MAX_ARG_LEN: usize = 4096;
@@ -273,20 +279,87 @@ pub fn run_daemon(once: bool) -> Result<()> {
     fs::set_permissions(&path, fs::Permissions::from_mode(0o666)).ok();
     info!("xecpro daemon: 监听 {path}");
 
+    let slots = Arc::new(ClientSlots::new(MAX_CONCURRENT_CLIENTS));
     for stream in listener.incoming() {
         match stream {
-            Ok(stream) => {
+            Ok(stream) if once => {
                 if let Err(e) = handle_client(stream) {
                     warn!("xecpro daemon: 处理请求失败：{e}");
+                }
+                break;
+            }
+            Ok(mut stream) => {
+                // R-12：每个连接交给独立 worker；handle_client 里的 spawn_root
+                // 会等待子进程退出，交互式 shell 因此不再卡住 accept 循环。
+                let Some(permit) = slots.try_acquire() else {
+                    warn!(
+                        "xecpro daemon: 并发连接已达上限（{MAX_CONCURRENT_CLIENTS}），拒绝新请求"
+                    );
+                    let _ = stream.set_write_timeout(Some(Duration::from_secs(1)));
+                    let _ = reply(&mut stream, BUSY);
+                    continue;
+                };
+                let spawned = std::thread::Builder::new()
+                    .name("xecpro-su-client".into())
+                    .spawn(move || {
+                        if let Err(e) = handle_client(stream) {
+                            warn!("xecpro daemon: 处理请求失败：{e}");
+                        }
+                        drop(permit);
+                    });
+                if let Err(e) = spawned {
+                    warn!("xecpro daemon: 派生 worker 线程失败：{e}");
                 }
             }
             Err(e) => warn!("xecpro daemon: accept 失败：{e}"),
         }
-        if once {
-            break;
-        }
     }
     Ok(())
+}
+
+struct ClientSlots {
+    active: Mutex<usize>,
+    limit: usize,
+}
+
+impl ClientSlots {
+    const fn new(limit: usize) -> Self {
+        Self {
+            active: Mutex::new(0),
+            limit,
+        }
+    }
+
+    fn try_acquire(self: &Arc<Self>) -> Option<ClientPermit> {
+        {
+            let mut active = self
+                .active
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            if *active >= self.limit {
+                return None;
+            }
+            *active += 1;
+        }
+        Some(ClientPermit {
+            slots: Arc::clone(self),
+        })
+    }
+}
+
+struct ClientPermit {
+    slots: Arc<ClientSlots>,
+}
+
+impl Drop for ClientPermit {
+    fn drop(&mut self) {
+        let mut active = self
+            .slots
+            .active
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        *active = active.saturating_sub(1);
+    }
 }
 
 fn peer_uid(stream: &UnixStream) -> Result<u32> {
@@ -613,5 +686,21 @@ mod tests {
         stdout.read_to_string(&mut output)?;
         assert_eq!(output, "root xterm-256color");
         Ok(())
+    }
+
+    #[test]
+    fn client_slots_bound_concurrency_and_release() {
+        let slots = Arc::new(ClientSlots::new(2));
+        let first = slots.try_acquire().expect("first slot");
+        let second = slots.try_acquire().expect("second slot");
+        assert!(
+            slots.try_acquire().is_none(),
+            "third client must be rejected"
+        );
+        drop(first);
+        let third = slots.try_acquire().expect("slot must be released on drop");
+        drop(second);
+        drop(third);
+        assert!(slots.try_acquire().is_some());
     }
 }
