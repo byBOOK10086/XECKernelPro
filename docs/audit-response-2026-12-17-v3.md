@@ -59,7 +59,21 @@
 - **TA crate**：`cargo check --target aarch64-linux-android --tests`（NDK 29 clang）通过（Rust 单测仅编译，Windows host 不执行）。
 - **Python host**：`test_tee_reliability.py` 33（1 skipped：无 native flock）；`test_kernel_regressions.py` 11 组通过；`userspace/ksud/tests` 29；`test_release_identity.py` 12；`test_server_metadata.py` 5；`test_ci_coverage.py` 4（系统 python，需 PyYAML）；`check_keybox_freshness.py` 通过。
 - **守卫**：`check_workflows.py` 18、`check_server_secrets.py` 519 文件、`check_network_security.py`、`check_apk_secrets.py --self-test`、`check_package_identity.py`、`check_no_kpm.py`、`check_uapi_mirror.py`、`check_license_matrix.py`、`check_detection_strings.py`、`check_ghostlock_profiles.py`、`check_kernel_sources.py` 173 文件、`check_version_monotonic.py` 全通过；`git diff --check` 干净。
-- **旧包反证**：31467 APK 经 `check_apk_secrets.py` exit 1（检出旧账号 token、口令前缀、已删 BuildConfig 字段）；31467 APK Manifest versionName 仍为 `v31466-cb0bb83f-7-g321d0897`（本轮新构建将变为 `v31468-<sha8>`）。
+- **旧包反证**：31467 APK 经 `check_apk_secrets.py` exit 1（检出旧账号 token、口令前缀、已删 BuildConfig 字段）；31467 APK Manifest versionName 仍为 `v31466-cb0bb83f-7-g321d0897`。
+
+## 4.1 v31468 发布记录（2026-12-17）
+
+- **发布**：`v31468-dbb4bcf5`（release id `486530523`，13 资产，非 draft/prerelease，target `dbb4bcf5ce0e55c812b50e5952089ce5e6f2c704`；tag ref 由 GitHub API 创建并指向同一 commit）。APK：`XECKernel_Ultra_v31468-dbb4bcf5_31468-release.apk`，**24,897,036 B**，sha256 `82e6aef86941a712ef48b3ea0424c0d6bae7c041750402d34e6da3f5f5436a40`。
+- **APK 身份/签名**：`aapt2 dump badging` → `versionCode=31468`、`versionName='v31468-dbb4bcf5'`（与 tag 完全一致）；v2 签名证书 SHA-256 `fa5d8124d7cab09325427209f2414d147455cd34ad12a4421308fc925b6f0ff0`（与 31467 同一发布证书）。
+- **S-1 新包扫描**：`check_apk_secrets.py --apk <31468 APK>` → exit 0（`OK ... carries no old upload account token, password prefix or forbidden credential`）；同一脚本对 31467 旧 APK exit 1（4 条命中），证明守卫有效。`--self-test` 通过。
+- **CI**：`Build XECKernelPro` run `50076739282`（head `dbb4bcf5`）**27/27 jobs success**（含 `guards`、`build-ksud` 两 target 的 `cargo ndk check`/`clippy -D warnings`/`fmt` 检查、`build-manager`、`host-rust-tests`、`build-lkm` 8 KMI、`repack`、`release`）；独立 `build-lkm` run `50078871909` success；`host-kernel-tests` 在 `dbb4bcf5` 上 run `50080684596` success（含新增 tee reliability / keybox freshness / server secrets / uapi mirror / workflows / no-kpm / server metadata / CI coverage 步骤）。
+- **发布过程中的两次修正**（均已重跑并成功，无残留）：
+  1. 首次 dispatch `50073617886` 在 `guards` 的 `Theme editor catalog stays in sync` 失败——新增 17+4 条字符串后需重生成 `theme-text-keys.json`/`theme_text_keep.xml`；已运行 `generate_theme_text_catalog.py`（1469 strings）并提交 `4d3c47f5`，重新 dispatch。
+  2. 第二次 dispatch `50074393678` 在 aarch64 `build-ksud` 的 `Check Android Rust changes` 失败——`su.rs` 新增的 `if let Ok(term) = env::var("TERM")` 在 `deny(clippy::all)` 下触发 E0532（`anyhow::Ok` 遮蔽了 pattern）+ collapsible_if；已改为 `std::result::Result::Ok(...)` 并合并条件（提交 `5f2d8e92`），本机 `cargo ndk clippy -p xudc -- -D warnings` 与 `cargo fmt --check` 通过后第三次 dispatch 全绿。
+  3. 发布时 GitHub API `PATCH draft=false` 在 tag ref 尚未存在时自动生成了 `untagged-…` tag；随后用 API 创建 `refs/tags/v31468-dbb4bcf5`（指向 `dbb4bcf5`）并 PATCH release `tag_name`/`name`，最终 `latest`、tag、target 与资产均一致（见上）。后续发布 workflow 应在 `release` job 里显式创建 tag ref 再发布，避免同类竞态。
+- **官网**：`/apk/version.json` → `versionCode=31468`、`tag=v31468-dbb4bcf5`、`apkName=…31468-release.apk`、`size=24897036`、**`sha256=82e6aef8…36a40`**（M-4 已生效；本地发布脚本 `_server_ops/publish_site.py` 已同步该字段）；首页 133,834 chars，含 tag/APK/changelog；镜像 APK 实读 24,897,036 B、sha256 与 Release 一致；HEAD 200 / Range 206；`site_step verify` 通过。
+- **默认分支**：`codex/next-31455` @ `dbb4bcf5`（tag target）；发布后仅追加本文件等 docs 提交，不改代码与产物。
+- **发布后剩余**：真机 31468 内核/APK 验证因设备 ADB 丢失未完成（见 §5）；6 项外部 RELEASE BLOCKER 未变。
 
 ## 5. 真机验证记录（2026-12-17 21:40–21:50 CST）
 
