@@ -25,7 +25,7 @@
 | §4 保留版权声明与许可证 | 根 `LICENSE`、`kernel/LICENSE`、每个 vendored 上游树内的 `LICENSE` 原样保留；本文件与各模块 `NOTICE.md` 逐项署名（项目 / 作者 / 链接 / 固定 commit / 许可证） |
 | §5(a) 修改必须显著声明并给出日期 | 所有源自上游的文件在**文件头**给出"修改版 + 改动清单位置"声明；逐项改动与日期见 `userspace/ksud/builtin/*/NOTICE.md` 的「本地修改」节 |
 | §5(b)(c) 整体以 GPL-3.0 分发、不得附加限制 | 本仓库用户态整体按 GPL-3.0 分发；未对接受者附加 GPL 之外的任何限制 |
-| §6 提供对应源码（Corresponding Source） | 仓库公开于 `github.com/byBOOK10086/XECKernelPro`（分支 `fresh-main`）：vendored 上游源码树（`third_party/`）逐字保留、CI 构建脚本（`.github/scripts/build-builtin-modules.sh`、`.github/workflows/`）、模块脚本与配置全部在树内；Release 中的每个二进制都可由同一提交的源码重建 |
+| §6 提供对应源码（Corresponding Source） | 仓库公开于 `github.com/byBOOK10086/XECKernelPro`（默认分支 `codex/next-31455`，发布线）：vendored 上游源码树（`third_party/`）逐字保留、CI 构建脚本（`.github/scripts/build-builtin-modules.sh`、`.github/workflows/`）、模块脚本与配置全部在树内；Release 中的每个二进制都可由同一提交的源码重建 |
 | §7 附加条款 | 未添加任何 §7 附加条款 |
 
 其他许可证的履约要点：
@@ -250,7 +250,7 @@ vendored 源码树（`third_party/`）始终**零修改**：上述修复全部�
 
 ## 内嵌检测工具
 
-- **密钥链验机**（`manager/app/src/main/assets/detect/keychain-check.apk`，包名 `wu.keyChain.test`）— 第三方验机工具，版权归原作者。
+- 自 31467 起不再随包分发第三方验机 APK（`wu.keyChain.test` 已从 `target.baseline.txt` 移除，`assets/detect/` 不存在）；此前声明过的 `keychain-check.apk` 从未随 31467/31468 发布物分发。管理器自身不进入 OMK `scoop`（走真实 TEE 自检），第三方检测器仍按 keybox 健康度路由。
 
 ## 提权（GhostLock）与 KernelPatch 路线
 

@@ -4,6 +4,80 @@
 
 ---
 
+## v31468 · 2026-12-17 · 第三版审计整改（S-1～S-4 + M/L）
+
+> 第三版《审计.md》（31467 基线，652 行）逐项处置。以下为相对 31467 的变化摘要；逐项证据见 `docs/audit-response-2026-12-17-v3.md`。
+
+### 安全（严重项）
+
+- **S-1 上传口令不再编入 APK**：轮换 2026-12-16 泄露的 OpenList 上传账号口令并删除 GitHub Actions 的 `XEC_UPLOAD_USER/PASS` secret；`BuildConfig` 不再包含这两个字段。上传账号改为在「设置 → 上传账号」运行时录入，用 Android Keystore AES-GCM 加密保存。新增 `scripts/check_apk_secrets.py`：解包 APK 扫 `classes*.dex`/`resources.arsc`/`assets`，匹配 `Xup-` 前缀、旧账号、`--forbid-env` 与 canary；已接入构建与发布 job，31467 旧包实测能检出，新包须通过。
+- **S-2 TEE 证明语义**：`TeeAttestation` 改为 SPKI 钉扎（仅 Google / Google RKP 根 SPKI 才 `googleRoot=true`，不再看 Subject DN 字符串）并逐级验签；`KeyDescription` 解析 attestationChallenge，与本次 32 字节随机挑战做常量时间比对；`TeeEngineHealth` 要求 `securityLevel ∈ {TEE, STRONGBOX}` 且 challenge/chain/SPKI 全通过，新增 SOFTWARE/UNKNOWN 等失败原因。修复/刷新后清 `TeeAttestation` 缓存；诊断弹窗加“重新探测”。
+- **S-3 发布合规**：`versionName` 改为与 tag 同口径 `v<versionCode>-<short8 sha>`，`check_version_monotonic.py` 校验 Manifest versionName==tag；重写 `SECURITY_AUDIT.md` 为 31468 状态并明确 6 项外部 RELEASE BLOCKER；更新 `TEST_REPORT.md`/`ARCHITECTURE.md`/`UNRESOLVED_ISSUES.md` 基线；`THIRD_PARTY_NOTICES.md` 移除不存在的 `keychain-check.apk`、`fresh-main` 改为发布线；本 CHANGELOG 补齐 31457–31468；`docs/remote-module-signing.md` 去掉本机 `_scratch` 路径；`check_version_monotonic.py` 在无 `.git` 快照下用内置历史表校验。
+- **S-4 TA daemon 默认不联网拉 keybox**：`KeyboxConfig::default().enabled=false`；`service.sh` 首次配置显式关闭并记录日志；`keybox::fetch()` 在任何联网/写入前检查 `.keybox-user-managed` 与真实 `.boot_gate`（unlocked=1 且 boot_id 与当前一致）；`custom_url` 仅允许 HTTPS；`REMOTE_PRIORITY` 由 `/data/adb/.xudc_secure/remote_priority_off` 派生，安全补丁 2 小时固定默认生效；`TA_enhanced/NOTICE.md` 同步。
+
+### 适中项
+
+- **M-1 管理器与验机工具**：产品决定管理器自身不注入（走真实 TEE 自检），`wu.keyChain.test` 验机 APK 不随包。从 `target.baseline.txt` 移除 `wu.keyChain.test`，从 `more-exclude.json` 移除 `com.xecpro.kernel`，删除死代码 `addVerifierToTarget`/`setRemotePriority` 与 `target_autofill.sh`。
+- **M-2 exec 策略**：`XecBootReceiver`/`BootCompletedReceiver` 在 `USER_UNLOCKED` 与 `MY_PACKAGE_REPLACED` 后台重放 `ExecPolicyStore.pushAll` + `UtsSpoofStore.pushAll`；`set()` 先推内核成功再写 prefs；`AppProfileScreen` 仅 `ok==true` 才显示已限制；文案统一为“含 `/` 必须绝对路径逐字节匹配；否则 basename（PATH）”；安全选项移除 `-p/--preserve-environment`。
+- **M-3 自动 keybox 更新重试**：仅成功检查后置 `checkedThisProcess`；FeedBlocked/Skipped/Failed 可重试（失败保留 30 分钟退避），测试覆盖拦截后重试、gate 延迟后重试、失败窗口、成功写 last_check。
+- **M-4 更新通道**：`version.json` 新增 `sha256`（来自 Release digest）；`Downloader` 解析 sha256、`pickLatestApk` 跳过 prerelease；更新弹窗展示来源/摘要；下载后校验。
+- **M-6 keybox 写入**：`applyBytes`/`installOmkCopy` 收敛为事务内路径并复核 gate，删除无调用者的公开入口；Manager 事务 shell 使用与引擎相同的 `/data/adb/tricky_store/.keybox-update.lock` flock。
+- **M-8 CI 触发与守卫**：clippy/rustfmt/shellcheck 增加 `codex/next-31455` 触发；`host-kernel-tests` 增加 tee reliability、keybox freshness、server secrets、uapi mirror、workflows、APK secret scan 等步骤；lint baseline 注释与真实数量对齐。
+- **L-1/L-2/L-6/L-8**：清理死代码；`su.rs` 恢复 `env_clear` + 最小固定环境（PATH 不继承调用方）；keybox “单箱 + 外部 feed”文案统一；诊断/自动更新可见性补强；R-08/R-09 旧回应结论在 v3 文档中更正。
+
+---
+
+## v31467 · 2026-12-16 · 第二版审计整改（R-01～R-20）
+
+- 内核：关闭受限 `su -c` 元字符/argv 绕过（R-01）与 exec 失败后 root cred 残留（R-02）；late-load 补 SELinux hide（R-14）。
+- 管理器/网络：恢复全局禁明文，Hub 登录/注册/短码与上传仅 HTTPS 且默认失败关闭（R-03）；真实 `.boot_gate` + boot_id（R-06/R-07）；证明挑战进健康度（R-08）；自动更新重试/锁/健康检查补强；诊断弹窗迁 XDialog；上传凭据当时仍由 CI 注入 BuildConfig（31468 移除）。
+- 引擎：`xudc keybox omk/check` 从 live 派生 OMK 并三副本校验（R-04）；bootstate 延迟到证据就绪（R-05）；`XEC_KEYBOX_FEEDS`/`XEC_KEYBOX_HTTP_HOSTS` 默认空（R-09，引擎侧仍有 TA daemon 默认联网，31468 修正）；挂载态 su daemon worker + 32 并发（R-12）。
+- 默认分支切换为 `codex/next-31455`（R-13）；恢复 module-archive 7/7、module-config 1/1；`--privileged` 保留 3 处；OMY 外部授权仍为残余。
+- 发布 `v31467-321d0897`（13 资产；CI 27/27）；官网与 `version.json` 更新。
+
+## v31466 · 2026-12-16 · 第一版审计整改（S-01～S-08 等）
+
+- 远程模块发布签名 + SHA-256（S-05）；DDK 镜像固定 digest、release 依赖 xudc host tests；BTF 冲突枚举值拒绝；bootstate 绑定 live TEE 健康；移除 boot 分区保护（误伤）；keybox 签发/OMK SEC1 修复。
+
+## v31465 · 2026-12-15
+
+- 工作流 Action 固定 commit SHA、移除 `secrets: inherit`；Tee 载体 SELinux 规则收敛为具体权限集；OMY 授权记录版本对齐 1.3.0；TEE 健康/诊断接入；修复 keybox 签发失败与 ta-enhanced 路径。
+
+## v31464 · 2026-12-14
+
+- 移除 boot 分区保护（启动卡死/误回滚）；keybox 候选统一 SEC1 EC 密钥；输入 hook 在 late-load 不再误卸载；发布记录与项目复核文档。
+
+## v31463 · 2026-12-13
+
+- 官网首页以 TEE 引擎为先；服务器 keybox gate 修复；清理死 keybox 代码；Maple 3.5.2 复核。
+
+## v31462 · 2026-12-13 · 第一版审计整改与 UI 修复
+
+- 管理器 UI 风格切换锚定弹窗、EC 参数/序列边界修复、OMK SEC1 与 carrier PKCS8 兼容；keybox 应用计数；关闭安全模式；late-load 隐藏符号。
+- 2026-12-13 当晚还发布了多个 v31462 候选修复（b0be3a2c / 496e3c1c / 34748bf8 / 17253e0f / 1368d5b6 / 7d0680f7），最终以 7d0680f7 为准。
+
+## v31461 · 2026-12-11 · 后端第三轮审计与 31460 整改
+
+- 后端三轮审计（31461 基线）：keybox gate、OMK 注入范围、bootstate 与 TEE 健康、发布资产摘要复核；修复分区扫描（真实设备名表规模）、compat LSM ioctl 校验、TEE 自愈/探测器范围、keybox pool 校验、HMA-OSS 导航等。
+
+## v31460 · 2026-12-06
+
+- 后端第二轮审计修复（UAPI/启动事务/模块归档/守卫与 CI）；AVC SID 延迟到策略加载后设置、late-load AVC spoof、SUSFS app-path 选择器。
+
+## v31459 · 2026-12-05
+
+- 引导事务误回滚修复、Maple 3.0.0 适配、主题商店 1:1、新图标；SUSFS app-path 选择器、隐身入口恢复。
+
+## v31458 · 2026-12-05
+
+- 公告弹窗与云端索引、keybox 到期自愈、TEE 硬化；移除分区保护（误伤）前的 TEE 诊断收集与 keybox feed 加固。
+
+## v31457 · 2026-12-01
+
+- keybox 到期窗口与 syscall 时延边界修复；TEE 探测器 ID 自动发现；分区扫描 host 回归。
+
+---
+
 ## v31456 · 2026-11-30 · 现场事故修复：keybox 到期窗口 / syscall 时延边界
 
 > 类型：故障修复 + 时序侧信道处置（无 UAPI 变更；真机未验证）

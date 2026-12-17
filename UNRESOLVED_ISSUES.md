@@ -1,5 +1,6 @@
 # XECKernelPro 后端未决问题
 
+> **2026-12-17 第三版审计更新（31468 基线）**：第三版《审计.md》新增/修正 S-1～S-4 与 M-1～M-8、L-1～L-8，逐项处置见 [`docs/audit-response-2026-12-17-v3.md`](docs/audit-response-2026-12-17-v3.md)；本文件保留 31461 基线的测试记录，31468 的最新验证结果见该回应与 `SECURITY_AUDIT.md`。
 首轮审计 2026-12-10，第二轮复核 2026-12-11。工作树 `codex/next-31455`，HEAD `ff509fbac15b83e7c60a3995b2aab14ca5ba2422`，`versionCode=31461`。问题编号沿用桌面的《XECKernelPro 深度技术审阅报告》。 [本轮实测](TEST_REPORT.md#2026-12-11-第二轮实测)
 
 ## 优先级与验收条件

@@ -1,5 +1,6 @@
 # XECKernelPro 后端测试报告
 
+> **2026-12-17 第三版审计更新（31468 基线）**：第三版《审计.md》新增/修正 S-1～S-4 与 M-1～M-8、L-1～L-8，逐项处置见 [`docs/audit-response-2026-12-17-v3.md`](docs/audit-response-2026-12-17-v3.md)；本文件保留 31461 基线的测试记录，31468 的最新验证结果见该回应与 `SECURITY_AUDIT.md`。
 执行日期 2026-12-10。工作树 `codex/next-31455`，源码 `ff509fbac15b83e7c60a3995b2aab14ca5ba2422`，仓库版本号 31461。命令从工作树根目录执行。测试覆盖源码和本机独立 harness。
 
 > **2026-12-16 更新**：以下为 31461 基线的历史记录。后续处置：`partition_guard` 已整体下线，其 host tests 与 `tests/kernel/run_host_tests.py` 已删除；`userspace/ksud/tests` 已按当前源码重写为 10 个用例并接入 `host-kernel-tests.yml`（10/10 OK）；`check_uapi_mirror` 现为 3 份 14,960 B；Android `lintRelease` 已作为发布门禁开启（基线见 `manager/app/lint-baseline.xml`）。逐项整改见 [`docs/audit-response-2026-12-16.md`](docs/audit-response-2026-12-16.md)。

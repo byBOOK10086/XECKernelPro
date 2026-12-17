@@ -1,5 +1,6 @@
 # XECKernelPro 后端架构审计
 
+> **2026-12-17 第三版审计更新（31468 基线）**：第三版《审计.md》新增/修正 S-1～S-4 与 M-1～M-8、L-1～L-8，逐项处置见 [`docs/audit-response-2026-12-17-v3.md`](docs/audit-response-2026-12-17-v3.md)；本文件保留 31461 基线的测试记录，31468 的最新验证结果见该回应与 `SECURITY_AUDIT.md`。
 审计日期 2026-12-10。工作树 `codex/next-31455`，源码基线 `ff509fbac15b83e7c60a3995b2aab14ca5ba2422`，`version.properties` 中 `versionCode=31461`。
 
 以《XECKernelPro 深度技术审阅报告》的 v31001 后快照为历史参照，结合两份工程提示词及交接记录，以当前工作树中的代码为判断依据。范围包括内核、UAPI、Android 端特权守护进程及模块生命周期、服务端发布脚本和后端 CI。Manager 的 JNI、应用包名和清单仅作为接口边界取证。Kotlin 界面、WebUI、主题与资源不在本次审计范围内。

@@ -30,18 +30,18 @@ MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEFAJ0h14SPPY4AvXgsH0LfdJxEchhJy05mPqbYOJj+bsi
 
 ## 签发
 
-私钥**不入库**，离线保存在开发机仓库外的 `_scratch/xec_remote_signing_ec_private.pem`（PKCS#8 PEM；另有备份在仓库 Actions secret `REMOTE_MODULE_SIGN_KEY`，仅供维护者恢复，不要写进代码或日志）。签发需要 Python `cryptography`：
+私钥**不入库**，离线保存在开发机仓库外（PKCS#8 PEM；环境变量 `XEC_REMOTE_SIGN_KEY` 指向该文件；另有备份在仓库 Actions secret `REMOTE_MODULE_SIGN_KEY`，仅供维护者恢复，不要写进代码或日志）。签发需要 Python `cryptography`：
 
 ```powershell
 # 生成带签名链接（--file 自动算 sha256）
 python scripts/sign_remote_module.py `
-  --key ..\_scratch\xec_remote_signing_ec_private.pem `
+  --key $env:XEC_REMOTE_SIGN_KEY `
   --file path\to\module.zip `
   --url http://42.193.123.248:5244/d/uploads/<file>.zip `
   --plan "volup=yes"
 
 # 直接得到离线 XEC2 加密码（与管理器 codec 相同）
-python scripts/sign_remote_module.py --key ... --file module.zip --url ... --code
+python scripts/sign_remote_module.py --key $env:XEC_REMOTE_SIGN_KEY --file module.zip --url ... --code
 ```
 
 - 管理器上传/离线出码流程仍会自动附加 SHA-256，但**不会**附加签名（管理器不持有私钥）；因此普通用户生成的链接在接收端只会保存到下载目录。

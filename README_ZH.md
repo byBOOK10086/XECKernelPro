@@ -74,7 +74,7 @@ XECKernel Ultra 是 [KernelSU](https://github.com/tiann/KernelSU) 的独立维�
 - **官网** —— [42.193.123.248](http://42.193.123.248/)：同一批产物的国内镜像，另有 GKI AnyKernel3 卡刷包。
 - **应用内更新** —— 管理器检查更新直接读项目服务器的 `/apk/version.json`，不依赖 GitHub 可达。
 
-最新正式发布的 APK 是 **v31467**（具体 tag/sha 见 Release 页面）。该版本针对第二版审计：关闭受限 `su -c` 元字符/argv 绕过与 exec 失败后保留 root 凭据的内核漏洞；bootstate 不再在 TEE 证据链就绪前抢跑伪装；密钥箱 live/OMK 从同一来源派生并校验一致；所有 keybox 写入统一走真实 `.boot_gate` 裁定与进程内事务锁；TEE 健康度要求一次真实现场证明挑战；凭据端点（Hub 登录/注册/短码、上传）改为仅 HTTPS 且默认失败关闭，应用不再全局放行明文。恢复 module-archive/module-config host 套件，完整 `xudc` Host 测试 45 项，默认分支切换到发布线。**由于 XEC Hub 与 OpenList 服务端目前仍只提供 HTTP，在线登录/短码/上传与云端 keybox 刷新在配置 HTTPS 端点前会明确不可用**；离线加密码、直链、公告/索引/版本检查与随包密钥箱不受影响。详见[第二版审计回应](docs/audit-response-2026-12-16-v2.md)。
+最新正式发布的 APK 是 **v31468**（具体 tag/sha 见 Release 页面）。该版本针对第三版审计：上传账号口令不再编入 APK（已轮换 31467 泄露口令并删除旧 GitHub secrets，账号改为在「设置 → 上传账号」运行时录入、Android Keystore AES-GCM 加密保存；`scripts/check_apk_secrets.py` 在 CI 扫描 APK/DEX）；TEE 证明改为钉扎 Google / Google RKP 根 SPKI 并逐级验签，校验 32 字节挑战，要求 TEE/StrongBox 安全级别；TA daemon 默认不再联网拉 keybox，且任何联网/写入前复核 `.keybox-user-managed` 与真实 `.boot_gate`；`versionName` 与发布 tag 对齐；并处理审计 M/L 项（exec 策略开机重放、`su` 环境清理、自动更新重试、version.json sha256、CI 触发、死代码清理等）。**由于 XEC Hub 与 OpenList 服务端目前仍只提供 HTTP，在线登录/短码/上传与云端 keybox 刷新在配置 HTTPS 端点前仍会明确不可用**；离线加密码、直链、公告/索引/版本检查与随包密钥箱不受影响。详见[第三版审计回应](docs/audit-response-2026-12-17-v3.md)。
 
 ## 从源码构建
 
@@ -114,6 +114,7 @@ CI（`.github/workflows/build-xecpro.yml`）会构建八份 `kernelsu.ko`、SUSF
 
 - [审计回应与整改记录（2026-12-16）](docs/audit-response-2026-12-16.md)
 - [第二版审计回应（2026-12-16，31466 基线）](docs/audit-response-2026-12-16-v2.md)
+- [第三版审计回应（2026-12-17，31467 基线）](docs/audit-response-2026-12-17-v3.md)
 - [远程模块签名与一键刷入边界](docs/remote-module-signing.md)
 - [全项目审阅与优化方案（2026-12-16）](docs/project-review-2026-12-16.md)
 - [Maple 3.5.2 审查与待处理引擎问题](docs/maple-3.5.2-review-2026-12-15.md)
