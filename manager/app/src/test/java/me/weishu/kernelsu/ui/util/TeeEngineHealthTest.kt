@@ -15,11 +15,16 @@ class TeeEngineHealthTest {
         verifiedBootState: Int = TeeAttestation.BootState.VERIFIED,
         googleRoot: Boolean = true,
         chainSize: Int = 3,
+        securityLevel: Int = TeeAttestation.Level.TEE,
+        keymasterLevel: Int = TeeAttestation.Level.TEE,
+        challengeMatched: Boolean = true,
+        rootSpkiMatched: Boolean = true,
+        chainVerified: Boolean = true,
     ) = TeeAttestation.Result(
         ok = ok,
         backend = "TEE",
-        securityLevel = TeeAttestation.Level.TEE,
-        keymasterLevel = TeeAttestation.Level.TEE,
+        securityLevel = securityLevel,
+        keymasterLevel = keymasterLevel,
         verifiedBootState = verifiedBootState,
         deviceLocked = deviceLocked,
         osVersion = 35,
@@ -28,6 +33,9 @@ class TeeEngineHealthTest {
         chainSubjects = emptyList(),
         googleRoot = googleRoot,
         error = error,
+        challengeMatched = challengeMatched,
+        rootSpkiMatched = rootSpkiMatched,
+        chainVerified = chainVerified,
     )
 
     private fun full(
@@ -190,5 +198,73 @@ class TeeEngineHealthTest {
         // 只关闭开关但 keymint 仍在跑：仍需 OMK 证据，避免“关闭瞬间旧 OMK 还在服务”。
         val windingDown = full(engineEnabled = false, omkPresent = false, omkConsistent = null)
         assertTrue(windingDown.reasons.contains(TeeEngineHealth.Reason.OMK_MISSING))
+    }
+
+    @Test fun softwareAndUnknownSecurityLevelsNeverCountAsHardwareProof() {
+        // S-2: 软件 KeyMint 签出的证明不能算硬件证明（TEE / StrongBox 才可以）。
+        val software = TeeEngineHealth.assessAttestation(
+            proof(securityLevel = TeeAttestation.Level.SOFTWARE, keymasterLevel = TeeAttestation.Level.SOFTWARE),
+        )
+        assertTrue(software.any { it.reason == TeeEngineHealth.Reason.PROOF_SOFTWARE })
+        assertTrue(TeeEngineHealth.assessAttestation(proof(securityLevel = TeeAttestation.Level.STRONGBOX)).isEmpty())
+
+        // 只有 attestation 级别是软件 / keymaster 级别未知：都必须拒绝。
+        assertTrue(
+            TeeEngineHealth.assessAttestation(proof(securityLevel = TeeAttestation.Level.SOFTWARE))
+                .any { it.reason == TeeEngineHealth.Reason.PROOF_SOFTWARE },
+        )
+        assertTrue(
+            TeeEngineHealth.assessAttestation(proof(securityLevel = TeeAttestation.Level.UNKNOWN))
+                .any { it.reason == TeeEngineHealth.Reason.PROOF_LEVEL_UNKNOWN },
+        )
+        assertTrue(
+            TeeEngineHealth.assessAttestation(proof(keymasterLevel = TeeAttestation.Level.UNKNOWN))
+                .any { it.reason == TeeEngineHealth.Reason.PROOF_LEVEL_UNKNOWN },
+        )
+        val softwareFull = full(
+            attestation = proof(securityLevel = TeeAttestation.Level.SOFTWARE, keymasterLevel = TeeAttestation.Level.SOFTWARE),
+        )
+        assertFalse(softwareFull.ok)
+        assertFalse(softwareFull.proofVerified)
+        assertTrue(softwareFull.reasons.contains(TeeEngineHealth.Reason.PROOF_SOFTWARE))
+    }
+
+    @Test fun proofFlagsAreAllRequiredForVerifiedAttestation() {
+        // challenge 未匹配 / 缺失（默认 false）：不能算通过，且给出专属原因。
+        val challenge = TeeEngineHealth.assessAttestation(proof(challengeMatched = false))
+        assertTrue(challenge.any { it.reason == TeeEngineHealth.Reason.PROOF_CHALLENGE_MISMATCH })
+        assertTrue(full(attestation = proof(challengeMatched = false)).reasons.contains(TeeEngineHealth.Reason.PROOF_CHALLENGE_MISMATCH))
+
+        // 证书链验签失败。
+        val chain = TeeEngineHealth.assessAttestation(proof(chainVerified = false))
+        assertTrue(chain.any { it.reason == TeeEngineHealth.Reason.PROOF_CHAIN_UNVERIFIED })
+
+        // 根 SPKI 未钉在 Google：googleRoot=false 且 rootSpkiMatched=false -> untrusted。
+        val untrusted = TeeEngineHealth.assessAttestation(proof(googleRoot = false, rootSpkiMatched = false))
+        assertTrue(untrusted.any { it.reason == TeeEngineHealth.Reason.PROOF_ROOT_UNTRUSTED })
+        // 即使某个调用方误填 googleRoot=true，rootSpkiMatched=false 仍必须拒绝。
+        assertTrue(
+            TeeEngineHealth.assessAttestation(proof(googleRoot = true, rootSpkiMatched = false))
+                .any { it.reason == TeeEngineHealth.Reason.PROOF_ROOT_UNTRUSTED },
+        )
+        // 旧式构造（未填三个新字段，默认 false）必须被拒绝，不能默认放行。
+        val legacy = TeeAttestation.Result(
+            ok = true,
+            backend = "TEE",
+            securityLevel = TeeAttestation.Level.TEE,
+            keymasterLevel = TeeAttestation.Level.TEE,
+            verifiedBootState = TeeAttestation.BootState.VERIFIED,
+            deviceLocked = true,
+            osVersion = 35,
+            osPatchLevel = 202612,
+            chainSize = 3,
+            chainSubjects = emptyList(),
+            googleRoot = true,
+            error = null,
+        )
+        val legacyReasons = TeeEngineHealth.assessAttestation(legacy).map { it.reason }
+        assertTrue(legacyReasons.contains(TeeEngineHealth.Reason.PROOF_CHALLENGE_MISMATCH))
+        assertTrue(legacyReasons.contains(TeeEngineHealth.Reason.PROOF_CHAIN_UNVERIFIED))
+        assertTrue(legacyReasons.contains(TeeEngineHealth.Reason.PROOF_ROOT_UNTRUSTED))
     }
 }

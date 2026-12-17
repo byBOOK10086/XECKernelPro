@@ -31,6 +31,9 @@ def main():
     payload = ps.publish_version_json(ps.ol_token(), rel, asset, name)
     print("versionCode:", payload["versionCode"], "| tag:", payload["tag"])
     print("apkUrl:", payload["apkUrl"])
+    print("sha256:", payload.get("sha256", ""))
+    if payload.get("sha256") != ps.release_sha256(asset):
+        raise SystemExit("version.json sha256 does not match the release asset digest")
 
 
 if __name__ == "__main__":

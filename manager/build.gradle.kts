@@ -18,13 +18,21 @@ extra["managerVersionCode"] = getVersionCode()
 extra["managerBaseVersionCode"] = getBaseVersionCode()
 extra["managerVersionName"] = getVersionName()
 
-fun getGitDescribe(): String {
-    // `--exclude 'gki-*'`：gki-* 是内核预发布标签（build-susfs-gki.yml 打的），
-    // 不是管理器版本。不排除的话最近的那个 GKI 标签会变成 versionName，
-    // APK 文件名会成 XECKernelPro_vgki-android16-6.12-<sha>-65-g<sha>_31066-release.apk。
-    val process = Runtime.getRuntime()
-        .exec(arrayOf("git", "describe", "--tags", "--always", "--exclude", "gki-*"))
-    return process.inputStream.bufferedReader().use { it.readText().trim() }
+fun getGitShortSha(): String {
+    // 发布 tag 的格式是 `v<versionCode>-<short8 sha>`（见 build-xecpro.yml 的
+    // `tag_name=v${VCODE}-${SHA}`）。versionName 用同一个口径生成，APK Manifest
+    // 的 versionName 才会和 tag / 文件名完全一致。
+    // 不能用 `git describe`：它取的是"最近的旧 tag + 提交数 + g<sha>"，
+    // 31467 就因此出现过 versionName=v31466-cb0bb83f-7-g321d0897 而 tag 是
+    // v31467-321d0897 的不一致（第三版审计 S-3 / L-4）。
+    return try {
+        val process = Runtime.getRuntime()
+            .exec(arrayOf("git", "rev-parse", "--short=8", "HEAD"))
+        val sha = process.inputStream.bufferedReader().use { it.readText().trim() }
+        if (process.waitFor() == 0 && Regex("^[0-9a-f]{8}$").matches(sha)) sha else ""
+    } catch (_: Throwable) {
+        ""
+    }
 }
 
 fun getVersionCode(): Int {
@@ -66,6 +74,8 @@ fun getBaseVersionCode(): Int {
 fun getVersionName(): String {
     // 必须带 v 前缀，让 APK 文件名形如 XECKernelPro_v<ver>_<code>-release.apk，
     // 以同时兼容旧版 checkNewVersion 的正则 v(.+?)_(\d+)- 与新版 _( \d+)-release.apk 两种解析。
-    val desc = getGitDescribe()
-    return if (desc.startsWith("v")) desc else "v$desc"
+    // 与发布 tag 同口径：v<versionCode>-<short8 sha>；没有 git 的源码包退化为 v<versionCode>。
+    val code = getBaseVersionCode()
+    val sha = getGitShortSha()
+    return if (sha.isEmpty()) "v$code" else "v$code-$sha"
 }

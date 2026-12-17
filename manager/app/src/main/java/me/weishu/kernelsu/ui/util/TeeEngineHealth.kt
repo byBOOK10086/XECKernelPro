@@ -13,7 +13,8 @@ import me.weishu.kernelsu.ui.screen.settings.TeeDiagnostics
  *  - 引擎证据（开关、内置树、keymint 进程、keystore2 注入、keybox 校验与有效期、检测器路由）；
  *  - OMK 实际文件证据（`/data/misc/keystore/omk/keybox.xml` 与 carrier 一致，R-04）；
  *  - 一次现场硬件证明挑战的结果（`TeeAttestation`：TEE/StrongBox 证明、deviceLocked、
- *    verifiedBootState=VERIFIED、Google 根、链长 ≥ 2、KeyDescription 成功解析，R-08）。
+ *    verifiedBootState=VERIFIED、challenge 匹配、证书链验签通过、根 SPKI 钉在 Google、
+ *    链长 ≥ 2、KeyDescription 成功解析，R-08 / S-2）。
  *
  * 任何一项缺失都返回 `ok=false` 与可本地化原因，绝不因为「指标全绿」而白送 TEE 分。
  */
@@ -42,6 +43,10 @@ internal object TeeEngineHealth {
         PROOF_BOOT_UNVERIFIED(R.string.home_tee_reason_proof_boot_unverified),
         PROOF_ROOT_UNTRUSTED(R.string.home_tee_reason_proof_root_untrusted),
         PROOF_CHAIN_SHORT(R.string.home_tee_reason_proof_chain_short),
+        PROOF_SOFTWARE(R.string.home_tee_reason_proof_software),
+        PROOF_LEVEL_UNKNOWN(R.string.home_tee_reason_proof_level_unknown),
+        PROOF_CHALLENGE_MISMATCH(R.string.home_tee_reason_proof_challenge_mismatch),
+        PROOF_CHAIN_UNVERIFIED(R.string.home_tee_reason_proof_chain_unverified),
     }
 
     /** 一条原因，可带一个固定格式参数（例如关闭的检测器路由值）。 */
@@ -76,9 +81,12 @@ internal object TeeEngineHealth {
      * 纯评估一次硬件证明挑战结果（R-08）。只有以下条件**全部**满足才算 verified：
      *  - probe 返回 ok；
      *  - 没有错误（`error == null`，代表 KeyDescription 扩展成功解析）；
+     *  - `securityLevel` 与 `keymasterLevel` 都是 TEE 或 StrongBox（S-2：软件级证明拒绝）；
+     *  - `challengeMatched`（证书里的 attestationChallenge 等于本次随机挑战，防重放）；
+     *  - `chainVerified`（证书链签名 / issuer-subject 连续性 / 根自签通过）；
+     *  - `rootSpkiMatched` 且 `googleRoot`（链末证书 SPKI 精确钉在 Google 根）；
      *  - `deviceLocked == true`；
      *  - `verifiedBootState == VERIFIED`；
-     *  - 证书链锚定 Google 根（`googleRoot == true`）；
      *  - 链至少两张证书（叶子 + 中间/根，`chainSize >= 2`）。
      *
      * `null` 表示首页刷新尚未取得/未能完成证明（pending），不是「通过」。
@@ -88,11 +96,20 @@ internal object TeeEngineHealth {
         if (!result.ok) return listOf(Issue(Reason.PROOF_FAILED))
         val issues = ArrayList<Issue>()
         if (result.error != null) issues += Issue(Reason.PROOF_UNVERIFIED)
+        // S-2: 软件 KeyMint（或级别未知）签出的证明不能算硬件证明。
+        val levels = listOf(result.securityLevel, result.keymasterLevel)
+        if (levels.any { it == TeeAttestation.Level.SOFTWARE }) {
+            issues += Issue(Reason.PROOF_SOFTWARE)
+        } else if (levels.any { it != TeeAttestation.Level.TEE && it != TeeAttestation.Level.STRONGBOX }) {
+            issues += Issue(Reason.PROOF_LEVEL_UNKNOWN)
+        }
+        if (!result.challengeMatched) issues += Issue(Reason.PROOF_CHALLENGE_MISMATCH)
+        if (!result.chainVerified) issues += Issue(Reason.PROOF_CHAIN_UNVERIFIED)
         if (result.deviceLocked != true) issues += Issue(Reason.PROOF_DEVICE_UNLOCKED)
         if (result.verifiedBootState != TeeAttestation.BootState.VERIFIED) {
             issues += Issue(Reason.PROOF_BOOT_UNVERIFIED)
         }
-        if (!result.googleRoot) issues += Issue(Reason.PROOF_ROOT_UNTRUSTED)
+        if (!result.googleRoot || !result.rootSpkiMatched) issues += Issue(Reason.PROOF_ROOT_UNTRUSTED)
         if (result.chainSize < 2) issues += Issue(Reason.PROOF_CHAIN_SHORT)
         return issues
     }

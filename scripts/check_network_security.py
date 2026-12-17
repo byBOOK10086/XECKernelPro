@@ -61,8 +61,8 @@ REMOTE_API_ENTRY_POINTS = ('register', 'login', 'me', 'share', 'redeem')
 
 REMOTE_UPLOADER_REQUIRED = (
     'BuildConfig.XEC_UPLOAD_BASE',
-    'BuildConfig.XEC_UPLOAD_USER',
-    'BuildConfig.XEC_UPLOAD_PASS',
+    # S-1：上传账号/口令改为运行时设置（UploadCredentials），不再有 BuildConfig 字段。
+    'UploadCredentials',
     'RemoteEndpointPolicy.requireHttpsBase',
     'RemoteEndpointPolicy.isHttpsBase',
 )

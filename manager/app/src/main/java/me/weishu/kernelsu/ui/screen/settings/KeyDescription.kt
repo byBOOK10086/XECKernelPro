@@ -25,14 +25,47 @@ internal object KeyDescription {
         val deviceLocked: Boolean?,
         val osVersion: Int?,
         val osPatchLevel: Int?,
-    )
+        /**
+         * attestationChallenge（KeyDescription 第 5 个字段，索引 4）的原始字节。
+         * null 表示字段缺失或不是 OCTET STRING，调用方必须按"未验证"处理。
+         */
+        val challenge: ByteArray? = null,
+    ) {
+        // data class 里带 ByteArray 时默认 equals 只比引用；这里按内容比较，避免测试/缓存误判。
+        override fun equals(other: Any?): Boolean {
+            if (this === other) return true
+            if (other !is Parsed) return false
+            return securityLevel == other.securityLevel &&
+                keymasterLevel == other.keymasterLevel &&
+                verifiedBootState == other.verifiedBootState &&
+                deviceLocked == other.deviceLocked &&
+                osVersion == other.osVersion &&
+                osPatchLevel == other.osPatchLevel &&
+                challenge.contentEquals(other.challenge)
+        }
 
+        override fun hashCode(): Int {
+            var result = securityLevel
+            result = 31 * result + keymasterLevel
+            result = 31 * result + verifiedBootState
+            result = 31 * result + (deviceLocked?.hashCode() ?: 0)
+            result = 31 * result + (osVersion ?: 0)
+            result = 31 * result + (osPatchLevel ?: 0)
+            result = 31 * result + (challenge?.contentHashCode() ?: 0)
+            return result
+        }
+    }
+
+    private const val TAG_BOOLEAN = 1
+    private const val TAG_INTEGER = 2
     private const val TAG_OCTET_STRING = 4
+    private const val TAG_ENUMERATED = 10
+    private const val TAG_SEQUENCE = 16
     private const val TAG_ROOT_OF_TRUST = 704
     private const val TAG_OS_VERSION = 705
     private const val TAG_OS_PATCH_LEVEL = 706
-    private const val TAG_BOOT_STATE = 0
-    private const val TAG_DEVICE_LOCKED = 1
+    /** KeyDescription 第 5 个字段：attestationChallenge（索引 2 是 keyMintVersion INTEGER）。 */
+    private const val CHALLENGE_INDEX = 4
 
     /**
      * X.509 扩展的 `getExtensionValue()` 外面还包着一层 OCTET STRING，先剥掉。
@@ -58,6 +91,15 @@ internal object KeyDescription {
             securityLevel = Der.smallInt(fields[1].value()) ?: Level.UNKNOWN
             keymasterLevel = Der.smallInt(fields[3].value()) ?: Level.UNKNOWN
         }
+        // KeyDescription ::= SEQUENCE {
+        //   attestationVersion INTEGER, attestationSecurityLevel SecurityLevel,
+        //   keyMintVersion INTEGER, keyMintSecurityLevel SecurityLevel,
+        //   attestationChallenge OCTET_STRING, uniqueId OCTET_STRING,
+        //   softwareEnforced AuthorizationList, hardwareEnforced AuthorizationList }
+        // 所以 challenge 是索引 4（不是索引 2）；仅接受 OCTET STRING，其它一律视为缺失。
+        val challenge = fields.getOrNull(CHALLENGE_INDEX)
+            ?.takeIf { it.tag == TAG_OCTET_STRING }
+            ?.value()
         var bootState = BootState.UNKNOWN
         var locked: Boolean? = null
         var osVersion: Int? = null
@@ -67,22 +109,45 @@ internal object KeyDescription {
             for (item in fields[i].children()) {
                 when (item.tag) {
                     TAG_ROOT_OF_TRUST -> {
-                        for (sub in item.children()) {
-                            when (sub.tag) {
-                                TAG_BOOT_STATE -> bootState =
-                                    Der.smallInt(sub.value()) ?: BootState.UNKNOWN
-                                TAG_DEVICE_LOCKED -> locked = Der.bool(sub.value())
-                            }
+                        // [704] EXPLICIT RootOfTrust（SEQUENCE）；兼容隐式写法：
+                        // RootOfTrust ::= SEQUENCE {
+                        //   verifiedBootKey OCTET_STRING, deviceLocked BOOLEAN,
+                        //   verifiedBootState ENUMERATED, verifiedBootHash OCTET_STRING }
+                        // 字段是普通标签（不是 [0]/[1] 上下文标签），按 BOOLEAN/ENUMERATED 找。
+                        val body = sequenceBody(item)
+                        body.firstOrNull { it.tag == TAG_BOOLEAN }?.let {
+                            locked = Der.bool(it.value())
+                        }
+                        body.firstOrNull { it.tag == TAG_ENUMERATED }?.let {
+                            bootState = Der.smallInt(it.value()) ?: BootState.UNKNOWN
                         }
                     }
-                    TAG_OS_VERSION -> osVersion = Der.integer(item.value())
-                    TAG_OS_PATCH_LEVEL -> osPatch = Der.integer(item.value())
+                    // [705]/[706] 是 EXPLICIT INTEGER，内容里还有一层 INTEGER TLV；
+                    // 旧实现直接把带标签的字节当整数读，osVersion/osPatchLevel 会算错。
+                    TAG_OS_VERSION -> osVersion = explicitInt(item)
+                    TAG_OS_PATCH_LEVEL -> osPatch = explicitInt(item)
                 }
             }
         }
-        Parsed(securityLevel, keymasterLevel, bootState, locked, osVersion, osPatch)
+        Parsed(securityLevel, keymasterLevel, bootState, locked, osVersion, osPatch, challenge)
     } catch (_: Throwable) {
         null
+    }
+
+    /** [item] 是 EXPLICIT 包装的 SEQUENCE 时取其内容；隐式写法直接返回子节点。 */
+    private fun sequenceBody(item: Der): List<Der> {
+        val children = item.children()
+        val single = children.singleOrNull()
+        return if (single != null && single.tag == TAG_SEQUENCE) single.children() else children
+    }
+
+    /** [item] 是 EXPLICIT INTEGER 时剥掉内层 INTEGER 标签；隐式写法直接读值。 */
+    private fun explicitInt(item: Der): Int? {
+        val children = item.children()
+        if (children.isEmpty()) return Der.integer(item.value())
+        val inner = children.singleOrNull() ?: return null
+        if (inner.tag != TAG_INTEGER) return null
+        return Der.integer(inner.value())
     }
 
     /**

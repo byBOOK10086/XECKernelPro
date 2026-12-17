@@ -1070,20 +1070,28 @@ private fun UpdateCard(
     val title = stringResource(id = R.string.module_changelog)
     val updateText = stringResource(id = R.string.module_update)
     val updateDialog = rememberConfirmDialog(onConfirm = { actions.onOpenUrl(newVersion.downloadUrl) })
+    // M-4：把发布方摘要展示给用户；没有 sha256 的旧 version.json 明确提示未提供。
+    val digestLine = if (newVersion.sha256.isNotEmpty()) {
+        stringResource(id = R.string.home_update_sha256, newVersion.sha256)
+    } else {
+        stringResource(id = R.string.home_update_sha256_missing)
+    }
+    val updateBody = if (newVersion.changelog.isEmpty()) {
+        digestLine
+    } else {
+        newVersion.changelog + "\n\n" + digestLine
+    }
     // 更新卡是"有新版本"的那一张，用的是更新那一条区块背景；它下面的七处 WarningCard
     // 才是告警那一条。两者分开，用户才能只给"有更新"这张设背景。
     val updateBlock = rememberXcBlock(XcBlocks.HOME_UPDATE)
     val click = {
-        if (newVersion.changelog.isEmpty()) {
-            actions.onOpenUrl(newVersion.downloadUrl)
-        } else {
-            updateDialog.showConfirm(
-                title = title,
-                content = newVersion.changelog,
-                markdown = true,
-                confirm = updateText,
-            )
-        }
+        // 始终先展示摘要再跳转浏览器下载；旧版 changelog 为空时也如此。
+        updateDialog.showConfirm(
+            title = title,
+            content = updateBody,
+            markdown = true,
+            confirm = updateText,
+        )
     }
 
     AnimatedVisibility(

@@ -9,6 +9,10 @@
      以及发布脚本里的文本文件，任何"口令/令牌 = 字面量"的写法直接判失败；
   2. 禁止出现本机绝对路径（`C:\\Users\\...`）——那会把开发机目录结构带进公开仓库；
   3. 确认 `.env.example` 存在且**只含占位符**（`XEC_OPENLIST_PASS=` 后面必须是空的）。
+  4. 审计 S-1：上传账号/口令不得再经 BuildConfig / CI secret 编进 APK——管理器源码、
+     资源、build.gradle.kts 与 workflow 里不得再出现旧上传账号 token、旧口令前缀或
+     已删除的 `XEC_UPLOAD_USER` / `XEC_UPLOAD_PASS` 字段（编译产物由
+     `check_apk_secrets.py` 另行扫描）。
 
 失败时只打印文件名、行号和掩码后的片段，不复述密钥本身。
 """
@@ -36,6 +40,45 @@ BEARER = re.compile(r'Bearer\s+[A-Za-z0-9_\-\.]{20,}')
 WINDOWS_PATH = re.compile(r'[A-Za-z]:[\\/]{1,2}Users[\\/]', re.I)
 # 我们自己的口令前缀，作为"这条串有没有漏出来"的哨兵（不写全值）。
 CANARY = re.compile(r'[\'"]Xec-[A-Za-z0-9]{6,}[\'"]')
+
+# S-1：旧上传账号/口令前缀与已删除的 BuildConfig 字段。只扫管理器主源码/资源、
+# build.gradle.kts 与 workflow（scripts/ 下的扫描器自身需要这些检测模式）。
+OLD_UPLOAD_USER_TOKEN = re.compile(r'(?<![A-Za-z0-9_])xupload(?![A-Za-z0-9_])', re.IGNORECASE)
+OLD_UPLOAD_PASS_PREFIX = re.compile(r'Xup-[A-Za-z0-9_-]{8,}')
+REMOVED_UPLOAD_FIELDS = ('XEC_UPLOAD_USER', 'XEC_UPLOAD_PASS')
+UPLOAD_CREDENTIAL_SOURCE_DIRS = (
+    ('manager/app/src/main', {'.kt', '.java', '.xml'}),
+    ('.github/workflows', {'.yml', '.yaml'}),
+)
+UPLOAD_CREDENTIAL_SOURCE_FILES = ('manager/app/build.gradle.kts',)
+
+
+def check_upload_credentials_not_compiled(root: pathlib.Path) -> list[str]:
+    """S-1：上传凭据不得回到源码/资源/构建脚本/工作流。"""
+    errors: list[str] = []
+    targets: list[tuple[pathlib.Path, str]] = []
+    for directory, suffixes in UPLOAD_CREDENTIAL_SOURCE_DIRS:
+        for path in sorted((root / directory).rglob('*')):
+            if path.is_file() and path.suffix.lower() in suffixes:
+                targets.append((path, path.relative_to(root).as_posix()))
+    for extra in UPLOAD_CREDENTIAL_SOURCE_FILES:
+        path = root / extra
+        if path.is_file():
+            targets.append((path, extra))
+    for path, rel in targets:
+        text = path.read_text(encoding='utf-8', errors='replace')
+        for lineno, line in enumerate(text.splitlines(), 1):
+            if OLD_UPLOAD_USER_TOKEN.search(line) or OLD_UPLOAD_PASS_PREFIX.search(line):
+                errors.append(
+                    '%s:%d old upload account/password token must not be compiled into the app' % (rel, lineno)
+                )
+            for name in REMOVED_UPLOAD_FIELDS:
+                if name in line:
+                    errors.append(
+                        '%s:%d removed upload credential field %s must not be referenced'
+                        % (rel, lineno, name)
+                    )
+    return errors
 
 
 def mask(line: str) -> str:
@@ -98,6 +141,13 @@ def main() -> int:
 
     if errors:
         print('FAIL: repository is not safe to publish:', file=sys.stderr)
+        for err in errors:
+            print('  - ' + err, file=sys.stderr)
+        return 1
+
+    errors = check_upload_credentials_not_compiled(root)
+    if errors:
+        print('FAIL: upload credentials must stay out of source/resources/workflows:', file=sys.stderr)
         for err in errors:
             print('  - ' + err, file=sys.stderr)
         return 1

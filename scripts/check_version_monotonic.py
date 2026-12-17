@@ -31,6 +31,20 @@ import sys
 TAG_RE = re.compile(r'^v(\d+)(?:-|$)')
 KV_RE = re.compile(r'^\s*versionCode\s*=\s*(\d+)\s*$')
 APK_RE = re.compile(r'_(\d+)-release\.apk$')
+VERSION_NAME_RE = re.compile(r"versionName='([^']*)'")
+
+# 无 `.git` 的源码快照（例如审计解压的归档）没有 tag 可读。这里内置一份
+# 已公开发布的版本表作为下限，让版本守卫在没有 git 时也能判断"是否倒退"。
+# 新增公开 Release 后把它加进来；这不会替代有 git 时的真实 tag 校验。
+BUILTIN_RELEASED_VERSIONS: dict[int, str] = {
+    31461: 'v31461',
+    31462: 'v31462-bbbd5dd1',
+    31463: 'v31463',
+    31464: 'v31464',
+    31465: 'v31465-515f471c',
+    31466: 'v31466-cb0bb83f',
+    31467: 'v31467-321d0897',
+}
 
 
 def read_version_code(path: pathlib.Path) -> int | None:
@@ -89,7 +103,7 @@ def release_versions(pages: list, selected_tag: str) -> dict[int, str]:
     return codes
 
 
-def validate_apk(name: str, badging: str, current: int) -> None:
+def validate_apk(name: str, badging: str, current: int, expected_tag: str | None = None) -> None:
     match = APK_RE.search(name)
     if not match or int(match.group(1)) != current:
         raise ValueError(f'APK filename {name} must end in _{current}-release.apk')
@@ -98,6 +112,17 @@ def validate_apk(name: str, badging: str, current: int) -> None:
         raise ValueError('APK manifest package or versionCode disagrees with the release')
     if 'application-debuggable' in badging.splitlines():
         raise ValueError('release APK is debuggable')
+    # 第三版审计 S-3/L-4：versionName 必须与发布 tag / 文件名同口径
+    # `v<versionCode>-<short8 sha>`（或没有 git 的本地构建 `v<versionCode>`），
+    # 不能再出现 v31466-...-g321d0897 这种 git describe 的旧 tag 串。
+    vn = VERSION_NAME_RE.search(badging)
+    version_name = vn.group(1) if vn else ''
+    if expected_tag and re.fullmatch(r'v\d+-[0-9a-f]{8}', expected_tag):
+        if version_name != expected_tag:
+            raise ValueError(f'APK versionName {version_name!r} must equal release tag {expected_tag!r}')
+    elif not re.fullmatch(r'v%d(-[0-9a-f]{8})?' % current, version_name):
+        raise ValueError(
+            f'APK versionName {version_name!r} must be v{current}-<short8 sha> (or v{current})')
 
 
 def check_release(root: pathlib.Path, current: int, tag: str, expected_sha: str,
@@ -115,7 +140,7 @@ def check_release(root: pathlib.Path, current: int, tag: str, expected_sha: str,
     apk = apks[0]
     badging = subprocess.run([aapt2, 'dump', 'badging', str(apk)], capture_output=True,
                              text=True, encoding='utf-8', check=True).stdout
-    validate_apk(apk.name, badging, current)
+    validate_apk(apk.name, badging, current, expected_tag=tag)
     return release_versions(json.loads(pathlib.Path(releases_json).read_text(encoding='utf-8')), tag)
 
 
@@ -129,9 +154,16 @@ def main() -> int:
         return 1
 
     codes, error = tagged_version_codes(root)
+    snapshot_mode = False
     if error is not None:
-        print(f'FAIL: cannot read git tags: {error}', file=sys.stderr)
-        return 1
+        if args.release:
+            print(f'FAIL: cannot read git tags: {error}', file=sys.stderr)
+            return 1
+        # 无 .git 的源码快照：用内置历史表兜底；有 git 时永远以真实 tag 为准。
+        snapshot_mode = True
+        codes = dict(BUILTIN_RELEASED_VERSIONS)
+        print('NOTE: git tags unavailable (%s); using built-in released-version table (max v%d)'
+              % (str(error).splitlines()[0] if str(error) else error, max(codes)))
 
     if args.release:
         try:
@@ -145,6 +177,10 @@ def main() -> int:
         return 0
 
     highest = max(codes)
+    if snapshot_mode and current == highest:
+        print('OK (snapshot): versionCode=%d matches the highest built-in release %s; '
+              'bump before the next release.' % (current, codes[highest]))
+        return 0
     if current <= highest:
         print(
             'FAIL: version.properties says versionCode=%d, but %s already has versionCode=%d.'

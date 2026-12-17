@@ -28,19 +28,17 @@ val isPrBuild = project.findProperty("IS_PR_BUILD")?.toString()?.toBoolean() ?: 
 // UI 预览包：绕过 isFullFeatured / 无 root 的页面可见性判断，方便一次看到所有页面；
 // 不伪造 Root 探测结果，只解除导航与页面门禁。正式构建默认 false。
 val previewUnlockAll = project.findProperty("KSU_PREVIEW_UNLOCK_ALL")?.toString()?.toBoolean() ?: false
-// 凭据/上传通道的端点与口令都不硬编码进仓库/源码：由 CI secret 或本地环境变量注入 BuildConfig。
-// 鉴权端点只允许 HTTPS：XEC_HUB_BASE / XEC_UPLOAD_BASE 默认留空（不回落明文 HTTP）；
-// 缺失时 App 仍可构建，但登录/短码/上传入口会明确失败（客户端 fail closed）。
-// CI 需在服务端支持 HTTPS 后注入 https:// 的 XEC_HUB_BASE / XEC_UPLOAD_BASE；
-// XEC_UPLOAD_USER / XEC_UPLOAD_PASS 仍按原名字由 secret 注入（配合 HTTPS 基址使用）。
+// 上传账号/口令绝不进 BuildConfig/APK：它们由用户在管理器「设置 → 上传账号」里运行时
+// 填写，并用 Android Keystore AES-GCM 加密后保存在本机（见 UploadCredentials.kt）。
+// 这里只注入端点基址，且鉴权端点只允许 HTTPS：XEC_HUB_BASE / XEC_UPLOAD_BASE 默认
+// 留空（不回落明文 HTTP）；缺失时 App 仍可构建，但登录/短码/上传入口会明确失败
+// （客户端 fail closed）。CI 需在服务端支持 HTTPS 后注入 https:// 的基址。
 fun injectedProperty(name: String): String =
     (project.findProperty(name)?.toString() ?: System.getenv(name) ?: "").trim()
 fun quotedBuildConfig(value: String): String =
     "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
 val hubBase = injectedProperty("XEC_HUB_BASE")
 val uploadBase = injectedProperty("XEC_UPLOAD_BASE")
-val uploadUser = injectedProperty("XEC_UPLOAD_USER")
-val uploadPass = injectedProperty("XEC_UPLOAD_PASS")
 // 真的注入非 HTTPS 基址时在构建期就拒绝，避免产出会把口令/token 发往明文的 APK。
 listOf("XEC_HUB_BASE" to hubBase, "XEC_UPLOAD_BASE" to uploadBase).forEach { (name, value) ->
     if (value.isNotEmpty() && !value.startsWith("https://", ignoreCase = true)) {
@@ -176,8 +174,6 @@ android {
         buildConfigField("boolean", "PREVIEW_UNLOCK_ALL", previewUnlockAll.toString())
         buildConfigField("String", "XEC_HUB_BASE", quotedBuildConfig(hubBase))
         buildConfigField("String", "XEC_UPLOAD_BASE", quotedBuildConfig(uploadBase))
-        buildConfigField("String", "XEC_UPLOAD_USER", quotedBuildConfig(uploadUser))
-        buildConfigField("String", "XEC_UPLOAD_PASS", quotedBuildConfig(uploadPass))
         // 内核 KERNEL_SU_VERSION 同口径的基准码：首页用它判断内置 LKM 是否落后。
         // 不能用 versionCode 代替——那是十倍后的产物号，跟内核永远对不上。
         buildConfigField("int", "BASE_VERSION_CODE", managerBaseVersionCode.toString())
@@ -203,8 +199,10 @@ android {
 
     lint {
         abortOnError = true
-        // 发布门禁开启（L-07）：既有 114 条历史告警/错误固化在 baseline，新增问题
-        // 会让 assembleRelease 直接失败；改了基线文件后必须重新跑 updateLintBaseline。
+        // 发布门禁开启（L-07）：既有历史告警/错误固化在 baseline（当前 376 条 issue：
+        // 113 errors / 255 warnings / 2 hints，以 lint-baseline.xml 实际计数为准；第三版
+        // 审计 M-8 指出旧注释的“114 条”与实际不符），新增问题会让 assembleRelease 直接
+        // 失败；改了基线文件后必须重新跑 updateLintBaseline。
         checkReleaseBuilds = true
         baseline = file("lint-baseline.xml")
     }

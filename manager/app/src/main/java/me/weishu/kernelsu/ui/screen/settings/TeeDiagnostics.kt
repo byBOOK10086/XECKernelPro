@@ -91,7 +91,7 @@ object TeeDiagnostics {
         val targetForge: Int,
         val targetPatch: Int,
         val targetAuto: Int,
-        /** 内置验机工具（wu.keyChain.test）是否在拦截表里 —— 不在表里它看到的是真实 TEE。 */
+        /** target.txt 里是否残留旧内置验机工具 `wu.keyChain.test` 的条目（已废弃，仅用于诊断残留）。 */
         val targetHasVerifier: Boolean,
         /** engineconf 写给检测器的路由结论：`on ...` 才会让检测工具拿到软件证明链。 */
         val detectorRoute: String?,
@@ -145,6 +145,9 @@ object TeeDiagnostics {
      */
     suspend fun probe(fresh: Boolean = false): Snapshot {
         val now = System.currentTimeMillis()
+        // 手动"重新探测"（fresh=true）同时作废 90s 的证明缓存：否则弹窗显示的是
+        // 旧证明，首页也会继续复用修复/换箱前的 attestation 结果（L-3）。
+        if (fresh) TeeAttestation.clear()
         if (!fresh) {
             lastProbe?.let { (at, snapshot) ->
                 if (now - at in 0..PROBE_CACHE_MS) return snapshot
@@ -559,6 +562,8 @@ object TeeDiagnostics {
             ).to(ArrayList<String>(), ArrayList<String>()).exec()
         }.getOrElse { return@withContext Result.failure(it) }
         val lines = result.out.map { it.trim() }.filter { it.isNotEmpty() }
+        // 引擎已被释放/拉起：无论后续回读成功与否，旧的证明缓存都不再可信。
+        TeeAttestation.clear()
         val exit = lines.lastOrNull { it.startsWith("__XEC_EXIT=") }
             ?.substringAfter('=')?.toIntOrNull()
         if (lines.none { it.startsWith("engine_dir=") }) {
@@ -662,6 +667,8 @@ object TeeDiagnostics {
             .getOrElse { return@withContext Result.failure(it) }
         val text = result.out.joinToString(" ").trim()
         if (result.isSuccess) {
+            // 换箱成功：证明链可能随 keybox 变化，必须让下一次刷新重新挑战（L-3）。
+            TeeAttestation.clear()
             Result.success(text.ifEmpty { "已拉取" })
         } else {
             Result.failure(IllegalStateException(text.ifEmpty { "拉取失败（可能是网络）" }))
@@ -736,7 +743,10 @@ object TeeDiagnostics {
                 onFailure = { steps += RepairStep("重新拉取 keybox", false, it.message.orEmpty().take(160)) },
             )
             repairEngine(onPhase).fold(
-                onSuccess = { repairSteps -> Result.success(steps + repairSteps) },
+                onSuccess = { repairSteps ->
+                    TeeAttestation.clear()
+                    Result.success(steps + repairSteps)
+                },
                 onFailure = { error ->
                     val combined = if (error is RepairFailed) steps + error.steps else steps
                     Result.failure(RepairFailed(combined, error.message ?: "一键修复失败"))
@@ -758,6 +768,8 @@ object TeeDiagnostics {
             shell.newJob().add("timeout 240 '${bundledKsud()}' builtin start 2>&1")
                 .to(ArrayList<String>(), ArrayList<String>()).exec().out
         }.getOrElse { return@withContext Result.failure(it) }.map { it.trim() }
+        // 重启引擎后旧证明不再对应当前 KeyMint 实例，先作废缓存再回读。
+        TeeAttestation.clear()
         val pid = lines.firstOrNull { it.startsWith("engine_pid=") }
             ?.substringAfter('=')?.toIntOrNull() ?: 0
         if (pid > 0 && lines.any { it == "injected=1" }) return@withContext Result.success(true)
@@ -779,35 +791,6 @@ object TeeDiagnostics {
                 "引擎没起来：${lines.takeLast(3).joinToString(" / ").take(240)}",
             ),
         )
-    }
-
-    /** 远程配置优先开关（用户的硬性裁定：补丁/指纹/远程密钥这套逻辑必须压过 TEE 引擎那套） */
-    suspend fun setRemotePriority(enabled: Boolean): Result<Unit> = withContext(Dispatchers.IO) {
-        val shell = awaitRootShell()
-        if (!shell.isRoot) return@withContext Result.failure(IllegalStateException("没有 root"))
-        val cmd = if (enabled) {
-            "rm -f '$SEC/remote_priority_off'; mkdir -p '$SEC'; : > '$SEC/remote_priority'; echo done"
-        } else {
-            "mkdir -p '$SEC'; : > '$SEC/remote_priority_off'; echo done"
-        }
-        val result = runCatching { shell.newJob().add(cmd).to(ArrayList<String>(), ArrayList<String>()).exec() }.getOrNull()
-            ?: return@withContext Result.failure(IllegalStateException("执行失败"))
-        if (result.isSuccess) Result.success(Unit)
-        else Result.failure(IllegalStateException(result.err.joinToString(" ").ifBlank { "写入开关失败" }))
-    }
-
-    /** 把内置验机工具（`wu */
-    suspend fun addVerifierToTarget(): Result<Unit> = withContext(Dispatchers.IO) {
-        val shell = awaitRootShell()
-        if (!shell.isRoot) return@withContext Result.failure(IllegalStateException("没有 root"))
-        val script =
-            "T='$TS/target.txt'; mkdir -p '$TS'; touch \"\$T\"; " +
-                "if ! grep -qxF 'wu.keyChain.test' \"\$T\"; then echo 'wu.keyChain.test' >> \"\$T\"; fi; " +
-                "chmod 644 \"\$T\" 2>/dev/null; echo done"
-        val result = runCatching { shell.newJob().add(script).to(ArrayList<String>(), ArrayList<String>()).exec() }.getOrNull()
-            ?: return@withContext Result.failure(IllegalStateException("执行失败"))
-        if (result.isSuccess) Result.success(Unit)
-        else Result.failure(IllegalStateException(result.err.joinToString(" ").ifBlank { "写入 target.txt 失败" }))
     }
 
     // ------------------------------------------------------------------ 格式化

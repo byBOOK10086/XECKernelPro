@@ -130,8 +130,10 @@ def publish_version_json(token, release, asset, name):
     The in-app update check used to read api.github.com directly. That host is
     unreachable for a large part of our users, and a failed request was silently
     turned into "no update", so the home screen never offered the new build.
-    The site is reachable; keep the same four fields the app already consumes.
+    The site is reachable; keep the same fields the app already consumes plus
+    the APK SHA-256 (audit M-4) so the manager can show/verify the digest.
     """
+    digest = release_sha256(asset)
     payload = {
         "versionCode": apk_version_code(name),
         "tag": release["tag_name"],
@@ -140,11 +142,28 @@ def publish_version_json(token, release, asset, name):
         "changelog": (release.get("body") or "").strip(),
         "publishedAt": release.get("published_at") or "",
         "size": asset["size"],
+        "sha256": digest,
     }
     blob = json.dumps(payload, ensure_ascii=False, indent=2).encode("utf-8")
+    version_json_sha256(payload)
     status = ol_put(token, "/apk/version.json", blob)
     print("upload /apk/version.json ->", status)
     return payload
+
+
+def version_json_sha256(payload):
+    """Validate a version.json payload written by publish_version_json.
+
+    Kept as a pure helper so host tests can assert M-4 without network/OpenList.
+    """
+    if not isinstance(payload, dict):
+        raise SystemExit("version.json payload must be an object")
+    digest = payload.get("sha256")
+    if not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{64}", digest):
+        raise SystemExit("version.json must carry a lowercase sha256 (64 hex chars)")
+    if not isinstance(payload.get("size"), int) or payload["size"] <= 0:
+        raise SystemExit("version.json must carry a positive size")
+    return digest
 
 
 def apk_asset(release):
@@ -340,6 +359,14 @@ def step_verify():
           "in page:", release["tag_name"] in live, "apk in page:", name in live)
     if not ok:
         raise SystemExit("Live page does not advertise the latest release")
+    # M-4: the update metadata must carry the same APK digest we verified.
+    meta_url = OPENLIST + "/d/apk/version.json?t=%d" % int(time.time())
+    with http(meta_url, timeout=60) as resp:
+        meta = json.load(resp)
+    digest = release_sha256(asset)
+    if meta.get("versionCode") != apk_version_code(name) or meta.get("sha256") != digest:
+        raise SystemExit("Live version.json is missing or disagrees on versionCode/sha256")
+    print("version.json sha256 verified:", digest)
 
 
 def main():

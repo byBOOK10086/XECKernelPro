@@ -86,7 +86,9 @@ class HomeViewModel(
                     // Home 首次组合可能早于 root / boot gate / 网络就绪；root 就绪后重试一次
                     // 自动换箱（KeyboxAutoUpdater 内部有 Mutex + 真实 gate + HTTPS 策略）。
                     try {
-                        KeyboxAutoUpdater.maybeUpdate(ksuApp)
+                        val outcome = KeyboxAutoUpdater.maybeUpdate(ksuApp)
+                        // 自动换箱成功会改变证明链；作废缓存，下面 refresh() 会重新挑战（L-3）。
+                        if (outcome is KeyboxAutoUpdater.Outcome.Applied) TeeAttestation.clear()
                     } catch (cancelled: kotlinx.coroutines.CancellationException) {
                         throw cancelled
                     } catch (_: Exception) {

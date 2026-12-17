@@ -1,4 +1,4 @@
-﻿package me.weishu.kernelsu.ui.viewmodel
+package me.weishu.kernelsu.ui.viewmodel
 
 import android.system.OsConstants
 import android.widget.Toast
@@ -17,12 +17,14 @@ import me.weishu.kernelsu.data.repository.SettingsRepository
 import me.weishu.kernelsu.data.repository.SettingsRepositoryImpl
 import me.weishu.kernelsu.ksuApp
 import me.weishu.kernelsu.privilege.SuperkeyStore
+import me.weishu.kernelsu.ui.screen.remote.RemoteUploader
 import me.weishu.kernelsu.ui.screen.settings.RkpRepair
 import me.weishu.kernelsu.ui.screen.settings.SettingsUiState
 import me.weishu.kernelsu.ui.screen.settings.TeeAttestation
 import me.weishu.kernelsu.ui.screen.settings.TeeDiagnostics
 import me.weishu.kernelsu.ui.theme.ColorMode
 import me.weishu.kernelsu.ui.util.TeeEngineStartup
+import me.weishu.kernelsu.ui.util.UploadCredentials
 import me.weishu.kernelsu.ui.util.applyTeeEngineSwitch
 import me.weishu.kernelsu.ui.util.rebootDevice
 import me.weishu.kernelsu.ui.util.teeEngineEnabled
@@ -95,6 +97,11 @@ class SettingsViewModel(
             // 走 root shell 查询，必须切到 IO；默认开着，查不到也不改变现状。
             val isSusfsEnabled = withContext(Dispatchers.IO) { repo.getSusfsEnabled() }
             val isTeeEngineEnabled = withContext(Dispatchers.IO) { teeEngineEnabled() }
+            // 上传账号运行时保存在 Keystore 加密的 SharedPreferences 里；读取放到 IO。
+            val uploadAccountUser = withContext(Dispatchers.IO) {
+                UploadCredentials.load(ksuApp)?.user.orEmpty()
+            }
+            val uploadBaseConfigured = RemoteUploader.uploadBaseConfigured()
 
             _uiState.update {
                 it.copy(
@@ -135,6 +142,9 @@ class SettingsViewModel(
                     isSusfsEnabled = isSusfsEnabled,
                     isLateLoadMode = isLateLoadMode,
                     isTeeEngineEnabled = isTeeEngineEnabled,
+                    uploadAccountConfigured = uploadAccountUser.isNotEmpty(),
+                    uploadAccountUser = uploadAccountUser,
+                    uploadBaseConfigured = uploadBaseConfigured,
                 )
             }
         }
@@ -529,6 +539,102 @@ class SettingsViewModel(
             if (repo.setDefaultUmountModules(enabled)) {
                 _uiState.update { it.copy(isDefaultUmountModules = enabled) }
             }
+        }
+    }
+
+    // ---- 上传账号（S-1）：运行时凭据，Android Keystore 加密保存，不再进 BuildConfig ----
+
+    fun openUploadAccount() {
+        val saved = runCatching { UploadCredentials.load(ksuApp) }.getOrNull()
+        _uiState.update {
+            it.copy(
+                uploadAccountDialogOpen = true,
+                uploadAccountConfigured = saved != null,
+                uploadAccountUser = saved?.user.orEmpty(),
+                uploadAccountInputUser = saved?.user.orEmpty(),
+                uploadAccountInputPass = "",
+                uploadAccountError = null,
+                uploadBaseConfigured = RemoteUploader.uploadBaseConfigured(),
+            )
+        }
+    }
+
+    fun closeUploadAccount() {
+        _uiState.update {
+            it.copy(
+                uploadAccountDialogOpen = false,
+                uploadAccountInputPass = "",
+                uploadAccountError = null,
+            )
+        }
+    }
+
+    fun setUploadAccountUser(value: String) {
+        _uiState.update { it.copy(uploadAccountInputUser = value, uploadAccountError = null) }
+    }
+
+    fun setUploadAccountPass(value: String) {
+        _uiState.update { it.copy(uploadAccountInputPass = value, uploadAccountError = null) }
+    }
+
+    fun saveUploadAccount() {
+        val state = _uiState.value
+        val user = state.uploadAccountInputUser.trim()
+        val pass = state.uploadAccountInputPass
+        when (UploadCredentials.validate(user, pass)) {
+            UploadCredentials.ValidationError.EMPTY_USER -> {
+                _uiState.update {
+                    it.copy(uploadAccountError = ksuApp.getString(R.string.settings_upload_account_err_user))
+                }
+                return
+            }
+
+            UploadCredentials.ValidationError.EMPTY_PASS -> {
+                _uiState.update {
+                    it.copy(uploadAccountError = ksuApp.getString(R.string.settings_upload_account_err_pass))
+                }
+                return
+            }
+
+            null -> Unit
+        }
+        viewModelScope.launch {
+            val saved = withContext(Dispatchers.IO) { UploadCredentials.save(ksuApp, user, pass) }
+            if (saved) {
+                _uiState.update {
+                    it.copy(
+                        uploadAccountDialogOpen = false,
+                        uploadAccountConfigured = true,
+                        uploadAccountUser = user,
+                        uploadAccountInputUser = user,
+                        uploadAccountInputPass = "",
+                        uploadAccountError = null,
+                        uploadBaseConfigured = RemoteUploader.uploadBaseConfigured(),
+                    )
+                }
+                Toast.makeText(ksuApp, R.string.settings_upload_account_saved, Toast.LENGTH_SHORT).show()
+            } else {
+                _uiState.update {
+                    it.copy(uploadAccountError = ksuApp.getString(R.string.settings_upload_account_err_save))
+                }
+            }
+        }
+    }
+
+    fun clearUploadAccount() {
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) { UploadCredentials.clear(ksuApp) }
+            _uiState.update {
+                it.copy(
+                    uploadAccountDialogOpen = false,
+                    uploadAccountConfigured = false,
+                    uploadAccountUser = "",
+                    uploadAccountInputUser = "",
+                    uploadAccountInputPass = "",
+                    uploadAccountError = null,
+                )
+            }
+            Toast.makeText(ksuApp, R.string.settings_upload_account_cleared, Toast.LENGTH_SHORT).show()
         }
     }
 }

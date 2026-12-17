@@ -12,6 +12,8 @@ import java.io.IOException
 /**
  * 上传通道与 Hub 构建配置策略测试：
  * 缺 HTTPS 基址或缺账号口令时失败关闭，绝不退回明文 HTTP；默认构建不得带明文基址。
+ *
+ * S-1 之后上传账号/口令是运行时设置（UploadCredentials），不再有 BuildConfig 字段。
  */
 class RemoteUploadPolicyTest {
     private val httpsBase = "https://upload.example.com"
@@ -44,14 +46,26 @@ class RemoteUploadPolicyTest {
         val missingPass = assertThrows(IOException::class.java) {
             RemoteUploader.requireUploadConfig(httpsBase, "uploader", "")
         }
-        assertTrue(missingPass.message!!.contains("XEC_UPLOAD_PASS"))
+        assertTrue(missingPass is RemoteUploader.UploadAccountMissingException)
+        assertTrue(missingPass.message!!.contains("上传账号"))
+        assertTrue(missingPass.message!!.contains("设置 → 上传账号"))
 
         val missingUser = assertThrows(IOException::class.java) {
             RemoteUploader.requireUploadConfig(httpsBase, "", "secret")
         }
-        assertTrue(missingUser.message!!.contains("XEC_UPLOAD_USER"))
+        assertTrue(missingUser is RemoteUploader.UploadAccountMissingException)
+        assertTrue(missingUser.message!!.contains("上传账号"))
 
         assertEquals(httpsBase, RemoteUploader.requireUploadConfig("$httpsBase/", "uploader", "secret"))
+    }
+
+    @Test
+    fun buildConfigNoLongerCarriesUploadAccountOrPassword() {
+        val fields = BuildConfig::class.java.declaredFields.map { it.name }.toSet()
+        assertFalse("XEC_UPLOAD_USER must not be a BuildConfig field", fields.contains("XEC_UPLOAD_USER"))
+        assertFalse("XEC_UPLOAD_PASS must not be a BuildConfig field", fields.contains("XEC_UPLOAD_PASS"))
+        assertTrue("XEC_UPLOAD_BASE (HTTPS endpoint) stays", fields.contains("XEC_UPLOAD_BASE"))
+        assertTrue("XEC_HUB_BASE (HTTPS endpoint) stays", fields.contains("XEC_HUB_BASE"))
     }
 
     @Test

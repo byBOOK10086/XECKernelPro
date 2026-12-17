@@ -19,3 +19,20 @@ jobs:
         run: python3 scripts/test_kernel_regressions.py
       - name: Network security policy stays fail-closed
         run: python3 scripts/check_network_security.py
+      # 审计第三版 M-8：把原本只在 build-xecpro guards 里的主机守卫也纳入本工作流。
+      - name: TEE carrier and baseline coverage regressions
+        run: python3 scripts/test_tee_reliability.py
+      - name: Keybox freshness and OMK consistency
+        run: python3 scripts/check_keybox_freshness.py
+      - name: No server secrets in tracked source
+        run: python3 scripts/check_server_secrets.py
+      - name: UAPI headers stay mirrored
+        run: python3 scripts/check_uapi_mirror.py
+      - name: Workflows parse as valid YAML
+        run: python3 scripts/check_workflows.py
+      - name: Removed module-loading plane stays absent
+        run: python3 scripts/check_no_kpm.py
+      - name: Release version metadata carries sha256 (M-4)
+        run: python3 -m unittest discover -s scripts -p test_server_metadata.py
+      - name: Release branch and host workflow coverage (M-8)
+        run: python3 -m unittest discover -s scripts -p test_ci_coverage.py

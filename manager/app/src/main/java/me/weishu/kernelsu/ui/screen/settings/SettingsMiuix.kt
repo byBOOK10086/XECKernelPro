@@ -1,6 +1,7 @@
 package me.weishu.kernelsu.ui.screen.settings
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
@@ -13,6 +14,7 @@ import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Article
 import androidx.compose.material.icons.automirrored.rounded.Rule
@@ -56,11 +58,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import me.weishu.kernelsu.R
 import me.weishu.kernelsu.BuildConfig
 import me.weishu.kernelsu.ui.component.KsuIsValid
+import me.weishu.kernelsu.ui.component.dialog.XDialog
+import me.weishu.kernelsu.ui.component.dialog.XDialogTitle
 import me.weishu.kernelsu.ui.component.dialog.rememberLoadingDialog
 import me.weishu.kernelsu.ui.component.miuix.SendLogDialog
 import me.weishu.kernelsu.ui.component.dialog.rememberConfirmDialog
@@ -75,7 +81,10 @@ import me.weishu.kernelsu.ui.design.token.Xc
 import me.weishu.kernelsu.ui.theme.LocalEnableBlur
 import me.weishu.kernelsu.ui.util.rememberBlurBackdrop
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
+import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Scaffold
+import top.yukonga.miuix.kmp.basic.TextButton
+import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.basic.TopAppBar
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme
@@ -256,6 +265,14 @@ fun SettingPagerMiuix(
 
                     Xc8Panel(modifier = Modifier.padding(top = 12.dp)) {
                         val remoteAssistant = stringResource(id = R.string.remote_assistant_title)
+                        // S-1：上传账号不再编进 APK，由用户在这里运行时填写（Keystore 加密保存）。
+                        Xc8Row(
+                            title = stringResource(id = R.string.settings_upload_account),
+                            subtitle = uploadAccountSummary(uiState),
+                            leading = Icons.Rounded.Security,
+                            onClick = actions.onOpenUploadAccount,
+                            trailing = { Xc8Chevron() },
+                        )
                         Xc8Row(
                             title = remoteAssistant,
                             leading = Icons.Rounded.GetApp,
@@ -621,6 +638,8 @@ fun SettingPagerMiuix(
             }
         }
     }
+    // 上传账号对话框登记到根层宿主，不占布局。
+    UploadAccountDialogMiuix(uiState, actions)
 }
 
 /**
@@ -662,5 +681,92 @@ private fun PanelOpacityRow(percent: Int, onChange: (Int) -> Unit) {
             magnetThreshold = 0.02f,
             hapticEffect = SliderDefaults.SliderHapticEffect.Step,
         )
+    }
+}
+
+/** 上传账号入口摘要：只显示是否已配置与账号名，绝不显示口令。 */
+@Composable
+private fun uploadAccountSummary(uiState: SettingsUiState): String = when {
+    !uiState.uploadBaseConfigured -> stringResource(R.string.settings_upload_account_summary_no_base)
+    uiState.uploadAccountConfigured -> stringResource(
+        R.string.settings_upload_account_summary_configured,
+        uiState.uploadAccountUser,
+    )
+    else -> stringResource(R.string.settings_upload_account_summary_unconfigured)
+}
+
+/**
+ * 「设置 → 上传账号」对话框（第一层）。
+ *
+ * 上传账号/口令是运行时凭据（审计 S-1）：保存时由 UploadCredentials 用 Android
+ * Keystore AES-GCM 加密后写入本机 SharedPreferences，不会编进 APK。口令输入框
+ * 始终遮罩；关闭对话框时清空输入。
+ */
+@Composable
+private fun UploadAccountDialogMiuix(
+    uiState: SettingsUiState,
+    actions: SettingsScreenActions,
+) {
+    XDialog(
+        show = uiState.uploadAccountDialogOpen,
+        onDismissRequest = actions.onCloseUploadAccount,
+    ) {
+        XDialogTitle(
+            text = stringResource(R.string.settings_upload_account),
+            summary = stringResource(R.string.settings_upload_account_dialog_summary),
+        )
+        if (!uiState.uploadBaseConfigured) {
+            Text(
+                text = stringResource(R.string.settings_upload_account_no_base),
+                color = Xc.colors.danger,
+                fontSize = 13.sp,
+                lineHeight = 18.sp,
+            )
+        }
+        TextField(
+            value = uiState.uploadAccountInputUser,
+            onValueChange = actions.onUploadAccountUserChange,
+            label = stringResource(R.string.settings_upload_account_user),
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        TextField(
+            value = uiState.uploadAccountInputPass,
+            onValueChange = actions.onUploadAccountPassChange,
+            label = stringResource(R.string.settings_upload_account_pass),
+            singleLine = true,
+            visualTransformation = PasswordVisualTransformation(),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+            modifier = Modifier.fillMaxWidth(),
+        )
+        uiState.uploadAccountError?.let { message ->
+            Text(
+                text = message,
+                color = Xc.colors.danger,
+                fontSize = 13.sp,
+                lineHeight = 18.sp,
+            )
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.End,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (uiState.uploadAccountConfigured) {
+                TextButton(
+                    text = stringResource(R.string.settings_upload_account_clear),
+                    onClick = actions.onClearUploadAccount,
+                )
+            }
+            TextButton(
+                text = stringResource(R.string.settings_upload_account_cancel),
+                onClick = actions.onCloseUploadAccount,
+            )
+            TextButton(
+                text = stringResource(R.string.settings_upload_account_save),
+                onClick = actions.onSaveUploadAccount,
+                colors = ButtonDefaults.textButtonColorsPrimary(),
+            )
+        }
     }
 }

@@ -69,6 +69,11 @@ internal object KeyboxAutoUpdater {
     private var checkedThisProcess = false
     private val updateMutex = Mutex()
 
+    /** 单测用：清掉进程级“已成功检查”记忆（正常路径只在成功检查后置位）。 */
+    internal fun resetProcessStateForTest() {
+        checkedThisProcess = false
+    }
+
     /** 云端自动更新开关（默认开，保持 31462 之前的行为）。 */
     fun isAutoEnabled(context: Context): Boolean =
         prefs(context).getBoolean(KEY_AUTO_ENABLED, true)
@@ -120,32 +125,62 @@ internal object KeyboxAutoUpdater {
     /**
      * 执行一次自动检查/更新。并发调用（Home 首次组合与 rootReady 重试）由 [updateMutex]
      * 串行；返回本次结果，全程不把异常冒泡到首页。
+     *
+     * @param force 忽略本进程“已成功检查”记忆与检查间隔（手动重试）；仍然必须通过
+     *              HTTPS feed 策略与真实 boot gate。
+     * @param now / feedUrls / gate / fetch / apply / live 为测试注入点，生产调用只用默认值。
      */
-    suspend fun maybeUpdate(context: Context): Outcome = updateMutex.withLock {
-        withContext(Dispatchers.IO) { maybeUpdateLocked(context) }
+    suspend fun maybeUpdate(
+        context: Context,
+        force: Boolean = false,
+        now: () -> Long = { System.currentTimeMillis() },
+        feedUrls: List<String> = CloudLinks.KEYBOX_URLS,
+        gate: suspend () -> KeyboxGate.Evaluation = { KeyboxGate.evaluate() },
+        fetch: suspend () -> KeyboxPoolRepository.CloudFetch = {
+            KeyboxPoolRepository.fetchCloudCandidates()
+        },
+        apply: suspend (KeyboxPoolRepository.Candidate) -> String? = {
+            KeyboxPoolRepository.applyDetailed(context, it)
+        },
+        live: suspend () -> KeyboxPoolRepository.LiveKeyboxState? = {
+            KeyboxPoolRepository.liveKeyboxState()
+        },
+    ): Outcome = updateMutex.withLock {
+        withContext(Dispatchers.IO) {
+            maybeUpdateLocked(context, force, now, feedUrls, gate, fetch, apply, live)
+        }
     }
 
-    private suspend fun maybeUpdateLocked(context: Context): Outcome {
+    private suspend fun maybeUpdateLocked(
+        context: Context,
+        force: Boolean,
+        nowFn: () -> Long,
+        feedUrls: List<String>,
+        gateFn: suspend () -> KeyboxGate.Evaluation,
+        fetchFn: suspend () -> KeyboxPoolRepository.CloudFetch,
+        applyFn: suspend (KeyboxPoolRepository.Candidate) -> String?,
+        liveFn: suspend () -> KeyboxPoolRepository.LiveKeyboxState?,
+    ): Outcome {
         if (!isAutoEnabled(context)) return Outcome.None
-        if (checkedThisProcess) return Outcome.None
+        if (checkedThisProcess && !force) return Outcome.None
         val prefs = prefs(context)
-        val now = System.currentTimeMillis()
+        val now = nowFn()
         val intervalMs = intervalHours(context) * 60L * 60L * 1000L
-        if (now - prefs.getLong(KEY_LAST_CHECK, 0L) < intervalMs) return Outcome.None
+        if (!force && now - prefs.getLong(KEY_LAST_CHECK, 0L) < intervalMs) return Outcome.None
 
         // R-09: HTTPS 端点策略挡在联网之前；当前只有明文 HTTP 镜像时直接 Skipped 并记录。
-        val selection = KeyboxFeedPolicy.select(CloudLinks.KEYBOX_URLS)
+        val selection = KeyboxFeedPolicy.select(feedUrls)
         if (selection.allowed.isEmpty()) {
             val reason = selection.primaryBlock ?: KeyboxFeedPolicy.BlockReason.NO_ENDPOINT
-            checkedThisProcess = true
             recordOutcome(prefs, "skipped:feed-${reason.name.lowercase(Locale.ROOT)}", now)
+            markRetryWindow(prefs, now, intervalMs)
             Log.w(TAG, "auto keybox update skipped: feed policy ${reason.name}")
             return Outcome.FeedBlocked(reason)
         }
 
         // R-06: 自动写路径必须先通过真实 boot gate（.boot_gate + boot_id），失败关闭。
         val gate = try {
-            KeyboxGate.evaluate()
+            gateFn()
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Throwable) {
@@ -159,41 +194,40 @@ internal object KeyboxAutoUpdater {
                 Log.i(TAG, "auto keybox update deferred: gate=${gate.verdict} detail=${gate.detail}")
                 return Outcome.Skipped(gate.skip)
             }
-            checkedThisProcess = true
+            markRetryWindow(prefs, now, intervalMs)
             Log.w(TAG, "auto keybox update skipped: gate ${gate.verdict} (${gate.detail})")
             return Outcome.Skipped(gate.skip)
         }
-        checkedThisProcess = true
 
         // 拉取失败/为空只推迟一个短重试窗口，不占用完整检查间隔：开机早期网络
         // 未就绪时的一次失败，不应该把接下来 6 小时的全部自动换箱都抑制掉。
         val fetched = try {
-            KeyboxPoolRepository.fetchCloudCandidates()
+            fetchFn()
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
             null
         }
         if (fetched == null) {
-            prefs.edit().putLong(KEY_LAST_CHECK, now - intervalMs + FAILURE_RETRY_MS).apply()
+            markRetryWindow(prefs, now, intervalMs)
             return Outcome.Failed("fetch")
         }
         fetched.blockReason?.let { reason ->
             recordOutcome(prefs, "skipped:feed-${reason.name.lowercase(Locale.ROOT)}", now)
+            markRetryWindow(prefs, now, intervalMs)
             Log.w(TAG, "auto keybox update skipped: feed policy ${reason.name}")
             return Outcome.FeedBlocked(reason)
         }
         val newest = pickAutoCandidate(fetched.candidates, now)
         if (newest == null) {
-            prefs.edit().putLong(KEY_LAST_CHECK, now - intervalMs + FAILURE_RETRY_MS).apply()
+            markRetryWindow(prefs, now, intervalMs)
             return Outcome.None
         }
-        prefs.edit().putLong(KEY_LAST_CHECK, now).apply()
         runCatching { cache(context, prefs, newest) }
 
         val manual = prefs.getBoolean(KEY_USER_MANAGED, false)
         val live = if (!manual) {
-            runCatching { KeyboxPoolRepository.liveKeyboxState() }.getOrNull()
+            runCatching { liveFn() }.getOrNull()
         } else {
             null
         }
@@ -201,33 +235,47 @@ internal object KeyboxAutoUpdater {
         val bundled = if (!manual && live != null && !live.userManaged) bundledSha(context) else null
         val autoAllowed = manual || (live != null && !live.userManaged && live.sha256 != null &&
             (live.sha256 == bundled || live.sha256 == lastAuto))
-        if (!autoAllowed) return Outcome.None
+        if (!autoAllowed) {
+            markChecked(prefs, now)
+            return Outcome.None
+        }
 
         val newestSha = sha256(newest.bytes())
         if (live?.sha256 == newestSha) {
             // Already the exact box we would install; remember it so a later
             // upstream rotation can distinguish it from a user-custom box.
             prefs.edit().putString(KEY_LAST_AUTO_SHA, newestSha).apply()
+            markChecked(prefs, now)
             return Outcome.None
         }
-        if (prefs.getString(KEY_LAST_APPLIED, null) == newest.id) return Outcome.None
+        if (prefs.getString(KEY_LAST_APPLIED, null) == newest.id) {
+            markChecked(prefs, now)
+            return Outcome.None
+        }
         val failure = try {
-            KeyboxPoolRepository.applyDetailed(context, newest)
+            applyFn(newest)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
             Log.e(TAG, "auto apply threw ${error.javaClass.simpleName}")
             recordOutcome(prefs, "failed:exception", now)
+            markRetryWindow(prefs, now, intervalMs)
             return Outcome.Failed("exception")
         }
         if (failure != null) {
             // R-06/R-07: 事务内 gate 复核失败时按 Skipped 记录，不当成普通失败静默吞掉。
             KeyboxGate.skipForFailureCode(failure)?.let { skip ->
                 recordOutcome(prefs, "skipped:${skip.name.lowercase(Locale.ROOT)}", now)
+                // 开机早期 root/gate 未就绪时立即留给 rootReady 重试；明确的锁态/欺骗
+                // 或未知 gate 走 30 分钟重试窗口，不占满整个检查间隔。
+                if (skip != KeyboxGate.Skip.NO_ROOT && skip != KeyboxGate.Skip.GATE_UNKNOWN) {
+                    markRetryWindow(prefs, now, intervalMs)
+                }
                 Log.w(TAG, "auto keybox update skipped at apply: $failure")
                 return Outcome.Skipped(skip)
             }
             recordOutcome(prefs, "failed:${failure.take(40)}", now)
+            markRetryWindow(prefs, now, intervalMs)
             Log.w(TAG, "auto apply failed at $failure")
             return Outcome.Failed(failure)
         }
@@ -239,7 +287,19 @@ internal object KeyboxAutoUpdater {
         // preference in sync so subsequent rotations continue automatically.
         if (!manual) onManualApply(context, newest.id)
         recordOutcome(prefs, "applied", now)
+        markChecked(prefs, now)
         return Outcome.Applied(newest.id)
+    }
+
+    /** 检查成功（含“已是最新/无需自动应用”）：本进程不再重复，下一次按完整间隔。 */
+    private fun markChecked(prefs: SharedPreferences, now: Long) {
+        prefs.edit().putLong(KEY_LAST_CHECK, now).apply()
+        checkedThisProcess = true
+    }
+
+    /** 失败/被拦/无可选箱：只推迟 [FAILURE_RETRY_MS]，同一进程内到点可重试。 */
+    private fun markRetryWindow(prefs: SharedPreferences, now: Long, intervalMs: Long) {
+        prefs.edit().putLong(KEY_LAST_CHECK, now - intervalMs + FAILURE_RETRY_MS).apply()
     }
 
     private fun recordOutcome(prefs: SharedPreferences, outcome: String, atMs: Long) {
@@ -270,7 +330,7 @@ internal object KeyboxAutoUpdater {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
     /** 拉取/筛选失败后的短重试间隔（默认检查间隔仍由设置决定）。 */
-    private const val FAILURE_RETRY_MS = 30L * 60L * 1000L
+    internal const val FAILURE_RETRY_MS = 30L * 60L * 1000L
 }
 
 /**

@@ -7,6 +7,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.util.Log;
 
+import me.weishu.kernelsu.privilege.BootReplay;
 import me.weishu.kernelsu.ui.util.KsuCliKt;
 import com.xecpro.kernel.XecMagicaService;
 
@@ -26,6 +27,13 @@ public class BootCompletedReceiver extends BroadcastReceiver {
         if (!Intent.ACTION_USER_UNLOCKED.equals(action)) {
             return;
         }
+        // M-2: the kernel's restricted-exec whitelist and per-app uname tables
+        // are RAM-only and empty after a reboot. Replay them from the
+        // persisted manager layer here, before any auto_jailbreak early
+        // return, so the policy is active without opening the manager UI.
+        // BootReplay runs off the main thread and keeps the receiver alive
+        // with goAsync() until the push finishes.
+        BootReplay.replayFromReceiver(this, context);
         // receiver 常开（隐身入口也靠它补拉守卫），自动越狱路径仍按开关自门控。
         boolean autoJailbreak = context
                 .getSharedPreferences("settings", Context.MODE_PRIVATE)

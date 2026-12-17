@@ -81,6 +81,17 @@ data class SettingsUiState(
     val teeVendorRepairBusy: Boolean = false,
     val teeVendorRepairMessage: String? = null,
 
+    // 上传账号（S-1）：运行时由用户填写，Keystore 加密保存在本机。
+    // 输入框里的口令只在对话框打开期间驻留内存，不落盘；关闭/保存后立即清空。
+    val uploadAccountDialogOpen: Boolean = false,
+    val uploadAccountConfigured: Boolean = false,
+    val uploadAccountUser: String = "",
+    val uploadAccountInputUser: String = "",
+    val uploadAccountInputPass: String = "",
+    val uploadAccountError: String? = null,
+    /** 当前构建是否注入了合法的 HTTPS 上传基址（XEC_UPLOAD_BASE）。 */
+    val uploadBaseConfigured: Boolean = false,
+
     // Soft Reboot
     val useSoftReboot: Boolean = false
 )
@@ -102,6 +113,13 @@ data class SettingsScreenActions(
     val onOpenHomeCanvas: () -> Unit,
     val onOpenProfileTemplate: () -> Unit,
     val onOpenRemoteAssistant: () -> Unit,
+    /** 打开「上传账号」对话框（运行时填写上传账号/口令；S-1）。 */
+    val onOpenUploadAccount: () -> Unit,
+    val onCloseUploadAccount: () -> Unit,
+    val onUploadAccountUserChange: (String) -> Unit,
+    val onUploadAccountPassChange: (String) -> Unit,
+    val onSaveUploadAccount: () -> Unit,
+    val onClearUploadAccount: () -> Unit,
     /** GhostLock 提权 / 越狱控制台。 */
     val onOpenPrivilege: () -> Unit,
     val onOpenTools: () -> Unit,

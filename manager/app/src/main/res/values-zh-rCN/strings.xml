@@ -573,9 +573,10 @@ XEC 项目组
     <string name="wallpaper_note">图片只写入本机应用私有目录：不申请存储权限、不上传，卸载应用时随应用一起删除。\n浅色、深色两档分别指定——只改一档时，另一档继续用内置随机池。\n图片作为全应用根层壁纸显示；面板已改为扁平实色，不再折射它。\n导入时会按最长边 2560 重编码为 JPEG，相册里的原图不会被改动。</string>
     <!-- TEE 引擎实测看板（验机页）：决定"模拟是否真的生效"的四项事实。 -->
     <!-- 根证书：引擎签链用的是 keybox 里的链，链末证书就是检测方眼里的"根"。
-         内置验机工具（wu.keyChain.test）的 identifyRootCertificateType() 只拿链末证书
-         的公钥与硬编码的 Google/AOSP/Knox 根公钥比对，对不上就报"未知根证书"——
-         而链照样签得出来，于是界面会同时出现"已锁定 + 未知根证书"。 -->
+         第三方检测器只拿链末证书的公钥与硬编码的 Google/AOSP/Knox 根公钥比对，对不上就报
+         "未知根证书"——而链照样签得出来，于是界面会同时出现"已锁定 + 未知根证书"。
+         产品决策（M-1）：管理器自身不注入（走真实 TEE 自检），也不再随包内置验机 APK
+         （wu.keyChain.test 已从 baseline 移除）。 -->
     <!-- 提权（GhostLock）控制台 -->
     <string name="privilege_title">越狱（临时 Root）</string>
     <string name="privilege_entry_subtitle">支持的内核可免刷 boot 获取 Root，临时权限在重启后失效</string>
@@ -982,7 +983,7 @@ XEC 项目组
     <string name="exec_policy_title">受限 Root</string>
     <string name="exec_policy_summary">此应用只能以白名单命令取 root（su -c），其余一律拒绝</string>
     <string name="exec_policy_paths_label">白名单命令（一行一条）</string>
-    <string name="exec_policy_hint">按完整路径或命令首 token 的 basename 匹配。受限应用的交互式 su 与直接授权会被拒绝（fail closed）。</string>
+    <string name="exec_policy_hint">含 \'/\' 的规则必须与命令首 token 的绝对路径逐字节一致；不含 \'/\' 的规则按 basename（PATH 风格）匹配。建议使用绝对路径规则。受限应用的交互式 su 与直接授权会被拒绝（fail closed）。</string>
     <string name="exec_policy_apply">应用白名单</string>
     <string name="exec_policy_kernel_too_old">内核拒绝了策略（内核较旧，不支持 110 号 ioctl）</string>
 
@@ -1363,4 +1364,31 @@ XEC 项目组
     <string name="home_tee_reason_proof_boot_unverified">证明显示启动状态未验证</string>
     <string name="home_tee_reason_proof_root_untrusted">证明链不受 Google 根信任</string>
     <string name="home_tee_reason_proof_chain_short">证明证书链不完整</string>
+    <string name="home_tee_reason_proof_software">证明由软件 KeyMint 生成，非 TEE/StrongBox</string>
+    <string name="home_tee_reason_proof_level_unknown">证明安全级别未知</string>
+    <string name="home_tee_reason_proof_challenge_mismatch">证明 challenge 与本次探测不匹配（可能被重放）</string>
+    <string name="home_tee_reason_proof_chain_unverified">证明证书链签名校验失败</string>
+
+    <!-- S-1: 运行时上传账号（不编进 APK）。 -->
+    <string name="settings_upload_account">上传账号</string>
+    <string name="settings_upload_account_summary_configured">已配置：%1$s</string>
+    <string name="settings_upload_account_summary_unconfigured">未配置</string>
+    <string name="settings_upload_account_summary_no_base">当前版本未配置上传服务地址</string>
+    <string name="settings_upload_account_dialog_summary">用于上传模块、主题和背景。凭据使用 Android Keystore 加密保存在本机，不会打包进应用。</string>
+    <string name="settings_upload_account_no_base">当前版本未配置 HTTPS 上传服务地址（XEC_UPLOAD_BASE）。可以先保存账号，但配置地址前上传仍不可用。</string>
+    <string name="settings_upload_account_user">账号</string>
+    <string name="settings_upload_account_pass">口令</string>
+    <string name="settings_upload_account_save">保存</string>
+    <string name="settings_upload_account_cancel">取消</string>
+    <string name="settings_upload_account_clear">清除已保存账号</string>
+    <string name="settings_upload_account_err_user">请填写上传账号</string>
+    <string name="settings_upload_account_err_pass">请填写上传口令</string>
+    <string name="settings_upload_account_err_save">保存失败：Android Keystore 不可用</string>
+    <string name="settings_upload_account_saved">上传账号已保存</string>
+    <string name="settings_upload_account_cleared">上传账号已清除</string>
+    <string name="remote_upload_account_missing">上传账号未配置，请在 设置 → 上传账号 中填写。</string>
+
+    <!-- M-4：更新通道完整性（展示发布方摘要；安装前 APK 必须与之一致）。 -->
+    <string name="home_update_sha256">SHA-256：%1$s\n\n安装前请确认下载的 APK 与该摘要一致。</string>
+    <string name="home_update_sha256_missing">当前更新源未提供 SHA-256 摘要；安装前请到官方发布页核对 APK。</string>
 </resources>

@@ -4,5 +4,7 @@ data class LatestVersionInfo(
     val versionCode: Int = 0,
     val downloadUrl: String = "",
     val changelog: String = "",
-    val downloadCount: Long = 0
+    val downloadCount: Long = 0,
+    /** 发布方给出的 APK SHA-256（小写 64 位十六进制）；空串 = 源未提供。 */
+    val sha256: String = "",
 )

@@ -99,6 +99,8 @@ fun TeeDiagnosticsDialog(
                             "${snapshot.deviceStateProp ?: "-"}",
                     )
                     add("rkp_tool=${snapshot.realRepairTool ?: "-"}")
+                    // L-3：把 90s 证明缓存年龄暴露到诊断输出；"重新探测"会先清缓存再 probe(fresh)。
+                    add("attestation_cache_age_ms=${TeeAttestation.cacheAgeMs() ?: "-"}")
                     if (snapshot.errors.isNotEmpty()) {
                         add("errors=${snapshot.errors.joinToString("; ").take(240)}")
                     }

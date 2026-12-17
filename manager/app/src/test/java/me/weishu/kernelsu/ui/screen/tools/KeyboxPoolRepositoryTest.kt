@@ -388,6 +388,50 @@ class KeyboxPoolRepositoryTest {
         assertEquals("google", KeyboxPoolRepository.rootKindFor(root))
     }
 
+    @Test
+    fun applyEntryPointsArePrivateAndGated() {
+        // M-6: the ungated public applyBytes/installOmkCopy entry points are gone;
+        // the only write path is applyDetailed, which checks the boot gate.
+        val methods = KeyboxPoolRepository::class.java.declaredMethods
+        assertTrue(methods.none { it.name == "applyBytes" || it.name == "installOmkCopy" })
+        val source = java.io.File(
+            "src/main/java/me/weishu/kernelsu/ui/screen/tools/KeyboxPoolRepository.kt",
+        ).let { if (it.isFile) it else java.io.File("app/" + it.path) }.readText()
+        assertTrue("only private *Locked write helpers may exist",
+            source.contains("private suspend fun applyBytesLocked") &&
+                source.contains("private suspend fun installOmkCopyLocked"))
+        assertFalse(source.contains("suspend fun applyBytes("))
+        assertFalse(source.contains("suspend fun installOmkCopy("))
+        // applyDetailedLocked must call gate() before any carrier/OMK write.
+        val locked = source.substring(source.indexOf("private suspend fun applyDetailedLocked"))
+        assertTrue(locked.indexOf("gate()") < locked.indexOf("applyBytesLocked(context"))
+        assertTrue(locked.indexOf("applyBytesLocked(context") < locked.indexOf("installOmkCopyLocked(context"))
+    }
+
+    @Test
+    fun crossProcessLockMatchesEngineLockFileAndIsBestEffort() {
+        // M-6: manager must flock the same file as keybox-feed.sh's keybox_lock().
+        val engine = java.io.File(
+            "../../userspace/ksud/builtin/tricky_store/keybox-feed.sh",
+        ).let { if (it.isFile) it else java.io.File("userspace/ksud/builtin/tricky_store/keybox-feed.sh") }
+        assumeTrue("engine keybox-feed.sh not found from test cwd", engine.isFile)
+        val engineSource = engine.readText()
+        assertTrue(engineSource.contains("exec 9>\"\$RUNTIME/.keybox-update.lock\""))
+        assertEquals("/data/adb/tricky_store/.keybox-update.lock", KeyboxPoolRepository.CROSS_PROCESS_LOCK)
+
+        val prelude = KeyboxPoolRepository.crossProcessLockPrelude()
+        assertTrue(prelude.contains("exec 9>'/data/adb/tricky_store/.keybox-update.lock'"))
+        assertTrue(prelude.contains("command -v flock"))
+        assertTrue(prelude.contains("flock -w 15 9"))
+        assertTrue(prelude.contains("busybox"))
+        // Missing flock/busybox must not fail the write script.
+        assertTrue(prelude.contains("|| true"))
+        val source = java.io.File(
+            "src/main/java/me/weishu/kernelsu/ui/screen/tools/KeyboxPoolRepository.kt",
+        ).let { if (it.isFile) it else java.io.File("app/" + it.path) }.readText()
+        assertEquals(2, Regex("append\\(crossProcessLockPrelude\\(\\)\\)").findAll(source).count())
+    }
+
     /** PKCS#8 PrivateKeyInfo 里的 ECPrivateKey 原始 SEC1 字节。 */
     private fun pkcs8InnerPrivateKey(pkcs8: ByteArray): ByteArray {
         val content = derBodyOffset(pkcs8)

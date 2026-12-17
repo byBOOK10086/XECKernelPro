@@ -252,9 +252,6 @@ jobs:
 
       - name: Build with Gradle
         shell: bash
-        env:
-          XEC_UPLOAD_USER: ${{ secrets.XEC_UPLOAD_USER }}
-          XEC_UPLOAD_PASS: ${{ secrets.XEC_UPLOAD_PASS }}
         run: |
           set -uo pipefail
 
@@ -288,6 +285,18 @@ jobs:
             echo "===== end of diagnostics ====="
             exit "${STATUS}"
           fi
+
+      # S-1/L-5：上传账号/口令改为运行时设置后，编译产物里不得再出现旧凭据或
+      # 已删除的 BuildConfig 字段；直接扫刚产出的 release APK（DEX/resources/assets）。
+      - name: Scan release APK for upload credentials
+        working-directory: .
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          APKS=(manager/app/build/outputs/apk/release/*.apk)
+          [ "${#APKS[@]}" -gt 0 ] || { echo "::error::no release APK produced"; exit 1; }
+          python3 scripts/check_apk_secrets.py --apk "${APKS[@]}"
 
       - name: Upload build artifact
         # workflow_dispatch 也要上传：repack-manager 依赖这个 artifact，手动
@@ -432,6 +441,16 @@ jobs:
       - name: Verify KMI modules in the manager APK
         if: ${{ github.event_name == 'pull_request' || (github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/dev')) || github.ref_type == 'tag' }}
         run: python3 .github/scripts/stage-kmi-modules.py --verify-apk dist/*.apk
+
+      - name: Scan repacked APK for upload credentials
+        if: ${{ github.event_name == 'pull_request' || (github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/dev')) || github.ref_type == 'tag' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          APKS=(dist/*.apk)
+          [ "${#APKS[@]}" -gt 0 ] || { echo "::error::no repacked APK under dist/"; exit 1; }
+          python3 scripts/check_apk_secrets.py --apk "${APKS[@]}"
 
       - name: Upload build artifact
         if: ${{ github.event_name == 'pull_request' || (github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/dev')) || github.ref_type == 'tag' }}

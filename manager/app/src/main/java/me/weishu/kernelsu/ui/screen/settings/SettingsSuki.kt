@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Article
 import androidx.compose.material.icons.automirrored.rounded.Rule
@@ -42,6 +43,7 @@ import androidx.compose.material.icons.rounded.SystemUpdateAlt
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Wallpaper
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -64,6 +66,8 @@ import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
@@ -78,6 +82,8 @@ import me.weishu.kernelsu.ui.component.suki.UninstallDialogSuki
 import me.weishu.kernelsu.ui.design.sukisu.Suki
 import me.weishu.kernelsu.ui.design.sukisu.SukiCard
 import me.weishu.kernelsu.ui.design.sukisu.SukiDuration
+import me.weishu.kernelsu.ui.design.sukisu.SukiDialog
+import me.weishu.kernelsu.ui.design.sukisu.SukiDialogAction
 import me.weishu.kernelsu.ui.design.sukisu.SukiRow
 import me.weishu.kernelsu.ui.design.sukisu.SukiSpace
 import me.weishu.kernelsu.ui.design.sukisu.SukiTrailing
@@ -253,6 +259,13 @@ fun SettingPagerSuki(
 
             item {
                 SukiCard(modifier = Modifier.sukiAppear(index = 3, enabled = !appearDone)) {
+                    // S-1：上传账号不再编进 APK，由用户运行时在这里填写（Keystore 加密保存）。
+                    SukiRow(
+                        title = stringResource(id = R.string.settings_upload_account),
+                        subtitle = uploadAccountSummary(uiState),
+                        leading = Icons.Rounded.Security,
+                        onClick = actions.onOpenUploadAccount,
+                    )
                     SukiRow(
                         title = stringResource(id = R.string.remote_assistant_title),
                         leading = Icons.Rounded.GetApp,
@@ -533,6 +546,7 @@ fun SettingPagerSuki(
             onDismissRequest = { showSendLogDialog.value = false },
             loadingDialog = loadingDialog,
         )
+        UploadAccountDialogSuki(uiState, actions)
     }
 }
 
@@ -660,4 +674,91 @@ private fun SukiOpacitySlider(
                 )
             },
     )
+}
+
+/** 上传账号入口摘要：只显示是否已配置与账号名，绝不显示口令。 */
+@Composable
+private fun uploadAccountSummary(uiState: SettingsUiState): String = when {
+    !uiState.uploadBaseConfigured -> stringResource(R.string.settings_upload_account_summary_no_base)
+    uiState.uploadAccountConfigured -> stringResource(
+        R.string.settings_upload_account_summary_configured,
+        uiState.uploadAccountUser,
+    )
+    else -> stringResource(R.string.settings_upload_account_summary_unconfigured)
+}
+
+/**
+ * 「设置 → 上传账号」对话框（第二层 Suki 风格）。
+ *
+ * 上传账号/口令是运行时凭据（审计 S-1）：保存时由 UploadCredentials 用 Android
+ * Keystore AES-GCM 加密后写入本机 SharedPreferences，不会编进 APK。口令输入框
+ * 始终遮罩；关闭对话框时清空输入。
+ */
+@Composable
+private fun UploadAccountDialogSuki(
+    uiState: SettingsUiState,
+    actions: SettingsScreenActions,
+) {
+    SukiDialog(
+        show = uiState.uploadAccountDialogOpen,
+        onDismissRequest = actions.onCloseUploadAccount,
+        title = stringResource(R.string.settings_upload_account),
+    ) {
+        Text(
+            text = stringResource(R.string.settings_upload_account_dialog_summary),
+            fontSize = SukiType.rowSubtitle,
+            color = Suki.colors.secondary,
+        )
+        if (!uiState.uploadBaseConfigured) {
+            Text(
+                text = stringResource(R.string.settings_upload_account_no_base),
+                fontSize = SukiType.rowSubtitle,
+                color = Suki.colors.danger,
+            )
+        }
+        TextField(
+            value = uiState.uploadAccountInputUser,
+            onValueChange = actions.onUploadAccountUserChange,
+            label = { Text(stringResource(R.string.settings_upload_account_user)) },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        TextField(
+            value = uiState.uploadAccountInputPass,
+            onValueChange = actions.onUploadAccountPassChange,
+            label = { Text(stringResource(R.string.settings_upload_account_pass)) },
+            singleLine = true,
+            visualTransformation = PasswordVisualTransformation(),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+            modifier = Modifier.fillMaxWidth(),
+        )
+        uiState.uploadAccountError?.let { message ->
+            Text(
+                text = message,
+                fontSize = SukiType.rowSubtitle,
+                color = Suki.colors.danger,
+            )
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.End,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (uiState.uploadAccountConfigured) {
+                SukiDialogAction(
+                    text = stringResource(R.string.settings_upload_account_clear),
+                    onClick = actions.onClearUploadAccount,
+                )
+            }
+            SukiDialogAction(
+                text = stringResource(R.string.settings_upload_account_cancel),
+                onClick = actions.onCloseUploadAccount,
+            )
+            SukiDialogAction(
+                text = stringResource(R.string.settings_upload_account_save),
+                primary = true,
+                onClick = actions.onSaveUploadAccount,
+            )
+        }
+    }
 }

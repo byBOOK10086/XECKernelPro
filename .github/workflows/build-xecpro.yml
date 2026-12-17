@@ -149,6 +149,12 @@ jobs:
       - name: Server code carries no credentials
         run: python3 scripts/check_server_secrets.py
 
+      # S-1/L-5：源码扫描看不到 APK/DEX 字节（R8 会把 BuildConfig 常量折进字符串池），
+      # 所以 APK 守卫必须先自证能抓到合成 canary，再由 build-manager/repack/release
+      # 对真实产物运行。这里不需要 APK，也不读取任何上传口令 secret。
+      - name: APK secret scanner self-test
+        run: python3 scripts/check_apk_secrets.py --self-test
+
       # GitHub 对坏掉的 workflow 是静默拒绝：run 照样建出来，但 jobs 为空、没有一行
       # shell 报错，看上去和普通变红没区别，所以没人会去点开。GKI 流水线就是这样从
       # 2026-10-31 死到 11-06 —— 一个反斜杠被写成了真换行。
@@ -588,9 +594,6 @@ jobs:
           ls -la manager/app/src/main/assets/magisk/ manager/app/src/main/jniLibs/arm64-v8a/
 
       - name: Build branded manager
-        env:
-          XEC_UPLOAD_USER: ${{ secrets.XEC_UPLOAD_USER }}
-          XEC_UPLOAD_PASS: ${{ secrets.XEC_UPLOAD_PASS }}
         run: |
           ./gradlew clean
           for attempt in 1 2 3; do
@@ -616,10 +619,23 @@ jobs:
             sleep "$((attempt * 15))"
           done
 
+      # S-1/L-5：直接扫刚产出的 release APK（DEX/resources/assets），确认编译产物
+      # 里没有上传账号/口令。上传账号现在是运行时设置 + Keystore 加密存储，
+      # 不再由 BuildConfig/CI secret 注入；这里用相对仓库根的脚本路径。
+      - name: Scan release APK for upload credentials
+        working-directory: .
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          APKS=(manager/app/build/outputs/apk/release/*.apk)
+          [ "${#APKS[@]}" -gt 0 ] || { echo "::error::no release APK produced"; exit 1; }
+          python3 scripts/check_apk_secrets.py --apk "${APKS[@]}"
+
       # Debug 版：内部测试用的可调式包，与正式产物同一套源码、同一套前置载荷。
-      # 这里刻意跳过 lint —— debug 变体默认会跑它（release 侧 checkReleaseBuilds=false
-      # 已经关掉），一条与本次改动无关的既有告警就会让这个 job 红掉，而这道闸门不该
-      # 卡在内部测试包上。
+      # 这里刻意跳过 lint —— debug 变体默认会跑它；release 侧 checkReleaseBuilds=true
+      # 且由 :app:lintRelease 单独把关（第三版审计 M-8 更正旧注释）。一条与本次改动
+      # 无关的既有告警不应让这个内部测试包 job 红掉。
       - name: Build debug manager
         run: |
           ./gradlew :app:assembleDebug -x lint -x lintDebug \
@@ -656,6 +672,15 @@ jobs:
           # 未签名原件别跟着上传，否则产物里两个同名 APK 分不清哪个能装。
           rm -f "$IN" "${OUT}.aligned"
           ls -la app/build/outputs/apk/debug/
+
+      # debug 包也带品牌签名并作为 artifact 上传，同样过一遍凭据扫描。
+      - name: Scan debug APK for upload credentials
+        working-directory: .
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 scripts/check_apk_secrets.py \
+            --apk manager/app/build/outputs/apk/debug/XECKernelPro-debug-TESTONLY-signed.apk
 
       - name: Upload gradle artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
@@ -784,6 +809,17 @@ jobs:
             -K xecpro-key.jks \
             -A xecpro-key \
             --strip
+
+      # 最终对外分发的是 repack + 重签后的 dist/*.apk：扫描这份签发件本身
+      # （不是中间产物），确认 DEX/resources/assets 无旧上传账号口令。
+      - name: Scan repacked APK for upload credentials
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          APKS=(dist/*.apk)
+          [ "${#APKS[@]}" -gt 0 ] || { echo "::error::no repacked APK under dist/"; exit 1; }
+          python3 scripts/check_apk_secrets.py --apk "${APKS[@]}"
 
       - name: Verify KMI modules in the manager APK
         run: python3 .github/scripts/stage-kmi-modules.py --abi arm64-v8a --verify-apk dist/*.apk
@@ -1049,6 +1085,17 @@ jobs:
           APK=(artifacts/manager/*.apk)
           "$(dirname "$AAPT2")/apksigner" verify --print-certs "${APK[0]}"
           sha256sum "${APK[0]}"
+
+      # 发布前最后一道闸门：对下载到的 Release 资产再扫一次 APK/DEX，
+      # 防止 artifact 在下载/转存环节被替换成带凭据的旧包。
+      - name: Scan release asset for upload credentials
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          APKS=(artifacts/manager/*.apk)
+          [ "${#APKS[@]}" -gt 0 ] || { echo "::error::no manager APK downloaded"; exit 1; }
+          python3 scripts/check_apk_secrets.py --apk "${APKS[@]}"
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3

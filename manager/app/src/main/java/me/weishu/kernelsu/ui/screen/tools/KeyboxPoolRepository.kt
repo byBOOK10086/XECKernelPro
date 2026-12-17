@@ -665,16 +665,40 @@ internal object KeyboxPoolRepository {
 
     /**
      * 对象级写入互斥（R-11）：carrier + OMK 整个事务同一时刻只允许一条路径在写。
-     * 自动更新、手动签发、WebUI、KeyboxPoolDialog 最终都落到 [applyDetailed] /
-     * [applyBytes] / [installOmkCopy]，共享这一把锁。
+     * 自动更新、手动签发、WebUI、KeyboxPoolDialog 最终都落到 [applyDetailed]，
+     * 共享这一把锁。
      *
      * 注意：`kotlinx.coroutines.sync.Mutex` 不可重入。公开入口自己拿锁，内部只调用
      * `*Locked` 私有实现；不要在持锁代码里再调用公开入口。
-     * 跨进程（引擎 `keybox-feed.sh`）的写由引擎侧自己的 `flock` 串行，不在这把锁内。
+     * 跨进程：每次 root shell 写入脚本都会先对引擎同一个锁文件
+     * `/data/adb/tricky_store/.keybox-update.lock` 做 best-effort `flock`
+     * （[crossProcessLockPrelude]），与引擎 `keybox-feed.sh` 的 `keybox_lock` 对齐；
+     * 没有 flock/busybox 时退化为不锁（不阻断写入）。注意两次 shell 调用之间锁会释放，
+     * 所以它保证的是“单次写不与引擎交错”，不是整个 carrier+OMK 事务的原子性。
      */
     internal suspend fun <T> withApplyLock(block: suspend () -> T): T = applyMutex.withLock { block() }
 
     private val applyMutex = Mutex()
+
+    /** 与引擎 `keybox-feed.sh` 共用的跨进程锁文件。 */
+    internal const val CROSS_PROCESS_LOCK = "/data/adb/tricky_store/.keybox-update.lock"
+
+    /**
+     * 生成一段 POSIX sh 前置片段：打开 fd 9 并尝试持有引擎同一把 flock。
+     * 与 `keybox-feed.sh:keybox_lock` 的路径/fd 约定一致；工具不可用时直接返回，
+     * 不阻断写入（best effort）。fd 9 在子 shell 退出时自动关闭并释放锁。
+     */
+    internal fun crossProcessLockPrelude(): String = buildString {
+        append("{ exec 9>").append(shQuote(CROSS_PROCESS_LOCK)).append("; } 2>/dev/null || true\n")
+        append("if command -v flock >/dev/null 2>&1; then\n")
+        append("    flock -w 15 9 >/dev/null 2>&1 || flock -n 9 >/dev/null 2>&1 || true\n")
+        append("else\n")
+        append("    _xec_bb=\$(command -v busybox 2>/dev/null)\n")
+        append("    [ -n \"\$_xec_bb\" ] || _xec_bb=/data/adb/ksu/bin/busybox\n")
+        append("    [ -x \"\$_xec_bb\" ] || _xec_bb=/data/adb/xudc/bin/busybox\n")
+        append("    if [ -n \"\$_xec_bb\" ]; then \"\$_xec_bb\" flock -w 15 9 >/dev/null 2>&1 || true; fi\n")
+        append("fi\n")
+    }
 
     /**
      * 密钥池「应用」入口（手动）；统一委托给 [applyDetailed]（真实 gate 复核 + 对象锁 +
@@ -904,15 +928,9 @@ internal object KeyboxPoolRepository {
     }
 
     /**
-     * 和 [apply] 同一条写入路径，但允许调用方先做「EC-only 转换」。
-     *
-     * OMK 1.3.0 的 RSA 解析路径是坏的：带 RSA 的整份文档会被判无效并退回 AOSP
-     * 模板，等于白装。云端池里的长期回退箱（Yurikey58）恰好是 EC+RSA 双条目，
-     * 所以写 OMK 前必须把 RSA 条目剥掉。
+     * carrier 写入（EC-only PKCS#8）：只由 [applyDetailedLocked] 在 gate 复核后调用。
+     * 以前暴露的 `applyBytes` 入口没有 gate 复核且无人调用（审计 M-6），已删除。
      */
-    internal suspend fun applyBytes(context: Context, xml: ByteArray): String? =
-        withApplyLock { applyBytesLocked(context, xml) }
-
     private suspend fun applyBytesLocked(context: Context, xml: ByteArray): String? = withContext(Dispatchers.IO) {
         val shell = awaitRootShell()
         if (!shell.isRoot) return@withContext "no-root"
@@ -931,6 +949,7 @@ internal object KeyboxPoolRepository {
             // *which* step failed without exposing keybox bytes.
             val script = buildString {
                 append("(\n")
+                append(crossProcessLockPrelude())
                 append(taResolveShell())
                 append("if [ -z \"\$tool\" ]; then echo \"stage=ta-missing\"; exit 20; fi\n")
                 append("command -v timeout >/dev/null 2>&1 || { echo \"stage=no-timeout\"; exit 19; }\n")
@@ -956,14 +975,9 @@ internal object KeyboxPoolRepository {
 
     /**
      * 把 EC-only 箱子直接落到 OMK 的真源，并同步 carrier 的 `keybox-omk.xml`。
-     *
-     * 用户要求「箱子用 OMK 的箱子」：OMK 读的是 `/data/misc/keystore/omk/keybox.xml`
-     * （uid 1017、0600），不是 `/data/adb/tricky_store` 里的副本。这里按 service.sh
-     * 同一套原子写/属主规则写，写完立刻生效，不等 15 秒对账。
+     * 只由 [applyDetailedLocked] 在 gate 复核后调用；以前公开的 `installOmkCopy`
+     * 无 gate 且无人调用（审计 M-6/L-1），已删除。
      */
-    internal suspend fun installOmkCopy(context: Context, xml: ByteArray): String? =
-        withApplyLock { installOmkCopyLocked(context, xml) }
-
     private suspend fun installOmkCopyLocked(context: Context, xml: ByteArray): String? = withContext(Dispatchers.IO) {
         val shell = awaitRootShell()
         if (!shell.isRoot) return@withContext "no-root"
@@ -978,6 +992,7 @@ internal object KeyboxPoolRepository {
             if (!prepared) return@withContext "temp-file"
             val script = buildString {
                 append("(\n")
+                append(crossProcessLockPrelude())
                 append("src=${shQuote(file.absolutePath)}\n")
                 append("carrier=/data/adb/tricky_store/keybox-omk.xml\n")
                 append("target=/data/misc/keystore/omk/keybox.xml\n")

@@ -129,30 +129,27 @@ fun AppProfileScreen(uid: Int) {
             navigator.push(Route.AppProfileTemplate)
         },
         onExecPolicyChange = { restricted, paths ->
-            val ok = if (!SuperkeyStore.ensureAuthed(context)) {
+            if (!SuperkeyStore.ensureAuthed(context)) {
                 showMessage(context.getString(R.string.superkey_auth_required))
-                false
-            } else {
-                ExecPolicyStore.set(context, uid, if (restricted) paths else emptyList())
-            }
-            if (!ok && restricted) {
+            } else if (!ExecPolicyStore.set(context, uid, if (restricted) paths else emptyList())) {
                 showMessage(context.getString(R.string.exec_policy_kernel_too_old))
+            } else {
+                // Only reflect the new policy in the UI when the kernel accepted
+                // it; a rejected push leaves the old persisted state in force.
+                execRestricted = restricted && paths.any { it.isNotBlank() }
+                execPaths = paths
             }
-            execRestricted = restricted && paths.any { it.isNotBlank() }
-            execPaths = paths
         },
         onUtsSpoofChange = { release, version ->
-            val ok = if (!SuperkeyStore.ensureAuthed(context)) {
+            if (!SuperkeyStore.ensureAuthed(context)) {
                 showMessage(context.getString(R.string.superkey_auth_required))
-                false
-            } else {
-                UtsSpoofStore.set(context, uid, release, version)
-            }
-            if (!ok && (release.isNotBlank() || version.isNotBlank())) {
+            } else if (!UtsSpoofStore.set(context, uid, release, version)) {
                 showMessage(context.getString(R.string.uts_spoof_kernel_too_old))
+            } else {
+                // Keep the UI consistent with the persisted/kernel state on failure.
+                utsRelease = release.trim()
+                utsVersion = version.trim()
             }
-            utsRelease = release.trim()
-            utsVersion = version.trim()
         },
         onProfileChange = { updatedProfile ->
             scope.launch {

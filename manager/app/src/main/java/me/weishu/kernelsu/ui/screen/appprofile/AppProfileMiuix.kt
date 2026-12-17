@@ -784,8 +784,10 @@ private fun UtsSpoofCard(
 }
 
 /**
- * 受限授权卡：开关 + 白名单编辑（一行一条命令；basename 匹配）。
- * 语义（与内核 exec_policy.c 对齐）：受限后 GRANT_ROOT 与交互式 su 一律拒绝，
+ * 受限授权卡：开关 + 白名单编辑（一行一条规则）。
+ * 语义（与内核 exec_policy.c 对齐）：含 `/` 的规则必须与命令首 token 的绝对
+ * 路径逐字节一致；不含 `/` 的规则按 basename（PATH 风格，su.rs 固定最小
+ * PATH）匹配，优先使用绝对路径。受限后 GRANT_ROOT 与交互式 su 一律拒绝，
  * 仅 `su -c <白名单命令>` 授予 root —— fail closed。
  */
 @Composable

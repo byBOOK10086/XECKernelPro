@@ -10,6 +10,23 @@ import me.weishu.kernelsu.ksuApp
 import me.weishu.kernelsu.ui.util.module.LatestVersionInfo
 import okhttp3.Request
 
+/** 64 位小写十六进制 SHA-256 的语法校验；不合法返回 null。 */
+internal fun normalizeSha256(raw: String?): String? {
+    val value = raw?.trim()?.lowercase() ?: return null
+    return value.takeIf { it.length == 64 && it.all { c -> c in '0'..'9' || c in 'a'..'f' } }
+}
+
+/**
+ * M-4：下载完成的 APK 在安装前按发布方给出的 sha256 校验。
+ * 返回 true 仅当 expected 合法且文件摘要一致；expected 为空/非法一律失败关闭。
+ */
+fun verifyDownloadedApkSha256(context: Context?, uri: Uri, expectedSha256: String): Boolean {
+    val expected = normalizeSha256(expectedSha256) ?: return false
+    val ctx = context ?: return false
+    val actual = sha256Of(ctx, uri) ?: return false
+    return MessageDigest.isEqual(actual.toByteArray(), expected.toByteArray())
+}
+
 /**
  * 计算一个（已经下载到本地的）文件的 sha256，小写十六进制。
  *
@@ -95,18 +112,26 @@ private fun checkNewVersionFromSite(): LatestVersionInfo {
     ksuApp.okhttpClient.newCall(Request.Builder().url(url).build()).execute()
         .use { response ->
             if (!response.isSuccessful) return LatestVersionInfo()
-            val json = org.json.JSONObject(response.body.string())
-            val versionCode = json.optInt("versionCode")
-            // 光有版本号不够：apkUrl 空串时会提示"有更新"、点下载却必然失败（审计 P3）。
-            // 两者都在才算一条可用的更新信息。
-            val apkUrl = json.optString("apkUrl").trim()
-            if (versionCode <= 0 || apkUrl.isEmpty()) return LatestVersionInfo()
-            return LatestVersionInfo(
-                versionCode = versionCode,
-                downloadUrl = apkUrl,
-                changelog = json.optString("changelog"),
-            )
+            return parseSiteVersionJson(response.body.string())
         }
+}
+
+/**
+ * 解析官网 `/apk/version.json`。纯函数便于单测。
+ * 光有版本号不够：apkUrl 空串时会提示"有更新"、点下载却必然失败（审计 P3）；
+ * 两者都在才算一条可用的更新信息。sha256 缺失/非法时留空（UI 会提示未提供摘要）。
+ */
+internal fun parseSiteVersionJson(body: String): LatestVersionInfo {
+    val json = org.json.JSONObject(body)
+    val versionCode = json.optInt("versionCode")
+    val apkUrl = json.optString("apkUrl").trim()
+    if (versionCode <= 0 || apkUrl.isEmpty()) return LatestVersionInfo()
+    return LatestVersionInfo(
+        versionCode = versionCode,
+        downloadUrl = apkUrl,
+        changelog = json.optString("changelog"),
+        sha256 = normalizeSha256(json.optString("sha256")).orEmpty(),
+    )
 }
 
 /**
@@ -159,7 +184,7 @@ private fun checkNewVersionFromGithub(): LatestVersionInfo {
 }
 
 /**
- * 纯函数：从 GitHub `/releases` 的原始 JSON 里挑出**版本号最大**的非草稿包。
+ * 纯函数：从 GitHub `/releases` 的原始 JSON 里挑出**版本号最大**的非草稿、非预发布包。
  *
  * 抽出来是为了能单测。列表顺序在这里完全没有语义——2026-12-06 发 v31460 时它落在
  * 第 18 位、前面还是 v31459；v31457→v31458 也踩过同一次坑——所以顺序只用来累计
@@ -170,6 +195,7 @@ internal fun pickLatestApk(releases: org.json.JSONArray): LatestVersionInfo {
     var versionCode = 0
     var downloadUrl = ""
     var changelog = ""
+    var sha256 = ""
 
     for (i in 0 until releases.length()) {
         val release = releases.getJSONObject(i)
@@ -177,12 +203,14 @@ internal fun pickLatestApk(releases: org.json.JSONArray): LatestVersionInfo {
         // 正是 11-05 留下的草稿（v31355…v31350），旧逻辑会取第一条，于是站点源一旦不可用，
         // 管理器就会提示一个点开必然 404 的版本。下载量照旧统计，只跳过版本判定。
         val isDraft = release.optBoolean("draft")
+        // 预发布（prerelease）不是正式更新：即使 versionCode 更大也不能推给普通用户。
+        val isPrerelease = release.optBoolean("prerelease")
         val assets = release.optJSONArray("assets") ?: continue
 
         for (j in 0 until assets.length()) {
             totalDownloads += assets.getJSONObject(j).optLong("download_count")
         }
-        if (isDraft) continue
+        if (isDraft || isPrerelease) continue
 
         // 兼容 XECKernel Ultra_<versionName>_<versionCode>-release.apk 以及上游
         // KernelSU_v<ver>_<versionCode>-release.apk 等命名，只取文件名末尾的版本号。
@@ -194,6 +222,7 @@ internal fun pickLatestApk(releases: org.json.JSONArray): LatestVersionInfo {
             versionCode = code
             downloadUrl = asset.getString("browser_download_url")
             changelog = release.optString("body")
+            sha256 = normalizeSha256(asset.optString("digest")?.removePrefix("sha256:")).orEmpty()
         }
     }
 
@@ -201,6 +230,7 @@ internal fun pickLatestApk(releases: org.json.JSONArray): LatestVersionInfo {
         versionCode,
         downloadUrl,
         changelog,
-        totalDownloads
+        totalDownloads,
+        sha256,
     )
 }
