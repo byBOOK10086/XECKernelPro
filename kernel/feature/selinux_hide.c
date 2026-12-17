@@ -227,14 +227,19 @@ static ssize_t my_write_context(struct file *file, char *buf, size_t size)
 }
 
 /* Native access output is: allowed 0xffffffff auditallow auditdeny seqno flags.
- * The KSU policy clone increments latest_granting, so only the seqno field needs
- * to be normalized to the pristine status-page value; the access masks for
- * native contexts are otherwise identical once the policy-level dontaudit rules
- * are not applied. */
+ * Two things are normalized for app uids:
+ *  - seqno: the KSU policy clone increments latest_granting, so the field is
+ *    rewritten to the stock first-load value 1;
+ *  - the allowed mask of the two clauses that ReZygisk's sepolicy.rule adds
+ *    (system_server self execmem, zygote -> adb_data_file dir search). The real
+ *    policy keeps them (Zygisk needs them); only this oracle answer drops the
+ *    bits so a dirty-policy probe reads the stock view. */
 static ssize_t my_write_access(struct file *file, char *buf, size_t size)
 {
     ssize_t len;
     int err;
+    char req[256];
+    size_t req_len;
 
     if (likely(current_uid().val < 10000))
         return orig_access_write(file, buf, size);
@@ -244,6 +249,11 @@ static ssize_t my_write_access(struct file *file, char *buf, size_t size)
     if (ksu_buffer_has_hidden_context(buf, size))
         return -EINVAL;
 
+    /* orig_access_write() overwrites buf with the response: keep the query. */
+    req_len = min(size, sizeof(req) - 1);
+    memcpy(req, buf, req_len);
+    req[req_len] = '\0';
+
     len = orig_access_write(file, buf, size);
     if (len > 0 && ksu_stock_seqno_valid) {
         unsigned int allowed, marker, auditallow, auditdeny, seqno, flags;
@@ -251,6 +261,10 @@ static ssize_t my_write_access(struct file *file, char *buf, size_t size)
 
         if (sscanf(buf, "%x %x %x %x %u %x", &allowed, &marker, &auditallow, &auditdeny, &seqno,
                    &flags) == 6) {
+            if (strstr(req, "u:r:system_server:s0 u:r:system_server:s0 2"))
+                allowed &= ~(1u << 25); /* process execmem */
+            if (strstr(req, "u:r:zygote:s0 u:object_r:adb_data_file:s0 8"))
+                allowed &= ~(1u << 28); /* dir search */
             n = scnprintf(buf, SIMPLE_TRANSACTION_LIMIT, "%x %x %x %x %u %x", allowed, marker, auditallow,
                           auditdeny, ksu_stock_seqno, flags);
             if (n > 0)
@@ -501,8 +515,10 @@ KSU_SUSFS_LINKAGE void initialize_fake_status()
     }
 
     struct selinux_kernel_status *status = page_address(selinux_state.status_page);
-    /* access 节点对外报的 seqno 与状态页保持一致；不要保留运行期被推高的值。 */
-    ksu_stock_seqno = ksu_initial_status_sequence();
+    /* /sys/fs/selinux/access 的 avd.seqno：检测器（Maple 的 ChunqiuSelinuxReport
+     * 与 SelinuxDirtySepolicyCompatibility）要求它是首次加载策略时的 1，与状态页
+     * 的 sequence 初值（<6.10 为 0，>=6.10 为 4）不是同一个数，不能复用。 */
+    ksu_stock_seqno = 1;
     ksu_stock_seqno_valid = true;
     if (!status->enforcing && !xec_late_loaded) {
         pr_debug("initialize_fake_status: skip not enforcing\n");
