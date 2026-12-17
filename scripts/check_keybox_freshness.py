@@ -10,11 +10,13 @@ that the device was locked and verified. Maple 2.8.2 reported four hard
 contradictions from that state (attestation vs. boot command line, TEE state,
 TEE boot-state side channel, boot-lock grading).
 
-2026-11-29: the carrier now ships a **pool** (`keybox.xml` may carry several
-`<Keybox>` elements) and `select_keybox_from_pool` picks one currently-usable
-box at boot and on every periodic sweep, preferring the first (current upstream)
-box and falling back to the last (long-lived) one. Detector routing therefore
-never goes "off" just because the short-lived feed is rotating. Two hard
+2026-11-29: the carrier's selector accepts a **multi-box pool** (`keybox.xml`
+may carry several `<Keybox>` elements): `select_keybox_from_pool` picks one
+currently-usable box at boot and on every periodic sweep, preferring the first
+box and falling back to later ones. The bundled `keybox.xml` is currently a
+**single usable box** (Yurikey58: one `<Keybox>` with EC+RSA keys), not a
+two-box pool; multi-box pools are supported when fetched/imported from external
+feeds (for such pools the last box is the long-lived fallback). Two hard
 constraints come from the detector side and are enforced here as well:
 
   * Google-rooted only. `_route_decision` refuses AOSP/Knox roots, and a
@@ -38,12 +40,13 @@ What the gate enforces (build fails):
      an ECDSA key (OMY refuses a keybox without an EC entry), and its leaf has
      at least `--require-days` left (same floor as the runtime selector's
      `KEYBOX_MIN_DAYS`). This is the "no usable box" failure.
-  4. The engine carrier's pool ends with a usable box: OMY's own parser keeps the
-     *last* EC and the *last* RSA block in the document, so if the selector never
-     runs the last box is what signs - it must be the long-lived safe one, never
-     an expired or revoked box. It must also carry every algorithm used earlier
-     in the pool, otherwise OMY would pair the EC key of one keybox with the RSA
-     key of another.
+  4. The engine carrier's document ends with a usable box. The bundled copy is
+     a single box, so that box is what OMY signs with; for multi-box pools
+     (fetched/imported external feeds), OMY's own parser keeps the *last* EC
+     and the *last* RSA block in the document, so the last box must be the
+     long-lived safe one and must carry every algorithm used earlier in the
+     pool - otherwise OMY would pair the EC key of one keybox with the RSA key
+     of another.
   5. The engine copy (`keybox-omk.xml`, mirrored to
      `/data/misc/keystore/omk/keybox.xml`) is a separate gate (2026-12-16, U7):
      exactly one `<Keybox>`, EC-only (`algorithm="ec"`/`"ecdsa"`, no RSA entry),
@@ -62,15 +65,17 @@ What the gate enforces (build fails):
 
 What is a warning, not a failure (rotation in progress):
 
-  * The best usable box has less than `--min-days` head-room. 31455 ships a
-    primary with ~1.6 days left because upstream had not rotated yet; the
-    long-lived fallback plus the domestic mirror refresh now cover that gap, so
-    blocking the release here would only force shipping the expired box later.
-    The hard floor stays `--require-days` (1.0, same as the runtime selector):
-    a pool with NO usable box still fails the build.
-  * Some box in the pool is already expired / not yet valid. That is expected
-    for the rotating primary once it ages out; the selector simply stops
-    choosing it. A revoked serial is still a hard error, not a warning.
+  * The best usable box has less than `--min-days` head-room. The bundled
+    single box (currently Yurikey58) has a long validity window; external feeds
+    or imports (multi-box pools supported) can supply a fresher box when a
+    rotating one is near expiry, so blocking the release here would only force
+    shipping the expired box later. The hard floor stays `--require-days`
+    (1.0, same as the runtime selector): a document with NO usable box still
+    fails the build.
+  * A box in a multi-box pool (external feed/import) is already expired / not
+    yet valid. That is expected for a rotating primary once it ages out; the
+    selector simply stops choosing it. A revoked serial is still a hard error,
+    not a warning.
 
 Refresh procedure lives in docs/tee-reliability-plan.md; the daily mirror
 (`_scratch/keybox_mirror.py`) is the source of the current generation.
@@ -601,6 +606,12 @@ def check_document(
                     % (path.name, fact.index, fact.days)
                 )
 
+    if len(facts) == 1:
+        notes.append(
+            "  single box document (bundled copy is one box; multi-box pools "
+            "come from external feeds/imports)"
+        )
+
     usable = [fact for fact in facts if fact.usable(min_days)]
     if not usable:
         target = "OMK copy" if omk else "box"
@@ -628,9 +639,9 @@ def check_document(
         if primary.days is None or primary.days < warn_days:
             warnings.append(
                 "%s: primary (first) box[%d] has %s day(s) left (< %.1f). Release is allowed "
-                "because the pool falls back to box[%d] (%s days) and the carrier refreshes "
-                "from the domestic mirror, but rotate the bundled generation as soon as "
-                "upstream publishes one"
+                "because box[%d] is usable (%s days) and external feeds/imports (multi-box "
+                "pools supported) can refresh it, but rotate the bundled single box as soon "
+                "as upstream publishes one"
                 % (path.name, primary.index, primary.days, warn_days, best.index, best.days)
             )
 
@@ -709,8 +720,9 @@ def main():
             # Explicit files named keybox-omk.xml are validated as the OMK copy.
             targets.append((path, False, path.name == "keybox-omk.xml"))
     else:
-        # 引擎随包池：最后一份必须是可用箱（OMY 的"最后一块"语义）；OMK 副本走
-        # 独立门禁（EC-only + SEC1 named-curve 参数 + Google 根 + 有效期/吊销）。
+        # 引擎随包 keybox（当前是单箱，不是多箱池；外部 feed/导入可提供多箱池）：
+        # 最后一份必须是可用箱（OMY 的"最后一块"语义；单箱时即该箱本身）；OMK 副本
+        # 走独立门禁（EC-only + SEC1 named-curve 参数 + Google 根 + 有效期/吊销）。
         targets = [
             (BUILTIN, True, False),
             (OMK, False, True),
@@ -746,9 +758,10 @@ def main():
             "\nThe bundled keybox is not usable for a release. Refresh it first:\n"
             "  run the daily mirror (_scratch/keybox_mirror.py all) to fetch the\n"
             "  current yurikey generation, then decode _scratch/keybox-mirror/yurikey\n"
-            "  into userspace/ksud/builtin/tricky_store/keybox.xml (first box), keep the\n"
-            "  long-lived unrevoked fallback as the last box (never the revoked Yurikey54;\n"
-            "  see keybox-denylist.txt), and rebuild\n"
+            "  into userspace/ksud/builtin/tricky_store/keybox.xml (the bundled copy is a\n"
+            "  single box; if you build a multi-box pool from an external feed/import, keep\n"
+            "  the long-lived unrevoked fallback as the last box - never the revoked\n"
+            "  Yurikey54; see keybox-denylist.txt), and rebuild\n"
             "  manager/app/src/main/assets/xec_keybox.xml from the merged feed.\n"
             "  keybox-omk.xml must be a single EC-only box in SEC1 form with [0]\n"
             "  named-curve parameters matching its leaf certificate (and a Google root);\n"

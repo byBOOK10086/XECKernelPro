@@ -4,6 +4,8 @@ use tracing::debug;
 
 use crate::platform::network;
 
+// Keybox feeds are unsigned, so transport integrity relies on TLS only.
+// Every built-in source below is HTTPS and custom URLs must be HTTPS too.
 const YURIKEY_URL: &str =
     "https://raw.githubusercontent.com/Yurii0307/yurikey/main/key";
 const UPSTREAM_URL: &str =
@@ -32,10 +34,29 @@ pub fn fetch_upstream() -> Result<Vec<u8>> {
 }
 
 pub fn fetch_custom_url(url: &str) -> Result<Vec<u8>> {
+    validate_custom_url(url)?;
     debug!("fetching keybox from custom URL: {}", url);
     let data = network::download(url)
         .context("custom URL download failed")?;
     Ok(data)
+}
+
+/// Reject anything that is not a well-formed `https://` URL. Plaintext HTTP is
+/// never accepted: the daemon has no signature/manifest trust root for keybox
+/// feeds, so TLS is the only transport integrity there is.
+pub fn validate_custom_url(url: &str) -> Result<()> {
+    if !url.to_ascii_lowercase().starts_with("https://") {
+        bail!("custom keybox URL must use https://");
+    }
+    let rest = &url["https://".len()..];
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+    if authority.is_empty()
+        || authority.contains('@')
+        || rest.chars().any(|c| c.is_whitespace() || c.is_control())
+    {
+        bail!("custom keybox URL is malformed");
+    }
+    Ok(())
 }
 
 fn hex_decode(s: &str) -> Result<String> {

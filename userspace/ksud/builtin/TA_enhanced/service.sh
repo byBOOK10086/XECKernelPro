@@ -19,6 +19,22 @@ chmod 755 "$LOG_BASE_DIR" 2>/dev/null
 
 _log "INFO" "Service started (manager=$MANAGER)"
 
+# ---------------------------------------------------------------------------
+# 远程配置优先开关：唯一事实来源是 marker 文件（由管理器创建/删除）。
+# 旧文档写的门控变量名从未存在，脚本却读取一个从未定义的变量，
+# 导致默认的 security_patch 钉住逻辑不生效。
+# 现在：marker 存在 => 用户关闭远程优先 => "false"；否则默认 "true"。
+# ---------------------------------------------------------------------------
+REMOTE_PRIORITY_MARKER="/data/adb/.xudc_secure/remote_priority_off"
+if [ -f "$REMOTE_PRIORITY_MARKER" ]; then
+    REMOTE_PRIORITY="false"
+    _log "INFO" "Remote priority: false (user disabled via $REMOTE_PRIORITY_MARKER)"
+else
+    REMOTE_PRIORITY="true"
+    _log "INFO" "Remote priority: true (default; $REMOTE_PRIORITY_MARKER absent)"
+fi
+export REMOTE_PRIORITY
+
 # Denylist merge function (Magisk only)
 add_denylist_to_target() {
     local target_file="$TS_DIR/target.txt"
@@ -202,31 +218,57 @@ if [ -f "$MODPATH/common/bootstate.sh" ]; then
     _log "INFO" "boot-state watchdog started"
 fi
 
-# keybox 拉取/镜像/可信核验曾在本仓库实现，改为交给 TEE 引擎与 OTA 提供方；
-# 本脚本不再改写引擎配置，也不常驻守护，避免两处同时写同一份 keybox。
-
-# Launch Daemon BEFORE the boot wait: it owns the periodic tasks (security
-# patch, keybox fetch) and does not depend on sys.boot_completed. Waiting for
-# boot first used to delay the engine by up to two minutes on slow boots.
-_log "INFO" "Starting ta-enhanced daemon"
-"$BIN" daemon --manager "$MANAGER" &
-_log "INFO" "Daemon launched"
+# ---------------------------------------------------------------------------
+# keybox 拉取：默认关闭（S-4，2026-12-17）
+# ---------------------------------------------------------------------------
+# 引擎 daemon 的 KeyboxConfig::default().enabled 现在是 false；config.toml 不存在
+# 时 Config::load 返回该默认值。对首次安装（尚无 config.toml）的设备，这里在
+# 启动 daemon 前显式落一份 keybox.enabled=false 的默认配置，保证行为明确；
+# 已有 config.toml 一律不覆盖 —— 用户在 WebUI 显式打开开关后不会被每次开机重置。
+# 运行期 keybox::fetch() 还会复核 .keybox-user-managed 与本次 boot 的真实
+# .boot_gate（unlocked=1 + boot_id 一致），不满足时拒绝且不联网、不写 live。
+# ---------------------------------------------------------------------------
+TA_CONFIG="/data/adb/tricky_store/ta-enhanced/config.toml"
+if [ ! -f "$TA_CONFIG" ]; then
+    mkdir -p "${TA_CONFIG%/*}" 2>/dev/null || true
+    if [ -n "$BIN" ] && [ -x "$BIN" ] && \
+       "$BIN" config set keybox.enabled false >/dev/null 2>&1; then
+        _log "INFO" "keybox auto-fetch: initialized fresh config with keybox.enabled=false (default off)"
+    else
+        _log "WARN" "keybox auto-fetch: could not initialize $TA_CONFIG; daemon default still keeps keybox.enabled=false"
+    fi
+fi
+_keybox_enabled=$(read_config keybox.enabled false)
+_log "INFO" "keybox auto-fetch: off by default (keybox.enabled=${_keybox_enabled:-false}; explicit opt-in only, runtime boot gate + user-managed marker enforced)"
 
 # ---------------------------------------------------------------------------
 # 安全补丁：**每 2 小时**自动刷新（用户硬性要求）
 # ---------------------------------------------------------------------------
-# 每次开机强制对齐：config 里 interval 的合法下限是 3600 秒
+# 默认（remote_priority_off 不存在 => REMOTE_PRIORITY=true）每次开机把
+# security_patch.auto_update=true / security_patch.interval=7200 钉住；
+# 用户显式创建 remote_priority_off 后 REMOTE_PRIORITY=false，不再覆盖，
+# 以 WebUI 配置为准。config 里 interval 的合法下限是 3600 秒
 # （rust/src/config/mod.rs 的 clamp），7200 合法；以前默认 86400，等于一天才动一次，
 # Play Integrity 的 DEVICE 判定会因为补丁太旧掉到 BASIC。
-# 白名单里留下 60/3600 等其他取值范围，是为了不让"用户在 WebUI 里选的值"被
-# 无条件覆盖 —— 这里只在开机时写一次默认策略，运行期用户可以改。
 if [ "$REMOTE_PRIORITY" = "true" ]; then
     "$BIN" config set security_patch.auto_update true >/dev/null 2>&1 \
         || _log "WARN" "security_patch.auto_update set failed"
     "$BIN" config set security_patch.interval 7200 >/dev/null 2>&1 \
         || _log "WARN" "security_patch.interval set failed"
+    _log "INFO" "security_patch: remote priority on (default); pinned auto_update=true interval=7200s"
+else
+    _log "INFO" "security_patch: remote priority off ($REMOTE_PRIORITY_MARKER present); keeping WebUI config"
 fi
 _log "INFO" "安全补丁自动更新：enabled=$(read_config security_patch.auto_update true) interval=$(read_config security_patch.interval 7200)s"
+
+# Launch Daemon BEFORE the boot wait: it owns the periodic tasks (security
+# patch, keybox fetch) and does not depend on sys.boot_completed. Waiting for
+# boot first used to delay the engine by up to two minutes on slow boots.
+# All config writes above happen before this launch so the daemon loads them
+# on startup (and the config watcher can attach to an existing file).
+_log "INFO" "Starting ta-enhanced daemon"
+"$BIN" daemon --manager "$MANAGER" &
+_log "INFO" "Daemon launched"
 
 # ---------------------------------------------------------------------------
 # Post-boot maintenance, bounded and fully backgrounded: a hung boot skips

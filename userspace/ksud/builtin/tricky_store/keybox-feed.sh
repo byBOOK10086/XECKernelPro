@@ -299,9 +299,10 @@ refresh_keybox_if_stale() (
     case "${2:-}" in ''|*[!0-9-]*) feed_status health-unknown; return 1 ;; esac
     live_ok=${1:-0}
     live_days=${2:--1}
-    # $3 = health 报的根类型。2026-11-30 现场事故：随包池在主箱 <1 天时切到长期
-    # 回退箱（google 传统根，非 RKP），但它剩余 1000+ 天，旧的"只剩 10 天才联网"
-    # 判断会永远不再刷新——上游换新 RKP 箱后设备也拿不到，白白卡在旧箱上。
+    # $3 = health 报的根类型。2026-11-30 现场事故：多箱池（外部 feed/导入；随包
+    # 副本是单箱，不是池）在主箱 <1 天时切到长期回退箱（google 传统根，非 RKP），
+    # 但它剩余 1000+ 天，旧的"只剩 10 天才联网"判断会永远不再刷新——上游换新
+    # RKP 箱后设备也拿不到，白白卡在旧箱上。
     # 所以：当前 live 不是 google_rkp 时，即便天数很多也要按小时轮询镜像找新 RKP 箱。
     live_root=${3:-unknown}
     # 现在的箱子还健康、且已经是 RKP 根时完全不联网：换箱会换 keybox identity，
@@ -332,8 +333,9 @@ refresh_keybox_if_stale() (
                 base64 -d "$raw" > "$xml" 2>/dev/null || continue
             fi
         fi
-        # 镜像给的是"池"（当期箱 + 长期回退箱）：先挑一份现在能用的单箱再校验，
-        # 否则只要其中一份过期整份就被拒——这正是旧实现换不动箱的原因。
+        # 外部 feed 可能给多箱池（如当期箱 + 长期回退箱）；随包副本是单箱。
+        # 无论来源，都先挑一份现在能用的单箱再校验，否则只要其中一份过期
+        # 整份就被拒——这正是旧实现换不动箱的原因。
         # 单箱镜像也必须走同一个选择器：吊销名单（keybox-denylist.txt）只在
         # _xec_box_usable 里检查，绕过去就会把已吊销的单箱装进 live。
         # 选择器失败就**直接放弃这个源**，不能再退回"整份 feed_validate"——那条路径
@@ -362,8 +364,8 @@ refresh_keybox_if_stale() (
         candidate=$(feed_sha "$payload") || continue
         # 防降级：新箱的剩余天数必须明显更好，否则装上只会多一次 identity 变更。
         # 例外（2026-11-30）：候选是 RKP 根、当前 live 不是 RKP 时允许升级——新的
-        # RKP 箱天数通常远少于长期回退箱，但它才是 3.0.0 TEE 检测认可的正规硬件链；
-        # 旧回退箱只应作为上游断供时的临时状态，一旦有 RKP 箱必须换过去。
+        # RKP 箱天数通常远少于多箱池里的长期回退箱，但它才是 3.0.0 TEE 检测认可的
+        # 正规硬件链；长期回退箱只应作为上游断供时的临时状态，一旦有 RKP 箱必须换过去。
         if [ -n "$pick_days" ] && [ "$live_ok" = 1 ] && \
            [ "$pick_days" -le $((live_days + KEYBOX_IMPROVE_DAYS)) ] 2>/dev/null && \
            ! { [ "$pick_root" = "google_rkp" ] && [ "$live_root" != "google_rkp" ]; }; then
@@ -401,22 +403,24 @@ refresh_keybox_if_stale() (
 )
 
 # ---------------------------------------------------------------------------
-# 多箱选择 + 吊销名单（2026-11-29）
+# 多箱选择 + 吊销名单（2026-11-29；2026-12-17 修正文案：随包是单箱）
 #
 # 背景（31453 事故的下一层）：内置 keybox 的叶子只有 12~14 天寿命，上游一换代、
 # 旧箱一过期，engineconf 的验机工具路由就判 off，检测工具改拿设备真实 TEE，
 # Maple 的 TEE/启动状态矛盾项必红。修法不是"再赌一个箱子"，而是让载体同时持有
 # 多份候选、每次开机与周期性巡检都选一份**现在就能用**的：
 #
-#   * 随包带的是一个池（$MODPATH/keybox.xml，可含多份 <Keybox>）：
-#     第一份=当期上游箱（RKP，短命），最后一份=长期回退箱（长命、未被吊销）。
+#   * 随包副本是**单个可用箱**（$MODPATH/keybox.xml 只有 1 个 <Keybox>，当前
+#     Yurikey58，EC+RSA 双 Key），不是"当期箱 + 长期回退箱"的两箱池。
+#   * 多箱池仅在**外部 feed 或用户导入**时出现（keybox-feed.sh 的解析/选择器
+#     完整保留多箱支持：第一份优先，后续作为回退；最后一份仍需可用）。
 #   * 实时真源仍是单箱 $RUNTIME/keybox.xml：OMY 的解析器按正则取"最后出现的
 #     EC/RSA 块"，混着多箱喂给它等于把选择权交给文档顺序；显式选成单箱才可控、
 #     可记录、可回滚。
 #   * 顺序还有一层保险：即使选择器一次都没跑成（TA 没 stage、脚本被中断），
-#     OMY 的最后一块 = 池里最后一份箱子 = 我们放在末尾的长期回退箱——仍然可用，
-#     不会拿到过期链。发布门禁（scripts/check_keybox_freshness.py）强制校验
-#     "最后一份箱子可用"这个不变式。
+#     OMY 的最后一块 = 文档最后一份箱子；多箱池由发布门禁
+#     （scripts/check_keybox_freshness.py）强制校验"最后一份箱子可用"，
+#     随包单箱则必须这唯一一份可用。
 #
 # 判定用的是 ta-enhanced 的 `keybox validate`（链验签、全链有效期、私钥匹配、
 # 根类型），和 manager 密钥池是同一套规则。额外两条硬约束来自检测器侧：
@@ -576,15 +580,15 @@ _xec_box_usable() {
 
 # 从 `keybox validate` 的报告文件里取 "days root"（避免为了两个字段再跑一次校验器，
 # 那可能又要等一次在线吊销查询）。没有报告或缺 leaf_days_left 时返回非零。
-# 从池里挑一份箱子：$1=文档 $2=输出单箱文件 $3=工作目录。
+# 从文档里挑一份箱子（随包单箱，或外部 feed/导入的多箱池）：
+# $1=文档 $2=输出单箱文件 $3=工作目录。
 # 打印 "days root serial role index"。选法：
-#   1) 按顺序找到**第一份可用**箱子就立刻用它（=当期上游箱；顺序本身编码了优先级）。
+#   1) 按顺序找到**第一份可用**箱子就立刻用它（=文档第一份；顺序本身编码了优先级）。
 #      不为了"天数最多"把后面的箱子也验一遍：ta 的 validate 会做在线吊销查询（最长
-#      12s），开机路径每多验一份就多等一次，而第一份可用箱和"天数最多箱"在随包池的
-#      布局下本来就是同一份（第一份可用即返回，与旧实现的 _primary_i 语义一致）。
-#   2) 第一份不可用（过期/被吊销/未知根）就继续看下一份（=长期回退箱）。
+#      12s），开机路径每多验一份就多等一次；随包单箱时只有这一份，第一份可用即返回。
+#   2) 第一份不可用（过期/被吊销/未知根）就继续看下一份（多箱池里的回退箱）。
 #   3) 都不可用 -> 返回 1，调用方保持现状并记 ERROR。
-# role 只用于日志/选择戳：池里的第一份=primary，后面的=fallback。
+# role 只用于日志/选择戳：第一份=primary，后面的=fallback。
 _xec_pick_box() {
     local _doc="$1" _out="$2" _dir="$3" _n _i=0 _v _days _role
     _n=$(_xec_split_keyboxes "$_doc" "$_dir") || return 1
@@ -641,7 +645,7 @@ log_keybox_selection() {
     local _short
     _keybox_stamp_read
     if [ -z "$_KBS_SHA" ]; then
-        log_line "INFO keybox: no selection stamp yet (bundled pool still live)"
+        log_line "INFO keybox: no selection stamp yet (bundled single box still live)"
         return 0
     fi
     _short=$(printf '%s' "$_KBS_SHA" | cut -c1-12)
@@ -663,8 +667,9 @@ _xec_live_owned() {
     return 1
 }
 
-# 把"池里的可用箱子"落到实时真源（单箱）。service.sh 在 mirror 之前与巡检里调用。
-# 返回 0 = 现场可用（无需改动或已换箱）；非 0 = 池里没有可用箱子（保持现状）。
+# 从 live 文档（随包单箱，或外部 feed/导入的多箱池）挑一份可用箱子落到实时真源（单箱）。
+# service.sh 在 mirror 之前与巡检里调用。
+# 返回 0 = 现场可用（无需改动或已换箱）；非 0 = 文档里没有可用箱子（保持现状）。
 select_keybox_from_pool() (
     keybox_lock || return 1
     feed_recover || return 1
@@ -686,7 +691,7 @@ select_keybox_from_pool() (
         return 0
     fi
 
-    # 快路径：现在这份就是我们选的、池子没换过、健康度还 >= KEYBOX_MIN_DAYS。
+    # 快路径：现在这份就是我们选的、文档没换过、健康度还 >= KEYBOX_MIN_DAYS。
     # 这里**不能**用 >=7 之类的"健康"阈值：随包的当期箱本来就可能只剩几天，按 7 天
     # 判会让巡检每一轮都重跑一遍校验器（在线吊销查询最长 12s × 每份箱），把开机/巡检
     # 拖慢；只要箱子今天还能签（>=1 天）且没有更好的候选，就没有换的必要。
@@ -709,12 +714,12 @@ select_keybox_from_pool() (
     work=$(mktemp -d "$RUNTIME/.keybox-pick.XXXXXX" 2>/dev/null) || work="$RUNTIME/.keybox-pick.$$"
     mkdir -p "$work" 2>/dev/null || return 1
     trap 'rm -rf "$work"' EXIT
-    # 校验器不在（首启 TA 还没 stage）和"池里真没有可用箱"是两件事，分开报，
+    # 校验器不在（首启 TA 还没 stage）和"文档里真没有可用箱"是两件事，分开报，
     # 免得日志把"暂时没有校验器"误报成"箱子全过期"。
     _ta_enhanced_bin >/dev/null 2>&1 || { feed_status validator-unavailable; return 1; }
     if ! pick=$(_xec_pick_box "$pool" "$work/candidate.xml" "$work" 2>/dev/null); then
         feed_status pool-has-no-usable-box
-        log_line "ERROR keybox: no usable box in the bundled pool (expired/revoked/unknown root); detector routing follows the live box health"
+        log_line "ERROR keybox: no usable box in the bundled single box or fetched pool (expired/revoked/unknown root); detector routing follows the live box health"
         return 1
     fi
     set -- $pick
@@ -727,8 +732,9 @@ select_keybox_from_pool() (
     # 现行 live 是否还用得住（只在需要比较时才算一次）。
     live_v=
     if [ "$live_sha" = "$pool_sha" ]; then
-        # live 还是随包池本身（一次都没选过）：落成单箱，"优先当期箱"的意图才真正生效；
-        # OMY 自己的"最后一块"规则会让它一直用回退箱。这里也不用再验一遍 live。
+        # live 还是随包文档本身（一次都没选过；随包单箱时即同一份）：落成单箱，
+        # 多箱池时"优先第一份"的意图才真正生效；OMY 自己的"最后一块"规则会让它
+        # 一直用最后一份。这里也不用再验一遍 live。
         live_want=1
     else
         [ -f "$live" ] && live_v=$(_xec_box_verdict "$live" 2>/dev/null)
@@ -736,12 +742,12 @@ select_keybox_from_pool() (
             live_want=1
         else
             set -- $live_v
-            # 2026-11-30：live 不是 RKP 根（=上游断供时用的长期回退箱），而池里
-            # 出现了仍在有效期内的 RKP 箱时，必须换过去——RKP 才是 3.0.0 TEE
-            # 检测认可的正规硬件链；回退箱只应作为临时态。天数更少也换。
+            # 2026-11-30：live 不是 RKP 根（=多箱池里上游断供时用的长期回退箱），
+            # 而文档里出现了仍在有效期内的 RKP 箱时，必须换过去——RKP 才是
+            # 3.0.0 TEE 检测认可的正规硬件链；回退箱只应作为临时态。天数更少也换。
             if [ "$pick_root" = "google_rkp" ] && [ "${3:-unknown}" != "google_rkp" ]; then
                 live_want=1
-            # 只有在"剩余天数明显更好"时才换：池子换代（sha 变了）本身不是换箱理由——
+            # 只有在"剩余天数明显更好"时才换：文档换代（sha 变了）本身不是换箱理由——
             # 否则一次重新排版就会把已经稳定的长期箱换回只剩几天的当期箱。
             elif [ "$pick_days" -gt $((${2:--999} + KEYBOX_IMPROVE_DAYS)) ] 2>/dev/null; then
                 live_want=1
@@ -750,7 +756,7 @@ select_keybox_from_pool() (
     fi
 
     if [ "$live_want" = 0 ]; then
-        # live 还能用、池子也没带来更好的选择：保留现场，只补戳让快路径下次生效。
+        # live 还能用、文档也没带来更好的选择：保留现场，只补戳让快路径下次生效。
         if [ "$live_sha" != "$_KBS_SHA" ] || [ "$pool_sha" != "$_KBS_POOL" ]; then
             set -- $live_v
             _keybox_stamp_write "$live_sha" "${2:--999}" "${3:-unknown}" "kept" "live" "$pool_sha"
@@ -793,19 +799,19 @@ select_keybox_from_pool() (
     return 0
 )
 
-# 选箱器不可用（首启 TA 还没 stage / 校验器失败）时的兜底：把随包池的**最后一份**
+# 选箱器不可用（首启 TA 还没 stage / 校验器失败）时的兜底：把 live 文档的**最后一份**
 # <Keybox> 落成单箱 live。
 #
-# 为什么需要：随包池的第一份是当期上游箱、最后一份是长期回退箱；ta-enhanced 的
-# `keybox health` 对整份文档取 min(leaf_days_left)，主箱进入 <1 天窗口后池子的
-# health 就是 0 天 → 40s 后的首轮路由会判 off → 检测工具拿真 TEE，正是现场
-# 「证明与启动命令行不符 / TEE 启动状态侧信道」的成因。把 live 先收敛成最后一份
-# 箱子后，health 看到的是长期箱（1000+ 天），路由保持 on；等选箱器可用了再按
-# 正常逻辑升级到新的 RKP 单箱。OMY 的"按算法取最后一块"本来就用最后一份签名，
-# 所以这个兜底与引擎实际行为一致，不改变身份一致性。
+# 为什么需要：这是给多箱池（外部 feed/导入；随包副本目前是单箱，不含回退箱）
+# 准备的兜底。ta-enhanced 的 `keybox health` 对整份文档取 min(leaf_days_left)，
+# 多箱池的主箱进入 <1 天窗口后 health 就是 0 天 → 40s 后的首轮路由会判 off →
+# 检测工具拿真 TEE，正是现场「证明与启动命令行不符 / TEE 启动状态侧信道」的成因。
+# 把 live 先收敛成最后一份箱子后，health 看到的是最后一份（长期）箱，路由保持 on；
+# 等选箱器可用了再按正常逻辑升级到新的 RKP 单箱。OMY 的"按算法取最后一块"本来
+# 就用最后一份签名，所以这个兜底与引擎实际行为一致，不改变身份一致性。
 #
-# 只接管随包池/上一版随包池内容（live == 随包池 sha，或以 .keybox_shipped 前 16
-# 位开头）；用户自管箱子一律不碰。
+# 只接管随包/上一版随包内容（live == 随包 sha，或以 .keybox_shipped 前 16 位
+# 开头；随包单箱时 boxes<2 直接返回）；用户自管箱子一律不碰。
 install_last_box_from_pool() (
     keybox_lock || return 1
     feed_recover || return 1
@@ -844,7 +850,7 @@ install_last_box_from_pool() (
             printf "%s", last
             print "</AndroidAttestation>"
         }
-    ' "$live" > "$tmp" 2>/dev/null || { rm -f "$tmp"; log_line "WARN keybox: could not split the last box from the live pool"; return 1; }
+    ' "$live" > "$tmp" 2>/dev/null || { rm -f "$tmp"; log_line "WARN keybox: could not split the last box from the live keybox document"; return 1; }
     chmod 644 "$tmp" 2>/dev/null
     cp -p "$live" "$work/keybox.prev" 2>/dev/null
     [ -f "$RUNTIME/.keybox_feed.installed" ] && cp -p "$RUNTIME/.keybox_feed.installed" "$work/installed.prev" 2>/dev/null
@@ -853,10 +859,10 @@ install_last_box_from_pool() (
     now=$(feed_sha "$live") || return 1
     printf '%s\n' "$now" > "$RUNTIME/.keybox_feed.installed" 2>/dev/null
     _keybox_stamp_write "$now" -1 unknown fallback "pool-last" "${pool_sha:-unknown}" 2>/dev/null
-    log_line "INFO keybox: validator unavailable; installed the last pool box as a single live box (sha=$(printf '%s' "$now" | cut -c1-12))"
+    log_line "INFO keybox: validator unavailable; installed the last box of the live keybox document as a single live box (sha=$(printf '%s' "$now" | cut -c1-12))"
     if command -v _mirror_keybox_unlocked >/dev/null 2>&1; then
         if ! _mirror_keybox_unlocked; then
-            log_line "ERROR keybox: last pool box mirror failed; restoring the previous live pool"
+            log_line "ERROR keybox: last-box mirror failed; restoring the previous live keybox"
             _xec_rollback_live "$live" "$work/keybox.prev" "$work/installed.prev" "$work/selected.prev"
             return 1
         fi

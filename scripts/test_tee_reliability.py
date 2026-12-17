@@ -2,13 +2,17 @@
 from pathlib import Path
 import json
 import os
+import re
 import shutil
 import subprocess
 import tempfile
 import unittest
+import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[1]
 CARRIER = ROOT / 'userspace/ksud/builtin/tricky_store'
+TA = ROOT / 'userspace/ksud/builtin/TA_enhanced'
+TA_RUST = ROOT / 'third_party/tricky-addon-enhanced/rust/src'
 BASH = shutil.which('bash') or 'C:/Program Files/Git/bin/bash.exe'
 
 
@@ -323,6 +327,159 @@ bash "$FIXTURE/injection-status.sh"
     def test_absent_payload_or_keystore(self):
         self.assertEqual(self.probe('normal maps'), 1)
         self.assertEqual(self.probe('normal maps', pids=''), 1)
+
+
+class BaselinePolicyTests(unittest.TestCase):
+    """M-1 product decision: manager is NOT injected (real TEE self-check),
+    and the removed built-in verifier APK must not be advertised or targeted."""
+
+    def test_baseline_has_no_removed_builtin_verifier(self):
+        baseline = (CARRIER / 'target.baseline.txt').read_text(encoding='utf-8')
+        active = [
+            line.strip()
+            for line in baseline.splitlines()
+            if line.strip() and not line.lstrip().startswith('#')
+        ]
+        self.assertNotIn('wu.keyChain.test', active)
+        self.assertNotIn('wu.keyChain.test!', active)
+        self.assertNotIn('wu.keyChain.test?', active)
+        # The comment must no longer claim a bundled XEC verifier APK exists.
+        self.assertNotIn('XEC 管理器内置的验机工具', baseline)
+        self.assertNotIn('keychain-check', baseline)
+
+    def test_manager_is_not_in_baseline(self):
+        baseline = (CARRIER / 'target.baseline.txt').read_text(encoding='utf-8')
+        active = [
+            line.strip()
+            for line in baseline.splitlines()
+            if line.strip() and not line.lstrip().startswith('#')
+        ]
+        self.assertNotIn('com.xecpro.kernel', active)
+
+    def test_more_exclude_does_not_exclude_manager(self):
+        path = ROOT / 'userspace/ksud/builtin/TA_enhanced/more-exclude.json'
+        data = json.loads(path.read_text(encoding='utf-8'))
+        pkgs = set()
+
+        def walk(node):
+            if isinstance(node, dict):
+                value = node.get('package-name')
+                if isinstance(value, str):
+                    pkgs.add(value)
+                for v in node.values():
+                    walk(v)
+            elif isinstance(node, list):
+                for v in node:
+                    walk(v)
+
+        walk(data)
+        self.assertNotIn('com.xecpro.kernel', pkgs)
+        # Other root managers may stay as suggestions; the file must stay valid.
+        self.assertIn('com.topjohnwu.magisk', pkgs)
+
+
+class TaKeyboxDefaultOffTests(unittest.TestCase):
+    """S-4: the TA daemon keybox fetch is opt-in and re-checks the runtime
+    gate/user-managed marker; service.sh/NOTICE must describe that contract."""
+
+    def test_keybox_config_defaults_to_disabled(self):
+        config = (TA_RUST / 'config/mod.rs').read_text(encoding='utf-8')
+        block = re.search(r'impl Default for KeyboxConfig \{(.*?)\n\}', config, re.S)
+        self.assertIsNotNone(block)
+        self.assertRegex(block.group(1), r'enabled:\s*false\b')
+        self.assertNotRegex(block.group(1), r'enabled:\s*true\b')
+        self.assertIn('opt-in', config)
+        self.assertIn('keybox::fetch()', config)
+
+    def test_fetch_rechecks_user_managed_and_boot_gate_before_network(self):
+        source = (TA_RUST / 'keybox/mod.rs').read_text(encoding='utf-8')
+        self.assertIn('/data/adb/tricky_store/.keybox-user-managed', source)
+        self.assertIn('/data/adb/ksu/.boot_gate', source)
+        self.assertIn('/proc/sys/kernel/random/boot_id', source)
+        self.assertIn('pub fn keybox_fetch_allowed(', source)
+        self.assertIn('unlocked=', source)
+        self.assertIn('boot_id=', source)
+        policy = source[source.index('pub fn fetch_policy_check()'):]
+        self.assertIn('keybox_fetch_allowed(', policy)
+        fetch = source[source.index('pub fn fetch(config: &Config)'):]
+        guard = fetch.index('fetch_policy_check()?;')
+        self.assertLess(guard, fetch.index('sources::fetch_'))
+        self.assertLess(guard, fetch.index('install_data('))
+        # The daemon task pre-checks before its network probe too.
+        tasks = (TA_RUST / 'daemon/tasks.rs').read_text(encoding='utf-8')
+        keybox_task = tasks[tasks.index('impl DaemonTask for KeyboxTask'):]
+        self.assertLess(
+            keybox_task.index('fetch_policy_check'), keybox_task.index('wait_for_network(7)')
+        )
+
+    def test_keybox_sources_are_https_only(self):
+        sources = (TA_RUST / 'keybox/sources.rs').read_text(encoding='utf-8')
+        for name in ('YURIKEY_URL', 'UPSTREAM_URL'):
+            match = re.search(r'const ' + name + r': &str =\s*"([^"]+)"', sources)
+            self.assertIsNotNone(match, name)
+            self.assertTrue(match.group(1).startswith('https://'), name)
+        self.assertNotIn('"http://', sources)
+        self.assertIn('validate_custom_url', sources)
+        self.assertIn('must use https://', sources)
+
+    def test_service_sh_derives_remote_priority_and_defaults_keybox_off(self):
+        service = (TA / 'service.sh').read_text(encoding='utf-8')
+        self.assertIn('/data/adb/.xudc_secure/remote_priority_off', service)
+        self.assertRegex(
+            service,
+            r'if \[ -f "\$REMOTE_PRIORITY_MARKER" \]; then\s+REMOTE_PRIORITY="false"',
+        )
+        self.assertRegex(service, r'else\s+REMOTE_PRIORITY="true"')
+        self.assertIn('export REMOTE_PRIORITY', service)
+        first_use = re.search(r'\$REMOTE_PRIORITY(?![\w])', service).start()
+        first_assign = service.index('REMOTE_PRIORITY="')
+        export_at = service.index('export REMOTE_PRIORITY')
+        self.assertLess(first_assign, first_use)
+        self.assertLess(first_assign, export_at)
+        self.assertLess(export_at, first_use)
+        self.assertNotIn('REMOTE_PRIO_OFF', service)
+        # security_patch pinning is default-on (REMOTE_PRIORITY=true unless marker exists)
+        pin = service[service.index('if [ "$REMOTE_PRIORITY" = "true" ]; then'):]
+        self.assertIn('security_patch.auto_update true', pin)
+        self.assertIn('security_patch.interval 7200', pin)
+        # keybox.enabled=false is only written for a fresh install (missing config)
+        # before the daemon starts, so a WebUI opt-in is never reset on every boot.
+        self.assertIn('if [ ! -f "$TA_CONFIG" ]; then', service)
+        self.assertEqual(service.count('config set keybox.enabled false'), 1)
+        guard = service.index('if [ ! -f "$TA_CONFIG" ]; then')
+        set_off = service.index('config set keybox.enabled false')
+        daemon = service.index('"$BIN" daemon --manager')
+        self.assertLess(guard, set_off)
+        self.assertLess(set_off, daemon)
+        self.assertIn('keybox auto-fetch: off by default', service)
+
+    def test_notice_matches_new_defaults(self):
+        notice = (TA / 'NOTICE.md').read_text(encoding='utf-8')
+        self.assertIn('remote_priority_off', notice)
+        self.assertIn('REMOTE_PRIORITY', notice)
+        self.assertIn('security_patch.interval=7200', notice)
+        self.assertIn('keybox.enabled', notice)
+        for stale in ('REMOTE_PRIO_OFF', 'keybox.enabled=true', 'keybox.interval=180', 'interval=180'):
+            self.assertNotIn(stale, notice, stale)
+        self.assertNotRegex(notice, r'keybox\.enabled\s*=\s*true')
+        self.assertIn('默认', notice)
+        self.assertIn('默认关闭', notice)
+
+    def test_bundled_keybox_is_single_box_and_wording_matches(self):
+        for name, boxes, keys in (('keybox.xml', 1, 2), ('keybox-omk.xml', 1, 1)):
+            root = ET.parse(CARRIER / name).getroot()
+            self.assertEqual(len(root.findall('Keybox')), boxes, name)
+            self.assertEqual(len(root.findall('.//Key')), keys, name)
+        engineconf = (CARRIER / 'engineconf.sh').read_text(encoding='utf-8')
+        feed = (CARRIER / 'keybox-feed.sh').read_text(encoding='utf-8')
+        freshness = (ROOT / 'scripts/check_keybox_freshness.py').read_text(encoding='utf-8')
+        self.assertIn('单箱', engineconf)
+        self.assertIn('单箱', feed)
+        self.assertIn('single usable box', freshness)
+        self.assertRegex(freshness, r'external\s+feeds')
+        self.assertNotIn('随包带的是一个池', feed)
+        self.assertNotIn('随包副本是一个"池"', engineconf)
+        self.assertNotIn('no usable box in the bundled pool', feed)
 
 
 if __name__ == '__main__':

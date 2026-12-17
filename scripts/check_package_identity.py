@@ -12,8 +12,11 @@
     `/data/user_de/<user>/<pkg>/boot_backup`，包名错 ⇒ 目录建不出来 ⇒ 备份失败，
     整个 boot 修补报 "Both /data/adb/ksu and ... are not accessible!"；
   * `cli.rs` 里 `--package-name` 的默认值（uninstall / su-grant / boot-patch）；
-  * TA 引擎 `refresh_root_manager("KSU")` 拿错包名 ⇒ 应用后无法重启管理器；
-  * `TA_enhanced/more-exclude.json` 排除表里认不出自家管理器。
+  * TA 引擎 `refresh_root_manager("KSU")` 拿错包名 ⇒ 应用后无法重启管理器。
+
+产品决策（M-1）：管理器自身**不注入**，走真实 TEE 做自检；因此
+`TA_enhanced/more-exclude.json`（WebUI “Deselect Unnecessary” 的候选表）
+不得把自家管理器列为可排除项，`target.baseline.txt` 也不得包含管理器包名。
 
 单一真源 = `manager/app/build.gradle.kts` 的 `defaultManagerPackageName`。
 这个脚本把其余四处钉死到它上面，任何一边再漂回去都会在 guards job 里直接失败。
@@ -103,7 +106,7 @@ def main() -> int:
     # 4) TA 引擎重启管理器的映射
     want(TA_WATCHER, f'"KSU" => "{release_pkg}"', 'TA refresh_root_manager 映射')
 
-    # 5) TA 排除表：既要认得出自家包名，也要是合法 JSON
+    # 5) TA 排除表：合法 JSON，且不得把自家管理器列为"可取消勾选"的排除项
     try:
         exclude = json.loads(read(TA_EXCLUDE))
         pkgs = set()
@@ -121,9 +124,10 @@ def main() -> int:
 
         walk(exclude)
         checked.append(f'{TA_EXCLUDE}: {len(pkgs)} 个包名')
-        if release_pkg not in pkgs:
+        if release_pkg in pkgs:
             problems.append(
-                f'{TA_EXCLUDE}: 排除表里没有 `{release_pkg}`（{len(pkgs)} 个包名里找不到）'
+                f'{TA_EXCLUDE}: 排除表仍把管理器 `{release_pkg}` 列为不必要应用'
+                '（M-1：管理器不注入，走真实 TEE；不得引导用户取消它）'
             )
         if STALE in pkgs:
             problems.append(f'{TA_EXCLUDE}: 排除表里仍写着上游包名 `{STALE}`')

@@ -17,6 +17,14 @@ use crate::platform::fs::atomic_write;
 const TARGET_KEYBOX: &str = "/data/adb/tricky_store/keybox.xml";
 const BACKUP_KEYBOX: &str = "/data/adb/tricky_store/keybox.xml.bak";
 
+/// Presence of this marker means the user owns the live keybox; the daemon
+/// must never fetch or overwrite it.
+const USER_MANAGED_MARKER: &str = "/data/adb/tricky_store/.keybox-user-managed";
+/// Real boot verdict captured by xudc before the bootstate spoof runs.
+const BOOT_GATE_PATH: &str = "/data/adb/ksu/.boot_gate";
+/// Current-boot identifier compared with the gate's `boot_id=` line.
+const BOOT_ID_PATH: &str = "/proc/sys/kernel/random/boot_id";
+
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum KeyboxSource {
@@ -163,7 +171,67 @@ pub fn handle_keybox(action: KeyboxAction, cfg: &Config) -> Result<()> {
     }
 }
 
+/// Pure policy decision for the daemon keybox fetch path.
+///
+/// `gate_text` is the content of `/data/adb/ksu/.boot_gate` (`None` when the
+/// gate is missing/unreadable), `current_boot_id` is the content of
+/// `/proc/sys/kernel/random/boot_id` (trimmed here), and `user_managed` says
+/// whether `/data/adb/tricky_store/.keybox-user-managed` exists.
+///
+/// The daemon is long-lived, so the boot-time engine gate that started the tree
+/// is not enough: every fetch must re-check that the gate is unlocked, belongs
+/// to the current boot, and that the user has not taken ownership of the live
+/// keybox. Any refusal happens before any network request or write.
+pub fn keybox_fetch_allowed(
+    gate_text: Option<&str>,
+    current_boot_id: &str,
+    user_managed: bool,
+) -> Result<()> {
+    if user_managed {
+        bail!("keybox fetch skipped: user-managed keybox marker present");
+    }
+    let Some(gate_text) = gate_text else {
+        bail!("keybox fetch skipped: boot gate missing or unreadable");
+    };
+    let current_boot_id = current_boot_id.trim();
+    if current_boot_id.is_empty() {
+        bail!("keybox fetch skipped: current boot_id unavailable");
+    }
+    let mut unlocked = false;
+    let mut gate_boot_id = "";
+    for line in gate_text.lines() {
+        if let Some(value) = line.strip_prefix("unlocked=") {
+            unlocked = value.trim() == "1";
+        } else if let Some(value) = line.strip_prefix("boot_id=") {
+            gate_boot_id = value.trim();
+        }
+    }
+    if !unlocked {
+        bail!("keybox fetch skipped: boot gate is locked or unlocked=1 is missing");
+    }
+    if gate_boot_id.is_empty() || gate_boot_id != current_boot_id {
+        bail!("keybox fetch skipped: boot gate boot_id does not match the current boot");
+    }
+    Ok(())
+}
+
+/// Re-read the live ownership marker, boot gate and current boot_id.
+///
+/// `keybox::fetch()` calls this before touching the network or the live file;
+/// the daemon task also calls it before `wait_for_network` so a locked gate or
+/// a user-managed keybox does not even trigger the network probe.
+pub fn fetch_policy_check() -> Result<()> {
+    let user_managed = Path::new(USER_MANAGED_MARKER).exists();
+    let gate_text = std::fs::read_to_string(BOOT_GATE_PATH).ok();
+    let current_boot_id = std::fs::read_to_string(BOOT_ID_PATH).unwrap_or_default();
+    keybox_fetch_allowed(gate_text.as_deref(), &current_boot_id, user_managed)
+}
+
 pub fn fetch(config: &Config) -> Result<FetchResult> {
+    // S-4: the daemon must re-check ownership and the real boot gate before
+    // any network request or write to the live keybox.
+    fetch_policy_check()?;
+
     let preferred = KeyboxSource::from_str(&config.keybox.source).unwrap_or_else(|e| {
         warn!(
             "keybox source {:?} invalid ({e}); defaulting to yurikey",
@@ -361,5 +429,29 @@ fn source_label(s: &KeyboxSource) -> &'static str {
         KeyboxSource::Yurikey => "yurikey",
         KeyboxSource::Upstream => "upstream",
         KeyboxSource::Custom => "custom",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::keybox_fetch_allowed;
+
+    const GATE_OK: &str = "unlocked=1\nboot_id=boot-123\nflash=0\nverified=orange\nvbmeta=unlocked\n";
+
+    #[test]
+    fn allows_only_an_unlocked_gate_for_the_current_boot() {
+        assert!(keybox_fetch_allowed(Some(GATE_OK), "boot-123\n", false).is_ok());
+        assert!(keybox_fetch_allowed(None, "boot-123", false).is_err());
+        assert!(keybox_fetch_allowed(Some("unlocked=0\nboot_id=boot-123\n"), "boot-123", false).is_err());
+        assert!(keybox_fetch_allowed(Some("boot_id=boot-123\n"), "boot-123", false).is_err());
+        assert!(keybox_fetch_allowed(Some("unlocked=1\nboot_id=other\n"), "boot-123", false).is_err());
+        assert!(keybox_fetch_allowed(Some("unlocked=1\n"), "boot-123", false).is_err());
+        assert!(keybox_fetch_allowed(Some(GATE_OK), "", false).is_err());
+    }
+
+    #[test]
+    fn user_managed_marker_blocks_even_with_an_unlocked_gate() {
+        assert!(keybox_fetch_allowed(Some(GATE_OK), "boot-123", true).is_err());
+        assert!(keybox_fetch_allowed(None, "boot-123", true).is_err());
     }
 }

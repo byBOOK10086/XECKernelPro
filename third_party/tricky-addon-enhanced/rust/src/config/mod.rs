@@ -36,6 +36,14 @@ impl Default for GeneralConfig {
     }
 }
 
+/// Keybox fetch settings.
+///
+/// Fetching is opt-in: the compiled default is `enabled = false`, so a missing
+/// `config.toml` (fresh install or no explicit configuration) never triggers a
+/// boot-time network fetch. Enabling it here only allows the daemon to try:
+/// every `keybox::fetch()` still re-checks `.keybox-user-managed` and the real
+/// `.boot_gate` (unlocked + current boot_id) before any network request or
+/// write, and only HTTPS sources are accepted.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct KeyboxConfig {
@@ -50,7 +58,8 @@ pub struct KeyboxConfig {
 impl Default for KeyboxConfig {
     fn default() -> Self {
         Self {
-            enabled: true,
+            // S-4: off unless the user explicitly opts in through config/WebUI.
+            enabled: false,
             interval: 300,
             source: "yurikey".into(),
             custom_url: String::new(),
@@ -550,5 +559,17 @@ pub fn handle_config(
             }
             Ok(())
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn keybox_is_disabled_by_default() {
+        let cfg = Config::default();
+        assert!(!cfg.keybox.enabled);
+        assert_eq!(cfg.keybox.interval, 300);
     }
 }

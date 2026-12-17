@@ -20,10 +20,19 @@ use rustix::{
     thread::{Gid, Uid, set_thread_res_gid, set_thread_res_uid},
 };
 
+/// Fixed PATH for root shells. The caller's environment (including PATH,
+/// LD_PRELOAD and BASH_ENV/ENV) is cleared unless `-p` is explicitly given,
+/// so PATH-based basename rules in the restricted exec policy resolve inside
+/// this fixed set only. Keep `/data/adb/ksu/bin` for ksud's compatibility
+/// aliases and `/data/adb/xudc/bin` for the daemon's bin directory.
+const SAFE_PATH: &str = "/system/bin:/system/xbin:/data/adb/ksu/bin:/data/adb/xudc/bin";
+
 pub fn grant_root(global_mnt: bool) -> Result<()> {
     crate::ksucalls::grant_root()?;
 
     let mut command = Command::new("sh");
+    command.env_clear();
+    command.env("PATH", SAFE_PATH);
     let command = unsafe {
         command.pre_exec(move || {
             if global_mnt {
@@ -32,8 +41,6 @@ pub fn grant_root(global_mnt: bool) -> Result<()> {
             Result::Ok(())
         })
     };
-    // add /data/adb/ksu/bin to PATH
-    add_path_to_env(defs::BINARY_DIR)?;
     Err(command.exec().into())
 }
 
@@ -293,9 +300,16 @@ pub fn root_shell() -> Result<()> {
 
     let mut command = Command::new(executable);
 
-    if !preserve_env {
-        // This is actually incorrect, i don't know why.
-        // command = command.env_clear();
+    if preserve_env {
+        // Explicit -p keeps the caller's environment (unrestricted callers
+        // only: the kernel exec policy rejects -p for restricted uids).
+        // Preserve the historical behaviour of adding ksud's bin to PATH.
+        add_path_to_env(defs::BINARY_DIR)?;
+    } else {
+        // Clear the inherited environment: a root shell must not inherit
+        // caller-controlled LD_PRELOAD, PATH, BASH_ENV/ENV, etc.
+        command.env_clear();
+        command.env("PATH", SAFE_PATH);
 
         let pw = unsafe { libc::getpwuid(uid).as_ref() };
 
@@ -312,13 +326,18 @@ pub fn root_shell() -> Result<()> {
                 .env("LOGNAME", pw_name.as_ref())
                 .env("SHELL", &shell);
         }
+
+        // TERM is the only terminal hint we pass through; it is not a
+        // security-sensitive variable.
+        if let Ok(term) = env::var("TERM") {
+            if !term.is_empty() {
+                command.env("TERM", term);
+            }
+        }
     }
 
-    // add /data/adb/ksu/bin to PATH
-    add_path_to_env(defs::BINARY_DIR)?;
-
     // when KSURC_PATH exists and ENV is not set, set ENV to KSURC_PATH
-    if PathBuf::from(defs::KSURC_PATH).exists() && env::var("ENV").is_err() {
+    if PathBuf::from(defs::KSURC_PATH).exists() && (!preserve_env || env::var("ENV").is_err()) {
         command.env("ENV", defs::KSURC_PATH);
     }
 

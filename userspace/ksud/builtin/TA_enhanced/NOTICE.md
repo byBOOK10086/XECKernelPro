@@ -31,6 +31,8 @@ GPL-3.0 分发；版权归 XECKernel Pro，新增日期 2026-10-08）：
 > 2026-11-13：`common/keybox.sh`、`keybox_mirrors.txt`、`keybox_trust.txt`、
 > `keybox_roots.txt` 及配套的 keybox 自动获取/镜像刷新已从本模块移除，
 > 密钥拉取与可信核验改由 TEE 引擎侧承担（详见本文件末尾的移除记录）。
+> 2026-12-17 起引擎 daemon 的 keybox 拉取默认关闭（`keybox.enabled=false`），
+> 仅在用户显式启用且通过运行期 boot gate / 用户自管检查时才允许联网。
 
 原随包的 `common/vbhash_extractor.apk`（无源码、无许可证声明、脚本亦无引用）已移除；
 vbhash 提取功能由源码构建的 ta-enhanced 守护进程（`rust/src/vbhash/`）承担。
@@ -47,8 +49,9 @@ vbhash 提取功能由源码构建的 ta-enhanced 守护进程（`rust/src/vbhas
 - **2026-10-07 起**：`service.sh` / `prop.sh` / `propclean.sh` / `post-fs-data.sh` /
   `common/common.sh` 全面适配内置模块布局（`MODPATH` 改用内置隐藏目录、`TS_DIR` 指向
   `/data/adb/.xudc_secure`、二进制 staging 到 `/data` 后运行）。
-- **2026-10-07**：`service.sh` 增加 keybox 自动拉取配置下发（yurikey、3 分钟周期）、
-  开机后维护任务的超时上限；`common/common.sh` 增加 `resetprop` 解析阶梯。
+- **2026-10-07**：`service.sh` 曾增加 keybox 自动拉取配置下发（yurikey、3 分钟周期；
+  该自动拉取实现已于 2026-11-13 移除，见文末）、开机后维护任务的超时上限；
+  `common/common.sh` 增加 `resetprop` 解析阶梯。
 - **2026-10-08**：`common/common.sh` 的 `resetprop` 兜底重写为四级阶梯（绝对路径
   `/data/adb/ksu/bin/resetprop` → PATH → `resetprop-rs` → 只读包装），并把 `-w/--wait`
   改为自实现的 getprop 轮询（此前缺 `-w` 的档位会把 `resetprop -w sys.boot_completed 0`
@@ -105,7 +108,8 @@ vbhash 提取功能由源码构建的 ta-enhanced 守护进程（`rust/src/vbhas
      每 2 小时刷一次，避免两个写入方互相覆盖）。
   2. `post-fs-data.sh` 在锁态写入之后立刻应用一次指纹（早于 GMS 读属性）；
      `service.sh` 在 `sys.boot_completed` 之后补写第二遍（MIUI/HyperOS 会重算 identity），
-     并在开机时把 `security_patch.auto_update` / `security_patch.interval=7200` 强制对齐。
+     并在开机时把 `security_patch.auto_update` / `security_patch.interval=7200` 强制对齐
+     （2026-12-17 起：`REMOTE_PRIORITY` 默认 true 时生效；`remote_priority_off` 存在时尊重 WebUI 配置）。
   3. `service.sh` 额外把 staged 的 `resetprop-rs` 同步到
      `/data/adb/tricky_store/ta-enhanced/bin/`：v5.53.1 起 daemon 写属性改成 exec 这个
      **固定路径**（`rust/src/platform/props.rs` 的 `RP_PATH`），与我们自己的 staging
@@ -119,12 +123,30 @@ vbhash 提取功能由源码构建的 ta-enhanced 守护进程（`rust/src/vbhas
      上游的版本显示 / status 上报 / WebUI 元数据读的是这个路径，只放我们自己的备份目录
      会让版本号落到 crate 版本、状态任务拿不到元数据。
 
-- **2026-11-10（远程配置优先开关）**：service.sh 新增 $REMOTE_PRIO_OFF 门控 ——
-  文件 /data/adb/.xudc_secure/remote_priority_off **不存在**时（默认），每次开机把
-  security_patch.auto_update=true / security_patch.interval=7200 与
-  keybox.enabled=true / keybox.interval=180 钉住；用户显式关闭后这些值以 WebUI 配置
-  为准（日志写明"已由用户关闭"）。这是把"补丁/指纹/远程密钥逻辑优先于 TEE 引擎配置"
-  这条裁定落成可切换的事实，而不是散落在各脚本里的隐式约定。
+- **2026-11-10（远程配置优先开关；2026-12-17 修正）**：`service.sh` 的唯一门控是
+  `/data/adb/.xudc_secure/remote_priority_off`。文件**不存在**时（默认）
+  `REMOTE_PRIORITY=true`，每次开机把 `security_patch.auto_update=true` /
+  `security_patch.interval=7200` 钉住；文件存在时 `REMOTE_PRIORITY=false`，不再覆盖
+  WebUI 配置并记录日志。此前文档写的门控变量名与脚本实际读取的变量不一致（脚本读取
+  的变量从未定义），导致钉住逻辑不生效；现在 `REMOTE_PRIORITY` 从 marker 推导并在
+  使用前 `export`。keybox **不在**该开关内：`keybox.enabled` 默认 `false`，首次安装
+  （无 `config.toml`）时由 `service.sh` 写入 `keybox.enabled=false`，已有配置不覆盖
+  用户显式开启；运行期 `keybox::fetch()` 还会复核本次 boot 的 `.boot_gate` 与
+  `.keybox-user-managed`。
+
+- **2026-12-17（S-4：keybox 默认关闭 + 运行期复核 gate/用户自管）**：
+  1. `third_party/tricky-addon-enhanced/rust/src/config/mod.rs`：`KeyboxConfig::default().enabled`
+     由 `true` 改为 `false`（`interval` 仍为 300）；`config.toml` 不存在时 `Config::load`
+     返回该默认值，因此新装/未配置设备的 daemon 不会在开机后联网拉取 keybox。
+  2. `rust/src/keybox/mod.rs` + `keybox/sources.rs` + `daemon/tasks.rs`：`fetch()` 在
+     任何联网/写入前先拒绝 `.keybox-user-managed`，并复核真实 `/data/adb/ksu/.boot_gate`
+     的 `unlocked=1` 与 `boot_id=`（必须等于 `/proc/sys/kernel/random/boot_id`）；
+     缺失/不匹配/未解锁直接失败且不联网、不写 live。内置源均为 HTTPS，`custom_url`
+     仅接受 HTTPS；`KeyboxTask` 在 `wait_for_network` 前执行同一预检。
+  3. `service.sh`：`REMOTE_PRIORITY` 从真实 marker 推导并 `export`（marker 存在=false，
+     否则=true）；默认把 `security_patch.auto_update=true` / `security_patch.interval=7200`
+     钉住，marker 存在时以 WebUI 配置为准。首次启动（无 `config.toml`）写入
+     `keybox.enabled=false`，不覆盖已有用户配置；日志明确写明 keybox 拉取默认关闭。
 
 - **2026-11-10（keybox 健康度 + 防降级；本项目首次改动 vendor Rust 源码）**：
   1. `rust/src/keybox/validate.rs`：`KeyReport` 新增 `days_left`，`ValidationReport` 新增

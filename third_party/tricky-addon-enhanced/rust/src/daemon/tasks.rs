@@ -178,6 +178,13 @@ impl DaemonTask for KeyboxTask {
     fn interval_secs(&self, config: &Config) -> u32 { config.keybox.interval }
 
     fn run(&mut self, config: &Config, _manager: Option<&str>) -> Result<(), TaskBackoff> {
+        // Re-check ownership and the real boot gate before any network probe
+        // (`wait_for_network` pings). `keybox::fetch()` repeats the check right
+        // before downloading/writing, so a marker created mid-task still wins.
+        if let Err(e) = crate::keybox::fetch_policy_check() {
+            tracing::warn!("keybox task skipped: {e}");
+            return Ok(());
+        }
         if !self.boot_done {
             if !wait_for_network(7) {
                 if Path::new("/data/adb/tricky_store/keybox.xml").exists() {
@@ -198,6 +205,11 @@ impl DaemonTask for KeyboxTask {
                         return Ok(());
                     }
                     Err(e) => {
+                        if crate::keybox::fetch_policy_check().is_err() {
+                            tracing::warn!("boot keybox attempt {attempt} skipped: {e}");
+                            self.boot_done = true;
+                            return Ok(());
+                        }
                         tracing::warn!("boot keybox attempt {attempt} failed: {e}");
                         if attempt < config.keybox.boot_retries {
                             std::thread::sleep(std::time::Duration::from_secs(config.keybox.retry_delay as u64));
@@ -272,4 +284,3 @@ impl DaemonTask for SecurityPatchTask {
         Ok(())
     }
 }
-
