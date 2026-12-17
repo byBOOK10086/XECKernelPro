@@ -193,6 +193,21 @@ int main(void)
         assert_allowed(10001, argv);
     }
     {
+        const char *const argv[] = {"su", "-l", "-c", "/system/bin/pm list", NULL};
+        assert_allowed(10001, argv);
+    }
+    {
+        /* -p/--preserve-environment would keep a caller-controlled PATH in the
+         * root shell, so it is not a safe flag for restricted uids. */
+        const char *const argv[] = {"su", "-p", "-c", "/system/bin/pm list", NULL};
+        assert_denied(10001, argv);
+    }
+    {
+        const char *const argv[] = {
+            "su", "--preserve-environment", "-c", "/system/bin/pm list", NULL};
+        assert_denied(10001, argv);
+    }
+    {
         /* An explicit shell is accepted only when it is xudc's safe default. */
         const char *const argv[] = {"su", "-s", "/system/bin/sh", "-c", "/system/bin/pm list", NULL};
         assert_allowed(10001, argv);

@@ -213,12 +213,17 @@ static int scan_command_arg(const char __user *src, char *token, u32 token_size)
 /* Flags that do not alter which program xudc executes or under which identity
  * / SELinux context it runs. Non-default -s/--shell and -Z/--context are
  * rejected: `su -s /allowed/cmd 0 /data/local/tmp/evil` executes evil directly
- * with the whitelisted path appearing only in the shell option. */
+ * with the whitelisted path appearing only in the shell option.
+ *
+ * -p/--preserve-environment is deliberately NOT safe: it would keep the
+ * caller's environment (including a caller-controlled PATH) in the root
+ * shell, so a basename rule could resolve to a different binary. su.rs now
+ * clears the environment and sets a fixed minimal PATH by default. */
 static bool exec_policy_flag_is_safe(const char *arg)
 {
     static const char *const safe_flags[] = {
-        "-M", "--mount-master", "-mm", "-p", "--preserve-environment", "-l", "--login",
-        "-W", "--no-wrapper", "--ksu-no-new-privs",
+        "-M", "--mount-master", "-mm", "-l", "--login", "-W", "--no-wrapper",
+        "--ksu-no-new-privs",
     };
     u32 i;
 
@@ -234,8 +239,9 @@ static bool exec_policy_flag_is_safe(const char *arg)
  *  - A rule containing '/' must be an absolute path and the token must be
  *    byte-identical: no basename fallback, no relative path, no normalisation.
  *  - A rule without '/' is a PATH-style name: the token's basename must match.
- *    The kernel cannot constrain the caller-controlled PATH xudc's shell uses,
- *    so such rules do not pin a directory; absolute-path rules are preferred.
+ *    su.rs runs the shell with a fixed minimal PATH (not the caller's), but a
+ *    basename rule still does not pin a directory, so absolute-path rules are
+ *    preferred.
  */
 static bool token_matches(const char *cmd, const char *rule)
 {

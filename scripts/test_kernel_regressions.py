@@ -213,6 +213,72 @@ def assert_bootstate_early_window_wiring() -> None:
     assert "spawn_sync_after_boot" in init
 
 
+def assert_exec_policy_and_su_env_hardening() -> None:
+    """M-2/L-2: restricted su must not preserve caller env/PATH; boot replay
+    must push persisted policies before the UI is opened, and failed pushes
+    must not be persisted or shown as applied."""
+    kernel = (ROOT / "kernel/policy/exec_policy.c").read_text(encoding="utf-8")
+    safe = re.search(r"safe_flags\[\]\s*=\s*\{(.*?)\};", kernel, re.S)
+    assert safe, "exec_policy safe_flags array not found"
+    assert '"-p"' not in safe.group(1), "-p must not be a safe flag for restricted su"
+    assert '"--preserve-environment"' not in safe.group(1), (
+        "--preserve-environment must not be a safe flag for restricted su"
+    )
+    header = (ROOT / "kernel/policy/exec_policy.h").read_text(encoding="utf-8")
+    assert "absolute path" in header and "basename" in header, (
+        "exec_policy.h must document the absolute-path vs basename matching rule"
+    )
+
+    su = (ROOT / "userspace/ksud/src/su.rs").read_text(encoding="utf-8")
+    assert "\n        command.env_clear();\n" in su, "su.rs must call command.env_clear()"
+    assert "// command = command.env_clear();" not in su, "env_clear must not be commented out"
+    assert 'const SAFE_PATH: &str = "/system/bin:/system/xbin:/data/adb/ksu/bin:/data/adb/xudc/bin";' in su
+    assert 'command.env("PATH", SAFE_PATH);' in su
+    # grant_root execs sh directly: it must clean the environment too.
+    grant = su[su.index("pub fn grant_root") : su.index("fn print_usage")]
+    assert "command.env_clear();" in grant and 'command.env("PATH", SAFE_PATH);' in grant
+
+    manager = ROOT / "manager/app/src/main/java"
+    boot_replay = (manager / "me/weishu/kernelsu/privilege/BootReplay.kt").read_text(encoding="utf-8")
+    assert "ExecPolicyStore.pushAll" in boot_replay and "UtsSpoofStore.pushAll" in boot_replay
+    assert "goAsync()" in boot_replay, "BootReplay must keep the receiver alive with goAsync()"
+    assert "newSingleThreadExecutor" in boot_replay, "BootReplay must run off the receiver main thread"
+
+    boot = (manager / "me/weishu/kernelsu/magica/BootCompletedReceiver.java").read_text(encoding="utf-8")
+    assert "BootReplay.replayFromReceiver(this, context)" in boot
+    assert boot.index("BootReplay.replayFromReceiver") < boot.index("boolean autoJailbreak"), (
+        "USER_UNLOCKED replay must happen before the auto_jailbreak early return"
+    )
+    receiver = (manager / "com/xecpro/kernel/XecBootReceiver.kt").read_text(encoding="utf-8")
+    assert "Intent.ACTION_USER_UNLOCKED" in receiver and "Intent.ACTION_MY_PACKAGE_REPLACED" in receiver
+    assert "BootReplay.replayFromReceiver(this, context)" in receiver
+
+    for name in ("ExecPolicyStore.kt", "UtsSpoofStore.kt"):
+        source = (manager / "me/weishu/kernelsu/privilege" / name).read_text(encoding="utf-8")
+        set_start = source.index("fun set(")
+        set_end = source.index("fun get(", set_start)
+        body = source[set_start:set_end]
+        assert "if (!push(" in body, f"{name}.set must push to the kernel first"
+        assert body.index("if (!push(") < body.index("prefs(context).edit()"), (
+            f"{name}.set must only persist prefs after the kernel accepted the push"
+        )
+
+    screen = (
+        manager / "me/weishu/kernelsu/ui/screen/appprofile/AppProfileScreen.kt"
+    ).read_text(encoding="utf-8")
+    assert "else if (!ExecPolicyStore.set(" in screen, "UI must only apply state on ExecPolicyStore.set success"
+    assert "else if (!UtsSpoofStore.set(" in screen, "UI must only apply state on UtsSpoofStore.set success"
+    miuix = (
+        manager / "me/weishu/kernelsu/ui/screen/appprofile/AppProfileMiuix.kt"
+    ).read_text(encoding="utf-8")
+    assert "绝对路径" in miuix and "basename" in miuix, "AppProfileMiuix must document the matching rule"
+
+    strings_en = (ROOT / "manager/app/src/main/res/values/strings.xml").read_text(encoding="utf-8")
+    strings_zh = (ROOT / "manager/app/src/main/res/values-zh-rCN/strings.xml").read_text(encoding="utf-8")
+    assert "absolute path" in strings_en and "basename" in strings_en
+    assert "绝对路径" in strings_zh and "basename" in strings_zh
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--sanitize", action="store_true", help="Enable ASan and UBSan (Linux CI)")
@@ -224,6 +290,7 @@ def main() -> None:
     assert_sucompat_failure_wiring()
     assert_late_load_selinux_hide_wiring()
     assert_bootstate_early_window_wiring()
+    assert_exec_policy_and_su_env_hardening()
     with tempfile.TemporaryDirectory(prefix="xec-kernel-regressions-") as directory:
         out = Path(directory)
         for case, functions in CASES.items():

@@ -3,10 +3,12 @@
  * XECKernelPro extension: capability-level restricted su authorization.
  *
  * A restricted uid may only obtain root through `su -c <command>` when the
- * command (first token, basename match) is on its whitelist. The GRANT_ROOT
- * ioctl path is denied outright for restricted uids, and an interactive su
- * (no command) is denied as well — an arbitrary shell would bypass the
- * whitelist by construction.
+ * command's first token is on its whitelist: rules containing '/' must match
+ * the absolute path byte-for-byte; rules without '/' match the basename
+ * (PATH-style, resolved with su.rs's fixed minimal PATH). Absolute-path rules
+ * are preferred. The GRANT_ROOT ioctl path is denied outright for restricted
+ * uids, and an interactive su (no command) is denied as well — an arbitrary
+ * shell would bypass the whitelist by construction.
  */
 #ifndef __KSU_H_EXEC_POLICY
 #define __KSU_H_EXEC_POLICY
