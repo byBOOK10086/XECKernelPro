@@ -20,6 +20,9 @@ const HMA_ZIP: &[u8] = include_bytes!("../bundled-modules/hma_oss_zygisk.zip");
 const BOOT_READY: &str = "/data/adb/ksu/kmi-modules/.boot-ready";
 const MANAGER_READY: &str = "/data/adb/ksu/kmi-modules/.manager-ready";
 const APP_PENDING: &str = ".xec-manager-pending";
+/// Marker written next to our bundled ReZygisk's `disable` file so we know the
+/// yield was ours (an external loader is enabled) and can re-enable it later.
+const YIELD_MARKER: &str = ".xec-yielded-zygisk";
 const HMA_PACKAGE: &str = "org.frknkrc44.hma_oss";
 const KNOWN_OTHER_LOADERS: &[&str] = &[
     "zygisksu",
@@ -61,6 +64,8 @@ fn has_other_loader() -> Result<bool> {
             let entry = entry?;
             if entry.file_name() != REZYGISK
                 && entry.path().is_dir()
+                && !entry.path().join(defs::DISABLE_FILE_NAME).exists()
+                && !entry.path().join(defs::REMOVE_FILE_NAME).exists()
                 && (KNOWN_OTHER_LOADERS
                     .iter()
                     .any(|id| entry.file_name() == *id)
@@ -71,6 +76,44 @@ fn has_other_loader() -> Result<bool> {
         }
     }
     Ok(false)
+}
+
+fn rezygisk_dir() -> std::path::PathBuf {
+    Path::new(defs::MODULE_DIR).join(REZYGISK)
+}
+
+/// Every boot, arbitrate between the bundled ReZygisk and an external Zygisk
+/// loader the user flashed (Zygisk Next, etc.). Two monitors cannot both
+/// `PTRACE_SEIZE(init)`; the later one writes "Multiple Zygisks functioning".
+///
+/// - External loader enabled → write our `disable` (with a marker, so the
+///   user's own disable is never touched) and let the external loader own
+///   Zygote. HMA-OSS then stays on the external loader too.
+/// - No external loader enabled → clear our marker/`disable` so the bundled
+///   ReZygisk runs again (and re-arm the install if the module dir vanished).
+fn reconcile_zygisk_loader(state: &Path) -> Result<()> {
+    let external = has_other_loader()?;
+    let dir = rezygisk_dir();
+    let marker = dir.join(YIELD_MARKER);
+    let disable = dir.join(defs::DISABLE_FILE_NAME);
+    if external {
+        if !missing(&dir)? {
+            fs::write(&marker, b"1\n")?;
+            fs::write(&disable, b"")?;
+            info!("KMI bundle: external Zygisk loader enabled; bundled ReZygisk yields");
+        }
+    } else if marker.exists() {
+        let _ = fs::remove_file(&disable);
+        let _ = fs::remove_file(&marker);
+        info!("KMI bundle: no external Zygisk loader; bundled ReZygisk re-enabled");
+    }
+    if !external && missing(&dir)? && !missing(&state.join(REZYGISK))? {
+        // The module directory vanished (removed at some point) while no other
+        // loader took its place: re-arm the one-time install so the bundled
+        // Zygisk is available again.
+        let _ = fs::remove_file(state.join(REZYGISK));
+    }
+    Ok(())
 }
 
 fn is_enabled(path: &Path) -> bool {
@@ -222,6 +265,7 @@ fn install_once(state: &Path, id: &str, prepare: impl FnOnce(&Path) -> Result<()
 /// Runs under the existing module mutation lock, before policies and scripts.
 pub fn prepare_first_boot() -> Result<()> {
     let state = Path::new(defs::WORKING_DIR).join("kmi-modules");
+    reconcile_zygisk_loader(&state)?;
     if !missing(&state.join(REZYGISK))? && !missing(&state.join(HMA))? {
         return Ok(());
     }

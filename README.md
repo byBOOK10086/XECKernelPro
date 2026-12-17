@@ -53,7 +53,7 @@ XECKernel Ultra is an independently maintained fork of [KernelSU](https://github
 | `android16-6.12` | ✅ | ✅ |
 | `android17-6.18` | ✅ | — |
 
-There is no `android17-6.18` GKI image yet: susfs4ksu publishes no `gki-android17-6.18` branch, so that kernel is served by the LKM (or by late-load) instead of a full kernel image. The shipped manager APK is `arm64-v8a`; `x86_64` payloads are still built for emulator use.
+There is no `android17-6.18` GKI image yet: susfs4ksu publishes no `gki-android17-6.18` branch, so that kernel is served by the LKM (or by late-load) instead of a full kernel image. `android17-6.18` is built per KMI generation — `android17-6.18-kg5` and `android17-6.18-kg6` — because the two kernel families differ in `task_struct` / `selinux_state` layout; ksud and the manager read the generation from the kernel release string. The shipped manager APK is `arm64-v8a`; `x86_64` payloads are still built for emulator use.
 
 ## Screenshots
 
@@ -64,13 +64,13 @@ The previous screenshots were taken from build 31413 and no longer match the cur
 | Route | Fits | How it works |
 |---|---|---|
 | **GKI kernel with root built in** | GKI 2.0 devices, kernel 5.10 – 6.12 (7 GKI images) | Flash the AnyKernel3 zip from a custom recovery or from the manager. It replaces the kernel only and keeps your ramdisk; `CONFIG_KSU` and SUSFS are compiled in. Back up `boot` first. |
-| **LKM — `kernelsu.ko`** | GKI 2.0 devices that keep their kernel | The manager patches the boot partition (`init_boot` where the device has one) with the `kernelsu.ko` matching your KMI (8 available), and also accepts a local LKM file you supply. When boot cannot be touched at all, the Privilege page late-loads the same module through a temporary root shell instead of flashing. |
+| **LKM — `kernelsu.ko`** | GKI 2.0 devices that keep their kernel | The manager patches the boot partition (`init_boot` where the device has one) with the `kernelsu.ko` matching your KMI (9 builds across 8 KMIs; `android17-6.18` is split into `-kg5` / `-kg6`), and also accepts a local LKM file you supply. When boot cannot be touched at all, the Privilege page late-loads the same module through a temporary root shell instead of flashing. |
 | **KernelPatch** | non-GKI kernels below 5.10 | The manager patches a boot image with KPatch-Next 0.13.5-2 (`kptools` + `kpimg`); you flash the result yourself with fastboot or a recovery. The manager only produces the image — module loading stays on the KernelSU side. |
 | **Magisk mount state** | non-GKI kernels below 5.10 with no KSU driver | The manager drives Magisk's official `boot_patch.sh`. After flashing, root, modules and Zygisk come from Magisk, and the manager works as its front-end. Step-by-step guide: [`docs/mount-state-root-guide.md`](docs/mount-state-root-guide.md). |
 
 ## Download
 
-- **GitHub Releases** — [latest release](https://github.com/byBOOK10086/XECKernelPro/releases/latest): manager APK, eight `kernelsu.ko`, `xudc`, `ksuinit`, and the externally distributed module zips.
+- **GitHub Releases** — [latest release](https://github.com/byBOOK10086/XECKernelPro/releases/latest): manager APK, nine `kernelsu.ko` builds, `xudc`, `ksuinit`, and the externally distributed module zips.
 - **Website** — [42.193.123.248](http://42.193.123.248/): China-friendly mirror of the same artifacts, plus the GKI AnyKernel3 builds.
 - **In-app updates** — the manager reads the project server's `/apk/version.json` instead of the GitHub API, so checking for updates does not require GitHub to be reachable.
 
@@ -100,7 +100,7 @@ cp userspace/ksud/target/aarch64-linux-android/release/xudc \
 cd manager && ./gradlew :app:assembleDebug
 ```
 
-CI (`.github/workflows/build-xecpro.yml`) builds the eight `kernelsu.ko`, the SUSFS loadable module, `xudc`, `ksuinit`, `xecinit` and the manager, then repacks and signs with the brand key. Debug builds are debuggable and signed with the same key — use them on test devices only.
+CI (`.github/workflows/build-xecpro.yml`) builds the nine `kernelsu.ko` builds (the SUSFS loadable module is built per KMI generation too), `xudc`, `ksuinit`, `xecinit` and the manager, then repacks and signs with the brand key. Debug builds are debuggable and signed with the same key — use them on test devices only.
 
 ## Detection, Play Integrity, and what we do not claim
 

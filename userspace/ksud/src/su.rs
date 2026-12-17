@@ -27,12 +27,83 @@ use rustix::{
 /// aliases and `/data/adb/xudc/bin` for the daemon's bin directory.
 const SAFE_PATH: &str = "/system/bin:/system/xbin:/data/adb/ksu/bin:/data/adb/xudc/bin";
 
+/// Android runtime variables that `app_process`-based tools (`svc`, `am`,
+/// `cmd`, `input`) need. `root_shell()` clears the caller-controlled
+/// environment (L-2), so these platform values are captured once from init's
+/// environment at post-fs-data and restored from a root-only file instead of
+/// being inherited from the caller.
+const RUNTIME_ENV_KEYS: &[&str] = &[
+    "ANDROID_ROOT",
+    "ANDROID_DATA",
+    "ANDROID_ART_ROOT",
+    "ANDROID_I18N_ROOT",
+    "ANDROID_TZDATA_ROOT",
+    "ANDROID_STORAGE",
+    "ANDROID_ASSETS",
+    "EXTERNAL_STORAGE",
+    "DOWNLOAD_CACHE",
+    "BOOTCLASSPATH",
+    "DEX2OATBOOTCLASSPATH",
+    "SYSTEMSERVERCLASSPATH",
+    "STANDALONE_SYSTEMSERVER_JARS",
+];
+
+fn runtime_env_path() -> PathBuf {
+    PathBuf::from(defs::WORKING_DIR).join(".runtime_env")
+}
+
+/// Snapshot the trusted Android runtime environment from the boot-time
+/// (init-started) process environment into a root-only file.
+pub fn capture_runtime_env() {
+    let mut body = String::new();
+    for key in RUNTIME_ENV_KEYS {
+        if let std::result::Result::Ok(value) = env::var(key)
+            && !value.is_empty()
+            && !value.contains('\n')
+        {
+            body.push_str(key);
+            body.push('=');
+            body.push_str(&value);
+            body.push('\n');
+        }
+    }
+    if body.is_empty() {
+        return;
+    }
+    let path = runtime_env_path();
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    if let Err(error) = std::fs::write(&path, body) {
+        log::warn!("runtime env snapshot failed: {error}");
+        return;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600));
+    }
+}
+
+/// Re-apply the boot-time runtime environment after `env_clear()`.
+fn apply_runtime_env(command: &mut Command) {
+    let Ok(text) = std::fs::read_to_string(runtime_env_path()) else {
+        return;
+    };
+    for line in text.lines() {
+        let Some((key, value)) = line.split_once('=') else {
+            continue;
+        };
+        if RUNTIME_ENV_KEYS.contains(&key) && !value.is_empty() {
+            command.env(key, value);
+        }
+    }
+}
+
 pub fn grant_root(global_mnt: bool) -> Result<()> {
     crate::ksucalls::grant_root()?;
 
     let mut command = Command::new("sh");
-    command.env_clear();
-    command.env("PATH", SAFE_PATH);
     let command = unsafe {
         command.pre_exec(move || {
             if global_mnt {
@@ -41,6 +112,13 @@ pub fn grant_root(global_mnt: bool) -> Result<()> {
             Result::Ok(())
         })
     };
+    // Manager root shell (`xudc debug su`): libsu starts `app_process` from it
+    // (RootServerMain / KsuService), so the caller's Android runtime
+    // environment (BOOTCLASSPATH, ANDROID_ROOT, ...) must stay inherited.
+    // KSU_IOCTL_GRANT_ROOT is only reachable for allowlisted callers (the
+    // kernel rejects restricted uids), so L-2's hardened `su -c` environment
+    // is unaffected.
+    add_path_to_env(defs::BINARY_DIR)?;
     Err(command.exec().into())
 }
 
@@ -310,6 +388,9 @@ pub fn root_shell() -> Result<()> {
         // caller-controlled LD_PRELOAD, PATH, BASH_ENV/ENV, etc.
         command.env_clear();
         command.env("PATH", SAFE_PATH);
+        // ...but `svc` / `am` / `cmd` / `input` are app_process tools and need
+        // the platform runtime environment; restore the trusted boot snapshot.
+        apply_runtime_env(&mut command);
 
         let pw = unsafe { libc::getpwuid(uid).as_ref() };
 

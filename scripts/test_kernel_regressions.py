@@ -234,9 +234,19 @@ def assert_exec_policy_and_su_env_hardening() -> None:
     assert "// command = command.env_clear();" not in su, "env_clear must not be commented out"
     assert 'const SAFE_PATH: &str = "/system/bin:/system/xbin:/data/adb/ksu/bin:/data/adb/xudc/bin";' in su
     assert 'command.env("PATH", SAFE_PATH);' in su
-    # grant_root execs sh directly: it must clean the environment too.
+    # su -c clears the caller environment, then restores the trusted Android
+    # runtime snapshot (BOOTCLASSPATH etc.) so svc/am/cmd keep working.
+    shell = su[su.index("fn root_shell") : su.index("fn print_usage") if su.index("fn print_usage") > su.index("fn root_shell") else len(su)]
+    assert "command.env_clear();" in shell, "root_shell must clear the caller environment"
+    assert "apply_runtime_env(&mut command);" in shell, "root_shell must restore the runtime env snapshot"
+    assert "capture_runtime_env" in su and "RUNTIME_ENV_KEYS" in su
+    # grant_root execs sh directly for the Manager root shell (libsu starts
+    # app_process from it): it must keep the caller's runtime environment.
     grant = su[su.index("pub fn grant_root") : su.index("fn print_usage")]
-    assert "command.env_clear();" in grant and 'command.env("PATH", SAFE_PATH);' in grant
+    assert "command.env_clear();" not in grant, "grant_root must not clear the manager runtime env"
+    assert "add_path_to_env(defs::BINARY_DIR)?;" in grant
+    init_event = (ROOT / "userspace/ksud/src/init_event.rs").read_text(encoding="utf-8")
+    assert "crate::su::capture_runtime_env();" in init_event
 
     manager = ROOT / "manager/app/src/main/java"
     boot_replay = (manager / "me/weishu/kernelsu/privilege/BootReplay.kt").read_text(encoding="utf-8")

@@ -25,6 +25,8 @@ pub fn post_fs_data() -> Result<bool> {
     // before every early return so a stale unlocked verdict can never survive
     // into a boot that skipped this function.
     crate::boot_gate::capture();
+    // Remember init's Android runtime environment for `su -c` (see su.rs).
+    crate::su::capture_runtime_env();
 
     // Resolve a pending direct-flash transaction before any module, SELinux, or
     // SUSFS work can run. A successful rollback owns this boot and must return
@@ -129,7 +131,6 @@ pub fn post_fs_data() -> Result<bool> {
 
     #[cfg(kmi_module_bundle)]
     if !mount_state
-        && ksucalls::is_lkm()
         && !ksucalls::is_late_load()
         && let Err(e) = crate::kmi_modules::prepare_first_boot()
     {
@@ -238,7 +239,7 @@ pub fn post_fs_data() -> Result<bool> {
     std::env::set_current_dir("/").with_context(|| "failed to chdir to /")?;
 
     #[cfg(kmi_module_bundle)]
-    if !mount_state && ksucalls::is_lkm() && !ksucalls::is_late_load() {
+    if !mount_state && !ksucalls::is_late_load() {
         crate::kmi_modules::mark_boot_ready();
     }
 
@@ -484,7 +485,7 @@ fn run_boot_completed(commit_boot_txn: bool, lifecycle: &Lifecycle) -> Result<bo
     })?;
 
     #[cfg(kmi_module_bundle)]
-    if install_kmi_manager && ksucalls::is_lkm() && !ksucalls::is_late_load() {
+    if install_kmi_manager && !ksucalls::is_late_load() {
         crate::kmi_modules::on_boot_completed();
     }
     // Leave finalization retryable after a failed transaction commit. The

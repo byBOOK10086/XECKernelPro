@@ -53,7 +53,7 @@ XECKernel Ultra 是 [KernelSU](https://github.com/tiann/KernelSU) 的独立维�
 | `android16-6.12` | ✅ | ✅ |
 | `android17-6.18` | ✅ | — |
 
-`android17-6.18` 暂时没有 GKI 镜像：susfs4ksu 没有 `gki-android17-6.18` 分支，所以这条内核走 LKM（或晚加载）而不是整颗内核镜像。发布的管理器 APK 只有 `arm64-v8a`；`x86_64` 载荷仍会构建，供模拟器使用。
+`android17-6.18` 暂时没有 GKI 镜像：susfs4ksu 没有 `gki-android17-6.18` 分支，所以这条内核走 LKM（或晚加载）而不是整颗内核镜像。`android17-6.18` 按 KMI generation 分两份构建 —— `android17-6.18-kg5` 与 `android17-6.18-kg6` —— 两代内核的 `task_struct` / `selinux_state` 布局不同；ksud 与管理器会从内核版本串里解析 generation 并选对应模块。发布的管理器 APK 只有 `arm64-v8a`；`x86_64` 载荷仍会构建，供模拟器使用。
 
 ## 截图
 
@@ -64,7 +64,7 @@ XECKernel Ultra 是 [KernelSU](https://github.com/tiann/KernelSU) 的独立维�
 | 路线 | 适合 | 怎么走 |
 |---|---|---|
 | **GKI 内核（内置 Root）** | GKI 2.0 设备，内核 5.10 – 6.12（7 个 GKI 镜像） | 用第三方 Recovery 或管理器刷 AnyKernel3 卡刷包；只替换内核、保留原 ramdisk，`CONFIG_KSU` 与 SUSFS 已编译进去。刷前先备份 `boot`。 |
-| **LKM —— `kernelsu.ko`** | 想保留原内核的 GKI 2.0 设备 | 管理器用与你 KMI 匹配的 `kernelsu.ko`（共 8 个）修补 boot 分区（设备有 `init_boot` 就修它），也支持自备 LKM 文件。boot 完全不能动时，提权页会用临时 root shell 晚加载同一份模块，不刷分区。 |
+| **LKM —— `kernelsu.ko`** | 想保留原内核的 GKI 2.0 设备 | 管理器用与你 KMI 匹配的 `kernelsu.ko`（8 个 KMI 共 9 份构建，`android17-6.18` 分 `-kg5` / `-kg6`）修补 boot 分区（设备有 `init_boot` 就修它），也支持自备 LKM 文件。boot 完全不能动时，提权页会用临时 root shell 晚加载同一份模块，不刷分区。 |
 | **KernelPatch** | 5.10 以下的非 GKI 内核 | 管理器用 KPatch-Next 0.13.5-2（`kptools` + `kpimg`）把镜像打好补丁，产物由你自己用 fastboot 或 Recovery 刷入。管理器只负责出镜像，模块加载仍在 KernelSU 这一侧。 |
 | **Magisk 挂载态** | 5.10 以下、没有 KSU 驱动的非 GKI 内核 | 管理器驱动 Magisk 官方的 `boot_patch.sh`。刷完之后 root、模块、Zygisk 都由 Magisk 提供，管理器只是它的前端。分步说明见 [`docs/mount-state-root-guide.md`](docs/mount-state-root-guide.md)。 |
 
