@@ -87,7 +87,7 @@ pub fn capture_runtime_env() {
 
 /// Re-apply the boot-time runtime environment after `env_clear()`.
 fn apply_runtime_env(command: &mut Command) {
-    let Ok(text) = std::fs::read_to_string(runtime_env_path()) else {
+    let std::result::Result::Ok(text) = std::fs::read_to_string(runtime_env_path()) else {
         return;
     };
     for line in text.lines() {
