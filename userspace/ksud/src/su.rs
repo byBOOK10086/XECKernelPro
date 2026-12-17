@@ -329,10 +329,12 @@ pub fn root_shell() -> Result<()> {
 
         // TERM is the only terminal hint we pass through; it is not a
         // security-sensitive variable.
-        if let Ok(term) = env::var("TERM") {
-            if !term.is_empty() {
-                command.env("TERM", term);
-            }
+        // `Ok` is imported from anyhow (a constructor fn), so spell the std
+        // result variant out here: a fn call is not a pattern (CI E0532).
+        if let std::result::Result::Ok(term) = env::var("TERM")
+            && !term.is_empty()
+        {
+            command.env("TERM", term);
         }
     }
 
