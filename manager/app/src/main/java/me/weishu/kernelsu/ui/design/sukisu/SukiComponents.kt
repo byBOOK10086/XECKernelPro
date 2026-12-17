@@ -429,8 +429,11 @@ fun SukiNavBar(
     ) {
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
             val slotWidth = maxWidth / tabs.size
+            // 用实际 tabs 里的下标，不要用 enum ordinal：无 root 时 tabs 只有
+            // [Device, Settings] 两项，ordinal=3 的 Settings 会把药丸推出栏外。
+            val selectedIndex = tabs.indexOf(selected).coerceAtLeast(0)
             val position by animateFloatAsState(
-                targetValue = selected.ordinal.toFloat(),
+                targetValue = selectedIndex.toFloat(),
                 animationSpec = sukiSpec(SukiDuration.medium, SukiEasing.emphasized),
                 label = "sukiNavIndicator",
             )

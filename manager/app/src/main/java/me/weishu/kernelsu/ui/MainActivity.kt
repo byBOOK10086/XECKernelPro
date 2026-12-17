@@ -151,6 +151,7 @@ import me.weishu.kernelsu.ui.theme.LocalEnableFloatingBottomBarBlur
 import me.weishu.kernelsu.ui.theme.LocalEnableNavigationBadge
 import me.weishu.kernelsu.ui.util.getSuperuserCount
 import me.weishu.kernelsu.ui.util.install
+import me.weishu.kernelsu.ui.util.KsuCli
 import me.weishu.kernelsu.ui.util.rememberBlurBackdrop
 import me.weishu.kernelsu.ui.util.rememberContentReady
 import me.weishu.kernelsu.ui.util.WallpaperStore
@@ -740,7 +741,18 @@ fun MainScreen(
     val context = LocalContext.current
     val uiLayer by remember(context) { UiLayerStore.state(context) }.collectAsStateWithLifecycle()
     val enableFloatingBottomBar = LocalEnableFloatingBottomBar.current
-    val isFullFeatured = Natives.isFullFeatured() || BuildConfig.PREVIEW_UNLOCK_ALL
+    // Root 探测在冷启动首帧还没落定（主线程拿不到 root shell）：直接取
+    // Natives.isFullFeatured() 会得到 false，底部导航只剩「设备 / 设置」两项，
+    // 直到切页触发重组才补出超级用户和模块。订阅探测状态流后，后台探到 root
+    // 会立刻重组；探测落定前保持乐观（按 manager/UAPI 匹配），避免"先 2 项再弹"。
+    val rootReady by KsuCli.rootReady.collectAsStateWithLifecycle()
+    val probeSettled by KsuCli.probeSettled.collectAsStateWithLifecycle()
+    val isFullFeatured = remember(rootReady, probeSettled) {
+        BuildConfig.PREVIEW_UNLOCK_ALL ||
+            Natives.isFullFeatured() ||
+            (!probeSettled && Natives.isManager &&
+                Natives.kernelUAPIVersion == Natives.managerUAPIVersion)
+    }
     val useNavigationRail = useNavigationRail(enableFloatingBottomBar) && isFullFeatured
     // 无 root / 驱动未应答时隐藏超级用户与模块两页；已保存的 1/2 页码不能
     // 让首屏落在不可达的页面里。

@@ -338,9 +338,9 @@ XEC Project Team
     <string name="module_undo_uninstall_failed">Failed to undo uninstall: %s</string>
     <string name="group_contains_apps">Contains %d apps</string>
     <string name="settings_ui_mode">Interface style</string>
-    <string name="settings_ui_mode_summary">SukiSU Nova is experimental: only Home, Settings and the bottom dock use the new layer. SuperUser, Modules and all secondary pages stay on MiuiX.</string>
+    <string name="settings_ui_mode_summary">nova is experimental: only Home, Settings and the bottom dock use the new layer. SuperUser, Modules and all secondary pages stay on MiuiX.</string>
     <string name="settings_miuix" translatable="false">MiuiX</string>
-    <string name="settings_suki">SukiSU Nova (experimental: Home / Settings / Dock)</string>
+    <string name="settings_suki">nova (experimental: Home / Settings / Dock)</string>
     <string name="settings_keybox_issue">Keybox 签发</string>
     <string name="settings_keybox_issue_summary">Fetch a cloud keybox and write it after validation and the two gates.</string>
     <string name="keybox_web_status_title">Current status</string>
@@ -1197,8 +1197,8 @@ See the log below for details.</string>
     <string name="ext_modules_tee_summary">Installs the TEE engine module used by the kernel module for key handling. Built and distributed together with the manager.</string>
     <string name="ext_modules_ta_title">TA enhancement</string>
     <string name="ext_modules_ta_summary">Installs the trusted-application enhancement module used together with the TEE engine. Built and distributed together with the manager.</string>
-    <string name="ext_modules_zygisk_title">Zygisk (ReZygisk)</string>
-    <string name="ext_modules_zygisk_summary">ReZygisk is a Zygisk implementation maintained by its own authors. It is third-party software licensed AGPL-3.0-or-later and is not distributed by this app. The button opens its upstream releases page in your browser.</string>
+    <string name="ext_modules_zygisk_title">Zygisk (bundled ReZygisk)</string>
+    <string name="ext_modules_zygisk_summary">The bundled ReZygisk is installed automatically on first boot to /data/adb/modules/rezygisk for Zygisk modules such as Vector. If you flash another Zygisk (Zygisk Next, etc.), the bundled one yields (disables itself) so only one Zygisk traces Zygote; removing the external Zygisk restores it on the next boot.</string>
     <string name="ext_modules_source_own">Built and distributed by this project (GPL-3.0)</string>
     <string name="ext_modules_source_third_party">Third-party - AGPL-3.0-or-later - maintained by its authors - not distributed by this app</string>
     <string name="ext_modules_download_and_install">Download and install</string>
