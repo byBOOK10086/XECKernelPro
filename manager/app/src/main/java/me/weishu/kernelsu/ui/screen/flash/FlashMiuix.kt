@@ -26,7 +26,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
-import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Modifier
@@ -54,6 +54,7 @@ import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.SmallTopAppBar
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.blur.LayerBackdrop
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.icon.MiuixIcons
@@ -91,6 +92,7 @@ fun FlashScreenMiuix(
                     onSave = actions.onSaveLog,
                     backdrop = backdrop,
                     barColor = barColor,
+                    patchOnly = state.patchOnly,
                 )
             },
             floatingActionButton = {
@@ -135,7 +137,7 @@ fun FlashScreenMiuix(
                                 InfiniteProgressIndicator(color = colorScheme.onPrimary)
                             } else {
                                 Icon(
-                                    if (isRebootAction) Icons.Rounded.Refresh else Icons.Rounded.Close,
+                                    if (isRebootAction) Icons.Rounded.PowerSettingsNew else Icons.Rounded.Close,
                                     stringResource(if (isRebootAction) state.rebootLabelRes else R.string.close),
                                     Modifier.size(40.dp),
                                     tint = colorScheme.onPrimary
@@ -181,6 +183,27 @@ fun FlashScreenMiuix(
                         fontSize = 13.sp,
                         fontFamily = FontFamily.Monospace,
                     )
+                    if (state.flashingStatus == FlashingStatus.SUCCESS && state.showRebootAction) {
+                        // 成功页要有**带文字**的重启入口：之前只有一个无文字的图标 FAB
+                        // （Refresh 图标），用户以为"没有重启选项"（2026-12-18 bugreport）。
+                        Spacer(Modifier.height(12.dp))
+                        TextButton(
+                            onClick = { if (!state.actionInProgress) actions.onReboot() },
+                            text = stringResource(state.rebootLabelRes),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp),
+                        )
+                    }
+                    if (state.flashingStatus == FlashingStatus.SUCCESS && state.patchOnly) {
+                        Spacer(Modifier.height(12.dp))
+                        Text(
+                            text = stringResource(R.string.patch_success_hint),
+                            color = Xc.colors.textSecondary,
+                            fontSize = 13.sp,
+                            modifier = Modifier.padding(horizontal = 20.dp),
+                        )
+                    }
                     Spacer(
                         Modifier.height(
                             12.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() +
@@ -209,13 +232,14 @@ private fun TopBar(
     onSave: () -> Unit = {},
     backdrop: LayerBackdrop?,
     barColor: Color,
+    patchOnly: Boolean = false,
 ) {
     BlurredBar(backdrop) {
         SmallTopAppBar(
             title = stringResource(
                 when (status) {
                     FlashingStatus.FLASHING -> R.string.flashing
-                    FlashingStatus.SUCCESS -> R.string.flash_success
+                    FlashingStatus.SUCCESS -> if (patchOnly) R.string.patch_success else R.string.flash_success
                     FlashingStatus.FAILED -> R.string.flash_failed
                 }
             ),

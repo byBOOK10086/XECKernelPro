@@ -13,6 +13,8 @@ data class FlashUiState(
     val showStuckBootTxn: Boolean = false,
     @param:StringRes val rebootLabelRes: Int,
     val actionInProgress: Boolean = false,
+    /** 修补型流程（选择 boot 镜像 / 下载远端 boot）：只输出补丁镜像，不写分区。 */
+    val patchOnly: Boolean = false,
 )
 
 @Immutable

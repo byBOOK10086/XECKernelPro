@@ -309,6 +309,8 @@ XEC Project Team
     <string name="settings_restore_stock_image_message">Restore the stock factory image (if a backup exists), usually used before OTA; if you need to uninstall XECKernel Ultra, please use \"Uninstall permanently\".</string>
     <string name="flashing">Flashing</string>
     <string name="flash_success">Flash success</string>
+    <string name="patch_success">Patched (not flashed)</string>
+    <string name="patch_success_hint">A patched image was written (usually to Download). Nothing was flashed — flash it with fastboot / recovery and reboot; use "Direct install" for a one-tap flash.</string>
     <string name="flash_failed">Flash failed</string>
     <string name="selected_lkm">Selected LKM: %s</string>
     <string name="save_log">Save logs</string>

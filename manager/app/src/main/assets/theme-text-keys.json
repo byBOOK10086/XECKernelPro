@@ -673,6 +673,8 @@
   "omy_webui_targets_saved",
   "omy_webui_title",
   "open",
+  "patch_success",
+  "patch_success_hint",
   "permanent_confirm_body",
   "permanent_confirm_title",
   "permanent_failed",

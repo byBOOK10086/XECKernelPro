@@ -43,6 +43,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import me.weishu.kernelsu.ui.component.rebootlistpopup.RebootListPopupMiuix
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.Dispatchers
@@ -347,15 +348,11 @@ private fun SukiBrandBarWithActions(
     me.weishu.kernelsu.ui.design.sukisu.SukiBrandBar(
         modifier = modifier,
         trailing = {
-            Icon(
-                imageVector = Icons.Rounded.PowerSettingsNew,
-                contentDescription = null,
-                tint = Suki.colors.secondary,
-                modifier = Modifier
-                    .size(22.dp)
-                    .sukiClickable(onClick = onRefresh),
-            )
-            Spacer(Modifier.width(18.dp))
+            // 之前这个电源图标被错接成"刷新"（sukiClickable(onClick = onRefresh)），
+            // nova 层根本没地方重启（2026-12-18 bugreport）。现在打开和第一层同一个
+            // 重启菜单（重启 / 重启到 Bootloader / Recovery …）。
+            RebootListPopupMiuix(iconTint = Suki.colors.secondary)
+            Spacer(Modifier.width(6.dp))
             Icon(
                 imageVector = Icons.Rounded.Refresh,
                 contentDescription = stringResource(R.string.home_refresh),

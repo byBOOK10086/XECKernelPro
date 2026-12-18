@@ -34,6 +34,9 @@ fun FlashScreen(flashIt: FlashIt) {
     var flashingStatus by rememberSaveable { mutableStateOf(FlashingStatus.FLASHING) }
     var actionInProgress by rememberSaveable { mutableStateOf(false) }
     val needJailbreakWarning = flashIt is FlashIt.FlashBoot && Natives.isLateLoadMode
+    // 修补型流程（选择文件 / 下载远端 boot）只产出补丁镜像、不写分区 —— 成功页
+    // 不能再说"刷写完成"，也不能给"重启生效"（根本没刷进去）。
+    val patchOnly = (flashIt is FlashIt.FlashBoot && flashIt.boot != null) || flashIt is FlashIt.DownloadBoot
     // Soft reboot keeps the jailbreak and still applies modules
     val softReboot = flashIt is FlashIt.FlashModules && isSoftRebootPreferred()
     var flashingEnabled by rememberSaveable { mutableStateOf(!needJailbreakWarning) }
@@ -66,6 +69,7 @@ fun FlashScreen(flashIt: FlashIt) {
         showStuckBootTxn = showStuckBootTxn,
         rebootLabelRes = if (softReboot) R.string.reboot_soft else R.string.reboot,
         actionInProgress = actionInProgress,
+        patchOnly = patchOnly,
     )
     val actions = FlashScreenActions(
         onBack = dropUnlessResumed { navigator.pop() },

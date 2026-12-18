@@ -297,6 +297,8 @@ XEC 项目组
     <string name="settings_restore_stock_image_message">恢复原厂镜像（若存在备份），一般在 OTA 前使用；如果你需要卸载 XECKernel Ultra，请使用「永久卸载」</string>
     <string name="flashing">刷写中</string>
     <string name="flash_success">刷写完成</string>
+    <string name="patch_success">修补完成（未写入分区）</string>
+    <string name="patch_success_hint">已生成修补后的镜像（默认在 Download 目录）。本流程不会写入分区 —— 请用 fastboot / recovery 刷入后重启；要一键刷入请返回选择「直接安装」。</string>
     <string name="flash_failed">刷写失败</string>
     <string name="selected_lkm">已选择的 LKM：%s</string>
     <string name="save_log">保存日志</string>
