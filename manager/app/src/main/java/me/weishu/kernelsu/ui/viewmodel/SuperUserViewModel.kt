@@ -10,6 +10,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -88,6 +89,12 @@ class SuperUserViewModel(
 
     companion object {
         private const val TAG = "SuperUserViewModel"
+
+        /**
+         * 列表加载失败后的自动重试次数。冷启动时 RootService 可能赶不上第一次
+         * 绑定（root 探测 / app_process 起得慢），之前一次失败就把空列表留在那里。
+         */
+        private const val APP_LIST_LOAD_ATTEMPTS = 3
 
         private val appsLock = Any()
         private var cachedApps: List<AppInfo> = emptyList()
@@ -363,22 +370,37 @@ class SuperUserViewModel(
         refreshMutex.withLock {
             _uiState.update { it.copy(isRefreshing = true, error = null) }
 
-            loadApps(useCache = false, repo = repo).onSuccess { (newApps, ids) ->
-                val (cachedGroups, grouped) = withContext(Dispatchers.IO) {
-                    val cached = buildCachedGroups(newApps)
-                    val umountByUid = cached.associate { it.uid to it.shouldUmount }
-                    cached to buildGroups(filterApps(newApps)) { umountByUid[it] ?: Natives.uidShouldUmount(it) }
-                }
+            var lastError: Throwable? = null
+            var loaded = false
+            for (attempt in 1..APP_LIST_LOAD_ATTEMPTS) {
+                val result = loadApps(useCache = false, repo = repo)
+                val success = result.getOrNull()
+                if (success != null) {
+                    val (newApps, ids) = success
+                    val (cachedGroups, grouped) = withContext(Dispatchers.IO) {
+                        val cached = buildCachedGroups(newApps)
+                        val umountByUid = cached.associate { it.uid to it.shouldUmount }
+                        cached to buildGroups(filterApps(newApps)) { umountByUid[it] ?: Natives.uidShouldUmount(it) }
+                    }
 
-                updateCachedGroupedApps(cachedGroups)
-                updateVisibleApps(grouped)
-                _uiState.update { it.copy(userIds = ids, isRefreshing = false, hasLoaded = true) }
-            }.onFailure { e ->
+                    updateCachedGroupedApps(cachedGroups)
+                    updateVisibleApps(grouped)
+                    _uiState.update {
+                        it.copy(userIds = ids, isRefreshing = false, hasLoaded = true, error = null)
+                    }
+                    loaded = true
+                    break
+                }
+                lastError = result.exceptionOrNull()
+                Log.w(TAG, "loadApps attempt $attempt/$APP_LIST_LOAD_ATTEMPTS failed", lastError)
+                if (attempt < APP_LIST_LOAD_ATTEMPTS) delay(1_000L * attempt)
+            }
+            if (!loaded) {
                 _uiState.update {
                     it.copy(
                         isRefreshing = false,
                         hasLoaded = true,
-                        error = e
+                        error = lastError
                     )
                 }
             }

@@ -32,11 +32,25 @@ class SuperUserRepositoryImpl : SuperUserRepository {
         private const val TAG = "SuperUserRepository"
 
         /** KsuService 绑定/回调的硬超时；超过它就不再等，按失败处理。 */
-        private const val CONNECT_TIMEOUT_MS = 8_000L
+        private const val CONNECT_TIMEOUT_MS = 20_000L
+
+        /**
+         * 等一条真 root shell 的上限（在绑定 KsuService 之前，不占 [CONNECT_TIMEOUT_MS]）。
+         *
+         * 冷启动/刚开机时 root 探测本身就要几秒；旧代码把「等 root + 绑定 + 取包」
+         * 全塞进同一个 8 秒预算里，超时后 hasLoaded=true + error，界面只剩一个空
+         * 列表又不会自动重试 —— 表现就是「超级用户列表不显示应用」。等 root 单独计时，
+         * 拿不到就明确失败（调用方会重试）。
+         */
+        private const val ROOT_WAIT_TIMEOUT_MS = 20_000L
     }
 
     override suspend fun getAppList(): Result<Pair<List<AppInfo>, List<Int>>> = withContext(Dispatchers.IO) {
         runCatching {
+            // 先把 root shell 等出来，再开始绑定计时。
+            val rootShell = awaitRootShell(timeoutMs = ROOT_WAIT_TIMEOUT_MS)
+            if (!rootShell.isRoot) throw IllegalStateException("root shell not ready")
+
             // 绑定/回调如果永远不来，超级用户页会一直转圈；给一个硬超时，失败就走
             // runCatching 的正常失败路径（页面显示错误而不是无限等待）。
             val result = withTimeoutOrNull(CONNECT_TIMEOUT_MS) {
@@ -78,35 +92,41 @@ class SuperUserRepositoryImpl : SuperUserRepository {
                 }
 
                 val packages = slice.list
-                val newApps = packages.filter {
-                    val ai = it.applicationInfo ?: return@filter false
-                    ai.uid != WEBVIEW_ZYGOTE_UID &&
-                            (ai.flags and ApplicationInfo.FLAG_HAS_CODE) != 0
-                }.map {
-                    val appInfo = it.applicationInfo!!
-                    val profile = Natives.getAppProfile(it.packageName, appInfo.uid)
-                    AppInfo(
-                        label = appInfo.loadLabel(pm).toString(),
-                        packageInfo = it,
-                        profile = profile,
-                    )
+                // 单个包取 profile / label 失败不能把整张列表掀掉：以前一抛异常整次
+                // getAppList 就失败 → 超级用户页只剩空列表。
+                val newApps = packages.mapNotNull { pkg ->
+                    val appInfo = pkg.applicationInfo ?: return@mapNotNull null
+                    if (appInfo.uid == WEBVIEW_ZYGOTE_UID ||
+                        (appInfo.flags and ApplicationInfo.FLAG_HAS_CODE) == 0
+                    ) {
+                        return@mapNotNull null
+                    }
+                    runCatching {
+                        AppInfo(
+                            label = appInfo.loadLabel(pm).toString(),
+                            packageInfo = pkg,
+                            profile = Natives.getAppProfile(pkg.packageName, appInfo.uid),
+                        )
+                    }.onFailure { Log.w(TAG, "skip ${pkg.packageName}: $it") }.getOrNull()
                 }.toMutableList()
 
                 // WebView Zygote is a single system UID, not a per-user package. Reuse the system icon.
-                val systemInfo = ApplicationInfo(pm.getApplicationInfo("android", 0)).apply {
-                    uid = WEBVIEW_ZYGOTE_UID
-                }
-                val placeholder = PackageInfo().apply {
-                    packageName = ""
-                    applicationInfo = systemInfo
-                }
-                newApps += AppInfo(
-                    label = "WebView Zygote",
-                    packageInfo = placeholder,
-                    profile = Natives.getAppProfile(WEBVIEW_ZYGOTE_PROFILE_KEY, WEBVIEW_ZYGOTE_UID),
-                    profileKey = WEBVIEW_ZYGOTE_PROFILE_KEY,
-                    special = true,
-                )
+                runCatching {
+                    val systemInfo = ApplicationInfo(pm.getApplicationInfo("android", 0)).apply {
+                        uid = WEBVIEW_ZYGOTE_UID
+                    }
+                    val placeholder = PackageInfo().apply {
+                        packageName = ""
+                        applicationInfo = systemInfo
+                    }
+                    newApps += AppInfo(
+                        label = "WebView Zygote",
+                        packageInfo = placeholder,
+                        profile = Natives.getAppProfile(WEBVIEW_ZYGOTE_PROFILE_KEY, WEBVIEW_ZYGOTE_UID),
+                        profileKey = WEBVIEW_ZYGOTE_PROFILE_KEY,
+                        special = true,
+                    )
+                }.onFailure { Log.w(TAG, "WebView Zygote placeholder skipped: $it") }
 
                 Log.i(TAG, "load cost: ${SystemClock.elapsedRealtime() - start}")
                 Pair(newApps, idsArray.toList())

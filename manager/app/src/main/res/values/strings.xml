@@ -126,6 +126,7 @@ Aborted — the device was NOT rebooted.</string>
     <string name="module_sheet_background_clear_hint">Long-press the Photo button to clear this card\'s background</string>
     <string name="module_sheet_version_label">Version</string>
     <string name="show_system_apps">Show system apps</string>
+    <string name="superuser_load_failed">Failed to load the app list. Tap to retry.</string>
     <string name="send_log">Send logs</string>
     <string name="safe_mode">Safe mode</string>
     <string name="jailbreak_mode">Jailbreak mode</string>

@@ -115,6 +115,7 @@
     <string name="module_sheet_background_clear_hint">长按「背景」按钮可清除这张卡的背景</string>
     <string name="module_sheet_version_label">版本号</string>
     <string name="show_system_apps">显示系统应用</string>
+    <string name="superuser_load_failed">加载应用列表失败，点击重试</string>
     <string name="send_log">发送日志</string>
     <string name="safe_mode">安全模式</string>
     <string name="jailbreak_mode">越狱模式</string>

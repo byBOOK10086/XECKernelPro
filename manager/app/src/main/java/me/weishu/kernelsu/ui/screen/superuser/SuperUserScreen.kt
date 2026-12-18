@@ -30,7 +30,9 @@ fun SuperUserPager(
     LaunchedEffect(isCurrentPage) {
         if (isCurrentPage) {
             val state = viewModel.uiState.value
-            if (!state.hasLoaded && !state.isRefreshing) {
+            // error != null 也算没加载出来：上一次失败后要能自动再试，不能把空列表
+            // 一直留在那（之前只有 !hasLoaded 才重载，失败一次就永久空白）。
+            if (!state.isRefreshing && (!state.hasLoaded || state.error != null)) {
                 viewModel.initializePreferences()
                 viewModel.loadAppList()
             }
@@ -41,7 +43,7 @@ fun SuperUserPager(
         if (initialResumeHandled.value && latestIsCurrentPage) {
             val state = viewModel.uiState.value
             if (!state.isRefreshing) {
-                if (!state.hasLoaded) {
+                if (!state.hasLoaded || state.error != null) {
                     viewModel.initializePreferences()
                     viewModel.loadAppList()
                 } else if (viewModel.isNeedRefresh) {
@@ -82,4 +84,3 @@ fun SuperUserPager(
         bottomInnerPadding = bottomInnerPadding,
     )
 }
-
