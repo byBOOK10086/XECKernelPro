@@ -23,6 +23,18 @@ const APP_PENDING: &str = ".xec-manager-pending";
 /// Marker written next to our bundled ReZygisk's `disable` file so we know the
 /// yield was ours (an external loader is enabled) and can re-enable it later.
 const YIELD_MARKER: &str = ".xec-yielded-zygisk";
+/// Built-in Zygisk is disabled by default in this release. ReZygisk's ptrace
+/// monitor leaves init traced (`TracerPid`) and declares the `zygisk_file`
+/// SELinux type, which Maple reports as "检测到 Zygisk 类模块正在工作" (danger)
+/// and "检测到非系统SELinux策略上下文" (suspicious). The bundled module (if it
+/// was installed by an older build) is kept on disk but disabled and never
+/// reinstalled; fresh devices do not get it. `touch <state>/.enable-zygisk`
+/// opts back in on the next boot for users who need Zygisk (e.g. Vector).
+const ZYGISK_OPT_IN_FILE: &str = ".enable-zygisk";
+
+fn bundled_zygisk_enabled(state: &Path) -> bool {
+    state.join(ZYGISK_OPT_IN_FILE).exists()
+}
 const HMA_PACKAGE: &str = "org.frknkrc44.hma_oss";
 const KNOWN_OTHER_LOADERS: &[&str] = &[
     "zygisksu",
@@ -92,8 +104,18 @@ fn rezygisk_dir() -> std::path::PathBuf {
 /// - No external loader enabled → clear our marker/`disable` so the bundled
 ///   ReZygisk runs again (and re-arm the install if the module dir vanished).
 fn reconcile_zygisk_loader(state: &Path) -> Result<()> {
-    let external = has_other_loader()?;
     let dir = rezygisk_dir();
+    if !bundled_zygisk_enabled(state) {
+        // This release ships the bundled Zygisk disabled: make sure an older
+        // install is not left running (and is never re-armed below).
+        if !missing(&dir)? && missing(&dir.join(defs::DISABLE_FILE_NAME))? {
+            fs::write(dir.join(defs::DISABLE_FILE_NAME), b"")?;
+            info!("KMI bundle: bundled ReZygisk disabled by default");
+        }
+        let _ = fs::remove_file(dir.join(YIELD_MARKER));
+        return Ok(());
+    }
+    let external = has_other_loader()?;
     let marker = dir.join(YIELD_MARKER);
     let disable = dir.join(defs::DISABLE_FILE_NAME);
     if external {
@@ -266,6 +288,9 @@ fn install_once(state: &Path, id: &str, prepare: impl FnOnce(&Path) -> Result<()
 pub fn prepare_first_boot() -> Result<()> {
     let state = Path::new(defs::WORKING_DIR).join("kmi-modules");
     reconcile_zygisk_loader(&state)?;
+    if !bundled_zygisk_enabled(&state) {
+        return Ok(());
+    }
     if !missing(&state.join(REZYGISK))? && !missing(&state.join(HMA))? {
         return Ok(());
     }
