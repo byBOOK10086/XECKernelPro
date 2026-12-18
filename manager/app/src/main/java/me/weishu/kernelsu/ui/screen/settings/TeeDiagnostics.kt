@@ -274,7 +274,10 @@ object TeeDiagnostics {
 
         Snapshot(
             engineDir = engineDir,
-            engineEnabled = engineDir != null && values["ENGINE_DISABLED"] != "1",
+            // 开关与引擎树是两件事：树缺了不该把原因说成"引擎开关已关闭"
+            // （2026-12-18 bugreport：gate 误判 locked → 引擎树被删 → 首页报了
+            // 错的原因 ENGINE_DISABLED）。开关只看 .tee_engine_off / 模块 disable。
+            engineEnabled = values["ENGINE_DISABLED"] != "1",
             enginePid = values["ENGINE_PID"]?.toIntOrNull() ?: 0,
             engineInjected = TeeEngineHealth.parseInjection(values["ENGINE_INJECTED"]),
             daemonBinary = daemonBinary,

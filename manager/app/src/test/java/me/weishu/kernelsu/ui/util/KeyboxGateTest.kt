@@ -101,6 +101,19 @@ class KeyboxGateTest {
         assertEquals(KeyboxGate.Skip.GATE_UNKNOWN, truncated.skip)
     }
 
+    @Test fun missingVbmetaDeviceStateIsToleratedButExplicitLockedStillVetoes() {
+        // 小米 Android 17（2026-12-18 bugreport）不发布 ro.boot.vbmeta.device_state：
+        // capture 写出 vbmeta= 空值 + unlocked=1，这里必须按 ALLOWED 放行。
+        val tolerated = KeyboxGate.evaluateGate(KeyboxGate.parseGate(gate(vbmeta = "")), bootId)
+        assertEquals(KeyboxGate.Verdict.ALLOWED, tolerated.verdict)
+        assertTrue(tolerated.allowed)
+
+        // 显式 vbmeta=locked 仍然矛盾 -> BLOCKED_SPOOF。
+        val vetoed = KeyboxGate.evaluateGate(KeyboxGate.parseGate(gate(vbmeta = "locked")), bootId)
+        assertEquals(KeyboxGate.Verdict.BLOCKED_SPOOF, vetoed.verdict)
+        assertEquals("raw boot triple incoherent", vetoed.detail)
+    }
+
     @Test fun missingGateOrUnreadableBootIdIsUnknownAndFailsClosed() {
         val missing = KeyboxGate.evaluateGate(null, bootId)
         assertEquals(KeyboxGate.Verdict.UNKNOWN, missing.verdict)

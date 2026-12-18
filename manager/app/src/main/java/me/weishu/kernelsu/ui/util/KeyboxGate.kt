@@ -161,10 +161,12 @@ object KeyboxGate {
         if (flash == null || verified == null || vbmeta == null) {
             return Evaluation(Verdict.UNKNOWN, detail = "raw boot triple missing")
         }
-        // 与 boot_gate.rs 的 capture() 同口径：只有完整解锁三元组才能写 unlocked=1。
+        // 与 boot_gate.rs 的 capture() 同口径：flash.locked=0 + verifiedbootstate=orange|red
+        // 是硬条件；`vbmeta` 允许为空（部分 ROM 不发布 ro.boot.vbmeta.device_state，
+        // 2026-12-18 bugreport），显式 locked 仍然否决。
         val coherent = flash == "0" &&
             (verified == "orange" || verified == "red") &&
-            vbmeta.equals("unlocked", ignoreCase = true)
+            (vbmeta.isEmpty() || vbmeta.equals("unlocked", ignoreCase = true))
         if (!coherent) {
             return Evaluation(Verdict.BLOCKED_SPOOF, detail = "raw boot triple incoherent")
         }

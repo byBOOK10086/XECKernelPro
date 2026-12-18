@@ -158,7 +158,9 @@ internal object TeeEngineHealth {
         }
         // R-04: 引擎要读 OMK 实际文件时，它必须与 carrier 副本一致/有效；否则 UI 按新 live
         // 报绿而 OMY 仍在用旧箱（双真源裂脑）。
-        if (engineEnabled || keymintPid > 0) {
+        // OMK 只在"引擎树在 / keymint 还在跑"时才可能被读；开关开着但树已被删时
+        // 不该再叠一条 OMK 缺失（原因里已经有 ENGINE_TREE_MISSING）。
+        if (engineDir != null || keymintPid > 0) {
             when {
                 omkPresent == false -> issues += Issue(Reason.OMK_MISSING)
                 omkConsistent == false -> issues += Issue(Reason.OMK_OUT_OF_SYNC)

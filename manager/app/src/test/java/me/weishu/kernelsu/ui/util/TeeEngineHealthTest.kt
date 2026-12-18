@@ -200,6 +200,17 @@ class TeeEngineHealthTest {
         assertTrue(windingDown.reasons.contains(TeeEngineHealth.Reason.OMK_MISSING))
     }
 
+    @Test fun missingTreeWithSwitchOnReportsTreeMissingNotEngineDisabled() {
+        // 2026-12-18 bugreport：boot_gate 误判 locked → 内置引擎树被删 → 健康度把原因
+        // 报成 ENGINE_DISABLED（「引擎开关已关闭」）。开关是开的、树没了：首项必须是
+        // ENGINE_TREE_MISSING，不能再出现 ENGINE_DISABLED，也不该叠 OMK 原因。
+        val noTree = full(engineEnabled = true, engineDir = null, keymintPid = 0, injected = null)
+        assertFalse(noTree.ok)
+        assertEquals(TeeEngineHealth.Reason.ENGINE_TREE_MISSING, noTree.issues.first().reason)
+        assertFalse(noTree.reasons.contains(TeeEngineHealth.Reason.ENGINE_DISABLED))
+        assertFalse(noTree.reasons.any { it.name.startsWith("OMK_") })
+    }
+
     @Test fun softwareAndUnknownSecurityLevelsNeverCountAsHardwareProof() {
         // S-2: 软件 KeyMint 签出的证明不能算硬件证明（TEE / StrongBox 才可以）。
         val software = TeeEngineHealth.assessAttestation(
