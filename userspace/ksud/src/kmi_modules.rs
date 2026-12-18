@@ -107,12 +107,17 @@ fn reconcile_zygisk_loader(state: &Path) -> Result<()> {
     let dir = rezygisk_dir();
     if !bundled_zygisk_enabled(state) {
         // This release ships the bundled Zygisk disabled: make sure an older
-        // install is not left running (and is never re-armed below).
-        if !missing(&dir)? && missing(&dir.join(defs::DISABLE_FILE_NAME))? {
-            fs::write(dir.join(defs::DISABLE_FILE_NAME), b"")?;
-            info!("KMI bundle: bundled ReZygisk disabled by default");
+        // install is not left running (and is never re-armed below). Keep the
+        // yield marker so opting in (`.enable-zygisk`) can lift the disable.
+        if !missing(&dir)? {
+            if missing(&dir.join(defs::DISABLE_FILE_NAME))? {
+                fs::write(dir.join(defs::DISABLE_FILE_NAME), b"")?;
+                info!("KMI bundle: bundled ReZygisk disabled by default");
+            }
+            if missing(&dir.join(YIELD_MARKER))? {
+                fs::write(dir.join(YIELD_MARKER), b"default-disabled\n")?;
+            }
         }
-        let _ = fs::remove_file(dir.join(YIELD_MARKER));
         return Ok(());
     }
     let external = has_other_loader()?;
