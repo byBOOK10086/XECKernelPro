@@ -19,6 +19,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import me.weishu.kernelsu.Natives
 import me.weishu.kernelsu.data.repository.SettingsRepository
 import me.weishu.kernelsu.data.repository.SettingsRepositoryImpl
@@ -96,6 +97,16 @@ class SuperUserViewModel(
          */
         private const val APP_LIST_LOAD_ATTEMPTS = 3
 
+        /**
+         * 单次应用列表扫描的硬上限。
+         *
+         * RootService 的 `iface.getPackages(0)` 是**阻塞 binder 调用**，不响应协程取消：
+         * 一旦它卡死，`appListScan` 永远是 active，之后所有 loadApps 都会 await 同一个
+         * 死掉的 Deferred（pull-to-refresh 还拿不到 refreshMutex）→ 列表永久空白。
+         * 超时就丢弃这条 scan、允许下一次调用新建一条。
+         */
+        private const val APP_LIST_SCAN_TIMEOUT_MS = 30_000L
+
         private val appsLock = Any()
         private var cachedApps: List<AppInfo> = emptyList()
         private var cachedUserIds: List<Int> = emptyList()
@@ -126,7 +137,13 @@ class SuperUserViewModel(
                         .onFailure { Log.e(TAG, "loadApps failed", it) }
                 }.also { appListScan = it }
             }
-            return scan.await()
+            val result = withTimeoutOrNull(APP_LIST_SCAN_TIMEOUT_MS) { scan.await() }
+            if (result == null) {
+                synchronized(appsLock) { if (appListScan === scan) appListScan = null }
+                Log.w(TAG, "loadApps scan timed out after ${APP_LIST_SCAN_TIMEOUT_MS}ms")
+                return Result.failure(IllegalStateException("app list scan timed out"))
+            }
+            return result
         }
 
         @JvmStatic

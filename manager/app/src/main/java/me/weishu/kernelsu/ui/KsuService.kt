@@ -63,8 +63,8 @@ class KsuService : RootService() {
 
     @Suppress("UNCHECKED_CAST")
     private fun getInstalledPackagesAsUser(flags: Int, userId: Int): List<PackageInfo> {
-        return try {
-            val pm: PackageManager = packageManager
+        val pm: PackageManager = packageManager
+        val direct = try {
             val method = pm.javaClass.getDeclaredMethod(
                 "getInstalledPackagesAsUser",
                 Int::class.javaPrimitiveType,
@@ -72,9 +72,21 @@ class KsuService : RootService() {
             )
             method.invoke(pm, flags, userId) as List<PackageInfo>
         } catch (e: Throwable) {
-            Log.e(TAG, "err", e)
-            ArrayList()
+            Log.e(TAG, "getInstalledPackagesAsUser($userId) unavailable", e)
+            null
         }
+        if (!direct.isNullOrEmpty()) return direct
+        // 隐藏 API 在部分 ROM（如 Android 17）可能不存在 / 返回空；根进程 uid=0
+        // 不受包可见性过滤，公开 API 可以兜底（只对当前用户 0）。
+        if (userId == 0) {
+            val viaPublic = runCatching { pm.getInstalledPackages(flags) }.getOrNull()
+            if (!viaPublic.isNullOrEmpty()) {
+                Log.i(TAG, "getInstalledPackages fallback: ${viaPublic.size}")
+                return viaPublic
+            }
+            Log.w(TAG, "getInstalledPackages fallback also empty")
+        }
+        return direct ?: emptyList()
     }
 
     private inner class Stub : IKsuInterface.Stub() {
