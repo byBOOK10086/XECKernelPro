@@ -47,13 +47,23 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.IntOffset
 import kotlin.math.roundToInt
+import kotlin.math.abs
+import me.weishu.kernelsu.ui.design.clear.ClearGlassSurface
+import me.weishu.kernelsu.ui.design.clear.LocalWallpaperBackdrop
+import me.weishu.kernelsu.ui.design.token.LocalXcReducedMotion
 
 /**
  * 第二 UI 层的组件族。
@@ -411,7 +421,15 @@ enum class SukiTab(val labelRes: Int, val icon: ImageVector) {
     Settings(me.weishu.kernelsu.R.string.settings, Icons.Rounded.Settings),
 }
 
-/** 浮动胶囊导航。选中态是一块**会滑过去**的药丸，不是四个各自亮起的格子。 */
+/**
+ * 浮动胶囊导航 · 液态玻璃。
+ *
+ * 底栏与选中指示器都是**真 clear glass**（`ClearGlassSurface`：圆角盒 SDF → 屏幕空间
+ * 法线 → 二次斜面折射 → 亮度自适应 → 菲涅尔亮边 + 贴边高光），采样源是根层的壁纸
+ * backdrop —— 导航栏不在壁纸的录制子树里，采它合法。指示器是一块折射更强的透镜，
+ * 滑动时按「还差多远」横向拉伸，落位收圆；设备不支持 RenderEffect 或没有采样源时
+ * 自动落到实色 + 亮边档（同一个入口）。
+ */
 @Composable
 fun SukiNavBar(
     selected: SukiTab,
@@ -419,77 +437,123 @@ fun SukiNavBar(
     modifier: Modifier = Modifier,
     tabs: List<SukiTab> = SukiTab.entries,
 ) {
-    val colors = Suki.colors
+    val backdrop = LocalWallpaperBackdrop.current
+    val darkTheme = Suki.colors.bg.luminance() < 0.5f
+    val barShape = RoundedCornerShape(Suki.shapes.nav)
+    // 墨色跟着这一层的主题档走（navBg / soft 是为不透明胶囊调的，透明玻璃上换一套）。
+    val ink = if (darkTheme) Color.White else Color(0xFF1C1F24)
+    val inkShadow = if (darkTheme) Color.Black.copy(alpha = 0.45f) else Color.White.copy(alpha = 0.6f)
+    val barTint = if (darkTheme) Color.Black.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.06f)
+    val barRim = if (darkTheme) Color.White.copy(alpha = 0.28f) else Color.White.copy(alpha = 0.62f)
+    val lensTint = if (darkTheme) Color.White.copy(alpha = 0.12f) else Color.White.copy(alpha = 0.10f)
+    val lensRim = if (darkTheme) Color.White.copy(alpha = 0.55f) else Color.White.copy(alpha = 0.90f)
+
     Box(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 24.dp)
             .height(62.dp)
-            .clip(RoundedCornerShape(Suki.shapes.nav))
-            .background(colors.navBg.sukiSurface())
-            .padding(6.dp),
+            .shadow(
+                elevation = 12.dp,
+                shape = barShape,
+                clip = false,
+                ambientColor = Color.Black.copy(alpha = 0.22f),
+                spotColor = Color.Black.copy(alpha = 0.22f),
+            ),
     ) {
-        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-            val slotWidth = maxWidth / tabs.size
-            // 用实际 tabs 里的下标，不要用 enum ordinal：无 root 时 tabs 只有
-            // [Device, Settings] 两项，ordinal=3 的 Settings 会把药丸推出栏外。
-            val selectedIndex = tabs.indexOf(selected).coerceAtLeast(0)
-            val position by animateFloatAsState(
-                targetValue = selectedIndex.toFloat(),
-                animationSpec = sukiSpec(SukiDuration.medium, SukiEasing.emphasized),
-                label = "sukiNavIndicator",
-            )
-            Box(
-                modifier = Modifier
-                    .align(Alignment.CenterStart)
-                    .offset { IntOffset((position * slotWidth.toPx()).roundToInt(), 0) }
-                    .width(slotWidth)
-                    .height(50.dp)
-                    .clip(RoundedCornerShape(25.dp))
-                    .background(colors.soft),
-            )
-            Row(
-                modifier = Modifier.fillMaxSize(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                tabs.forEach { tab ->
-                    val active = tab == selected
-                    val tint by animateColorAsState(
-                        targetValue = if (active) colors.accentInk else colors.secondary,
-                        animationSpec = sukiSpec<Color>(SukiDuration.short),
-                        label = "sukiNavTint",
-                    )
-                    val glyphScale by animateFloatAsState(
-                        targetValue = if (active) 1.12f else 1f,
-                        animationSpec = sukiSpec(SukiDuration.short, SukiEasing.emphasized),
-                        label = "sukiNavGlyph",
-                    )
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight()
-                            .sukiClickable { onSelect(tab) },
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center,
-                    ) {
-                        Icon(
-                            imageVector = tab.icon,
-                            contentDescription = null,
-                            tint = tint,
+        ClearGlassSurface(
+            backdrop = backdrop,
+            modifier = Modifier.fillMaxSize(),
+            shape = barShape,
+            tint = barTint,
+            blurRadius = 3.dp,
+            refraction = 24.dp,
+            rimColor = barRim,
+            adaptive = true,
+            specular = 1f,
+        ) {
+            BoxWithConstraints(modifier = Modifier.fillMaxSize().padding(6.dp)) {
+                val slotWidth = maxWidth / tabs.size
+                // 用实际 tabs 里的下标，不要用 enum ordinal：无 root 时 tabs 只有
+                // [Device, Settings] 两项，ordinal=3 的 Settings 会把透镜推出栏外。
+                val selectedIndex = tabs.indexOf(selected).coerceAtLeast(0)
+                val reduced = LocalXcReducedMotion.current
+                val position by animateFloatAsState(
+                    targetValue = selectedIndex.toFloat(),
+                    animationSpec = if (reduced) {
+                        snap()
+                    } else {
+                        spring(dampingRatio = 0.8f, stiffness = 380f)
+                    },
+                    label = "sukiNavIndicator",
+                )
+                // 还在路上就横向拉伸：差得越远越宽，落位时收圆。
+                val stretch = 1f + (abs(selectedIndex - position) * 0.32f).coerceAtMost(0.30f)
+                val lensWidth = (slotWidth - 4.dp) * stretch
+                ClearGlassSurface(
+                    backdrop = backdrop,
+                    modifier = Modifier
+                        .align(Alignment.CenterStart)
+                        .offset {
+                            IntOffset(
+                                ((position + 0.5f) * slotWidth.toPx() - lensWidth.toPx() / 2f).roundToInt(),
+                                0,
+                            )
+                        }
+                        .width(lensWidth)
+                        .height(50.dp),
+                    shape = RoundedCornerShape(25.dp),
+                    tint = lensTint,
+                    blurRadius = 2.dp,
+                    refraction = 30.dp,
+                    rimColor = lensRim,
+                    adaptive = true,
+                    specular = 1.5f,
+                ) {}
+                Row(
+                    modifier = Modifier.fillMaxSize(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    tabs.forEach { tab ->
+                        val active = tab == selected
+                        val tint by animateColorAsState(
+                            targetValue = if (active) ink else ink.copy(alpha = 0.70f),
+                            animationSpec = sukiSpec<Color>(SukiDuration.short),
+                            label = "sukiNavTint",
+                        )
+                        val glyphScale by animateFloatAsState(
+                            targetValue = if (active) 1.12f else 1f,
+                            animationSpec = sukiSpec(SukiDuration.short, SukiEasing.emphasized),
+                            label = "sukiNavGlyph",
+                        )
+                        Column(
                             modifier = Modifier
-                                .size(20.dp)
-                                .graphicsLayer {
-                                    scaleX = glyphScale
-                                    scaleY = glyphScale
-                                },
-                        )
-                        Spacer(Modifier.height(3.dp))
-                        Text(
-                            text = androidx.compose.ui.res.stringResource(tab.labelRes),
-                            fontSize = 9.sp,
-                            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
-                            color = tint,
-                        )
+                                .weight(1f)
+                                .fillMaxHeight()
+                                .sukiClickable { onSelect(tab) },
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center,
+                        ) {
+                            Icon(
+                                imageVector = tab.icon,
+                                contentDescription = null,
+                                tint = tint,
+                                modifier = Modifier
+                                    .size(20.dp)
+                                    .graphicsLayer {
+                                        scaleX = glyphScale
+                                        scaleY = glyphScale
+                                    },
+                            )
+                            Spacer(Modifier.height(3.dp))
+                            Text(
+                                text = androidx.compose.ui.res.stringResource(tab.labelRes),
+                                fontSize = 9.sp,
+                                fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                                color = tint,
+                                style = TextStyle(shadow = Shadow(inkShadow, Offset(0f, 1f), 3f)),
+                            )
+                        }
                     }
                 }
             }

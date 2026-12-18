@@ -414,31 +414,23 @@ open class MainActivity : ComponentActivity() {
                                 }
                             }
                         }
-                        // 壁纸采样源：挂在下面壁纸 Image 上的独立 backdrop。卡体、按钮、面板
-                        // 都通过 [LocalWallpaperBackdrop] 采它——壁纸的录制子树里只有壁纸，
-                        // 谁采都不会自采样成环（页面级 backdrop 录的是滚动内容，卡体在里面，
-                        // 采它会成环）。跟随同一个 enableBlur 开关，关模糊即全应用退实色档。
-                        // MIUI 8 换装后玻璃消费方已全部置 null（`LocalXDialogBackdrop` / `LocalWallpaperBackdrop`），
-                        // 再按用户开关建 backdrop 只会白录一层帧。这里直接关掉，省掉每次重绘的录制开销。
-                        val wallpaperBackdrop = rememberBlurBackdrop(false)
+                        // 第二 UI 层（nova）：它的导航栏是真 clear glass，要采壁纸当折射源。
+                        // 只有 nova 层才建采样源 —— 第一层 MIUI 8 的玻璃消费方仍然全部置 null
+                        // （`LocalXDialogBackdrop` / `LocalWallpaperBackdrop`），省掉录制开销。
+                        // 壁纸的录制子树里只有壁纸，谁采都不会自采样成环。
+                        val uiLayer by remember(context) { UiLayerStore.state(context) }
+                            .collectAsStateWithLifecycle()
+                        val sukiLayer = uiLayer == UiLayer.SUKI
+                        val wallpaperBackdrop = rememberBlurBackdrop(sukiLayer)
                         val dialogHostState = remember { XDialogHostState() }
 
                         CompositionLocalProvider(
                             LocalXDialogHost provides dialogHostState,
-                            // MIUI 8：不再下发任何"玻璃采样源"。两个 backdrop 置空之后，
-                            // XGlassSurface 的 active 分支（glassEnabled && backdrop != null）
-                            // 自动落到 `background(solidTint) + 1px rim` 那一支 —— 88 处
-                            // 玻璃卡体一次性变成白底分组面板，不用逐个改调用点。
                             LocalXDialogBackdrop provides null,
-                            LocalWallpaperBackdrop provides null,
+                            LocalWallpaperBackdrop provides if (sukiLayer) wallpaperBackdrop else null,
                         ) {
                             XDropletHost {
                                 IntentDispatcher(intentChannel = intentChannel)
-                                // 第二 UI 层：它有自己的一套转场（容器变换），
-                                // 只有切到 SukiSU Nova 时才接管；第一层一个字节都不改。
-                                val uiLayer by remember(context) { UiLayerStore.state(context) }
-                                    .collectAsStateWithLifecycle()
-                                val sukiLayer = uiLayer == UiLayer.SUKI
 
                                 val mainScreenEntry = @Composable {
                                     MainScreen(
