@@ -42,6 +42,8 @@ fn prop(name: &str) -> String {
     crate::utils::getprop(name).unwrap_or_default()
 }
 
+use crate::boot_gate_policy::unlock_verdict;
+
 /// Decide the gate from the live property area. Must run before
 /// `bootstate::apply()` rewrites it.
 pub fn capture() -> State {
@@ -49,9 +51,12 @@ pub fn capture() -> State {
     let verified = prop("ro.boot.verifiedbootstate");
     let vbmeta = prop("ro.boot.vbmeta.device_state");
 
-    let unlocked = flash == "0"
-        && matches!(verified.as_str(), "orange" | "red")
-        && vbmeta.eq_ignore_ascii_case("unlocked");
+    if flash == "0" && matches!(verified.as_str(), "orange" | "red") && vbmeta.is_empty() {
+        warn!(
+            "boot_gate: ro.boot.vbmeta.device_state missing; treating flash.locked=0 + verifiedbootstate={verified} as unlocked"
+        );
+    }
+    let unlocked = unlock_verdict(&flash, &verified, &vbmeta);
 
     let verdict = if unlocked {
         State::Unlocked

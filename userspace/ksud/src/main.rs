@@ -39,6 +39,8 @@ mod bootstate;
 // boot-state pass rewrites the property view, and gates the engine table on it.
 #[cfg(target_os = "android")]
 mod boot_gate;
+// 纯判据：不依赖 Android 属性区，host 测试也能跑（见 boot_gate_policy::tests）。
+mod boot_gate_policy;
 // Bundled module trees (builtin/) are installed into /data/adb/modules on the
 // kernel-state boot path; the whole module is Android-only because it uses the
 // Android module layout and unix permission bits.
