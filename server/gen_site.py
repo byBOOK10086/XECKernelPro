@@ -24,11 +24,13 @@ GKI_DIRS = [
     ("android14-6.1", "Android 14", "6.1"),
     ("android15-6.6", "Android 15", "6.6"),
     ("android16-6.12", "Android 16", "6.12"),
+    ("android17-6.18", "Android 17", "6.18"),
 ]
 KMI_KERNEL = {"android12-5.10": "5.10", "android13-5.10": "5.10",
               "android13-5.15": "5.15", "android14-5.15": "5.15",
               "android14-6.1": "6.1", "android15-6.6": "6.6",
-              "android16-6.12": "6.12"}
+              "android16-6.12": "6.12",
+              "android17-6.18": "6.18"}
 
 # 团队成员 QQ（用于从 QQ 头像 CDN 实时取头像；留空 = 继续用本地 assets/avN.jpg）。
 # QQ 头像接口只认 QQ 号，不认昵称——要“全部对接”，把每个人的 QQ 号补进这张表即可。
@@ -572,7 +574,7 @@ footer p{margin:4px 0}
         <span class="tag violet">持续更新</span>
         <h3>GKI 内核卡刷包</h3>
         <div class="meta">__N_KMI__ 大 KMI · __N_PKGS__ 个构建</div>
-        <p>内置 Root 与 SUSFS 的 GKI 2.0 内核，AnyKernel3 卡刷包 Recovery 直刷，覆盖 Android 12 – 16（内核 5.10 – 6.12，共 __N_KMI__ 个 KMI），按 <code>uname -r</code> 选包。</p>
+        <p>内置 Root 与 SUSFS 的 GKI 2.0 内核，AnyKernel3 卡刷包 Recovery 直刷，覆盖 Android 12 – 17（内核 5.10 – 6.18，共 __N_KMI__ 个 KMI），按 <code>uname -r</code> 选包。</p>
         <div class="acts">
           <a class="btn btn-gho btn-sm" href="#gki">前往下载</a>
         </div>
@@ -740,7 +742,7 @@ footer p{margin:4px 0}
       </a>
       <a class="repo reveal" href="https://github.com/byBOOK10086/AnyKernel3" target="_blank" rel="noopener">
         <div class="rname"><svg width="18" height="18" viewBox="0 0 16 16" fill="currentColor"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/></svg>byBOOK10086/AnyKernel3</div>
-        <p>GKI 内核构建仓：七大 KMI 矩阵（Android 12 – 16，内核 5.10 – 6.12）在 GitHub Actions 自动构建 AnyKernel3 卡刷包。</p>
+        <p>GKI 内核构建仓：八大 KMI 矩阵（Android 12 – 17，内核 5.10 – 6.18）在 GitHub Actions 自动构建 AnyKernel3 卡刷包。</p>
         <div class="lic">GPL-2.0 · main 分支</div>
       </a>
       <a class="repo reveal" href="https://github.com/byBOOK10086/XECKernelPro-Modules" target="_blank" rel="noopener">
