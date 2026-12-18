@@ -322,6 +322,9 @@ int main(void)
         assert(queued_work != NULL);
         assert(kfree_calls == 0);
         assert(install_fd_calls == 0);
+        run_queued_work(); /* 任务退出路径上的 task_work_run：PENDING 已清 → 只 kfree */
+        assert(kfree_calls == 1);
+        assert(queued_work == NULL);
     }
 
     /* --- actual SUSFS post hook: successful exec installs fd and clears tracking --- */
@@ -369,6 +372,9 @@ int main(void)
         assert(!escape_flag);
         assert(kfree_calls == 0);
         assert(install_fd_calls == 0);
+        run_queued_work(); /* 退出路径：PF_EXITING 早退，只 kfree */
+        assert(kfree_calls == 1);
+        assert(queued_work == NULL);
     }
 
     /* --- LKM: post-escape exec failure kills; already-root failure does not --- */
