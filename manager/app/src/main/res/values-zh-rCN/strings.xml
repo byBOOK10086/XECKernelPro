@@ -1198,7 +1198,7 @@ XEC 项目组
     <string name="ext_modules_ta_title">TA 增强</string>
     <string name="ext_modules_ta_summary">安装与 TEE 引擎配合使用的可信应用（TA）增强模块，与管理器一起构建和分发。</string>
     <string name="ext_modules_zygisk_title">Zygisk（内置 ReZygisk）</string>
-    <string name="ext_modules_zygisk_summary">内置 ReZygisk 会在首次开机自动装到 /data/adb/modules/rezygisk，供 Vector 等 Zygisk 模块使用。若你另外刷了 Zygisk Next 等其它 Zygisk，内置会让位（自动禁用自己）避免多个 Zygisk 抢 Zygote；移除外部 Zygisk 后下次开机会自动恢复。</string>
+    <string name="ext_modules_zygisk_summary">内置 ReZygisk 默认停用：它的 ptrace 监控与 SELinux 类型会被 Maple 报「检测到 Zygisk 类模块正在工作 / 非系统 SELinux 上下文」。需要 Zygisk（如 Vector）时，用 root 创建 /data/adb/ksu/kmi-modules/.enable-zygisk 后重启。</string>
     <string name="ext_modules_source_own">由本项目构建并分发（GPL-3.0）</string>
     <string name="ext_modules_source_third_party">第三方 · AGPL-3.0-or-later · 由其作者维护 · 本应用不分发</string>
     <string name="ext_modules_download_and_install">下载并安装</string>

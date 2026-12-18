@@ -1198,7 +1198,7 @@ See the log below for details.</string>
     <string name="ext_modules_ta_title">TA enhancement</string>
     <string name="ext_modules_ta_summary">Installs the trusted-application enhancement module used together with the TEE engine. Built and distributed together with the manager.</string>
     <string name="ext_modules_zygisk_title">Zygisk (bundled ReZygisk)</string>
-    <string name="ext_modules_zygisk_summary">The bundled ReZygisk is installed automatically on first boot to /data/adb/modules/rezygisk for Zygisk modules such as Vector. If you flash another Zygisk (Zygisk Next, etc.), the bundled one yields (disables itself) so only one Zygisk traces Zygote; removing the external Zygisk restores it on the next boot.</string>
+    <string name="ext_modules_zygisk_summary">Bundled ReZygisk is disabled by default: its ptrace monitor and SELinux type are visible to Maple ("Zygisk module is running" / non-system SELinux context). If you need Zygisk (e.g. Vector), create /data/adb/ksu/kmi-modules/.enable-zygisk with root and reboot.</string>
     <string name="ext_modules_source_own">Built and distributed by this project (GPL-3.0)</string>
     <string name="ext_modules_source_third_party">Third-party - AGPL-3.0-or-later - maintained by its authors - not distributed by this app</string>
     <string name="ext_modules_download_and_install">Download and install</string>
