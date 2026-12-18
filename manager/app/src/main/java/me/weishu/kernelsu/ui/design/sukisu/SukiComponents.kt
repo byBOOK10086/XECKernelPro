@@ -95,11 +95,13 @@ fun SukiCard(
     radius: Dp = Suki.shapes.card,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    val shape = RoundedCornerShape(radius)
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(radius))
-            .background(fill.sukiSurface()),
+            .clip(shape)
+            .background(fill.sukiSurface())
+            .sukiMaskBorder(shape),
         content = content,
     )
 }
@@ -133,8 +135,8 @@ fun SukiRow(
 ) {
     val colors = Suki.colors
     val clickable = onClick != null && enabled
-    // 分割线也要跟着面板透明度走：第一层滑杆到底时 1px 线一起消失。
-    val dividerColor = colors.divider.sukiSurface()
+    // 分割线：遮罩档用第一层的亮边（不跟着淡掉），不透明档照旧。
+    val dividerColor = colors.divider.sukiRim()
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -560,7 +562,7 @@ fun SukiOutlinedCard(
             .fillMaxWidth()
             .clip(shape)
             .background(fill.sukiSurface())
-            .border(1.dp, Suki.colors.divider.sukiSurface(), shape),
+            .border(1.dp, Suki.colors.divider.sukiRim(), shape),
         content = content,
     )
 }

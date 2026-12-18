@@ -8,6 +8,19 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 
 /**
+ * 「组件透明 / 背景板透明度」拉到底（0）时的**遮罩浓度**：组件不再是"只剩文字"，
+ * 而是一层薄纱，壁纸/背景从组件里透出来（参考形式：半透明卡片 + 一圈亮边）。
+ */
+private const val TransparentMaskAlpha = 0.22f
+
+/** 遮罩档亮边的浓度：浅色档更亮，深色档收一档，避免描边发灰。 */
+private const val TransparentMaskRimLight = 0.62f
+private const val TransparentMaskRimDark = 0.28f
+
+private fun transparentMaskRim(isDark: Boolean): Color =
+    Color.White.copy(alpha = if (isDark) TransparentMaskRimDark else TransparentMaskRimLight)
+
+/**
  * XEC Fluid Glass · 令牌下发。
  *
  * 一次把六组令牌铺到子树里，之后任何组件只通过 [Xc] 取值，
@@ -56,21 +69,26 @@ fun XcTheme(
             baseColors
         }
     }
-    // 2026-11-18 用户要求「所有底框变透明，也不要描边」：描边/分隔线统一用 glassRim，
-    // 这里把它按同一个组件透明度乘数缩放 —— 滑杆到底（0）时 1px 边线和分隔线一起消失，
-    // 半透明时边线跟着一起淡，不再出现"底色没了、框还在"的残影。
+    // 填充/线色用的 glassRim 仍按组件透明度缩放（半透明时一起淡）；**边框与分隔线**
+    // 改走 [maskRim]：遮罩档（滑杆到底）是一圈亮边，不是"没有边"。
     val colors = remember(themedColors, componentAlpha) {
         val alpha = componentAlpha.coerceIn(0f, 1f)
         if (alpha >= 1f) themedColors else themedColors.copy(glassRim = themedColors.glassRim.scaleAlpha(alpha))
+    }
+    val maskRim = remember(themedColors, componentAlpha) {
+        if (componentAlpha.coerceIn(0f, 1f) >= 1f) themedColors.glassRim else transparentMaskRim(themedColors.isDark)
     }
     // 形状/玻璃/动效是全局的：主题给什么用什么，不给就用默认。
     val shapes = theme?.shapes ?: XcShapesDefault
     val themeGlass = theme?.glass ?: XcGlass.Default
     val glass = remember(themeGlass, componentAlpha) {
-        if (componentAlpha >= 1f) {
+        val alpha = componentAlpha.coerceIn(0f, 1f)
+        if (alpha >= 1f) {
             themeGlass
         } else {
-            themeGlass.copy(surfaceAlpha = (themeGlass.surfaceAlpha * componentAlpha.coerceIn(0f, 1f)).coerceIn(0f, 1f))
+            // 滑杆到底不再是"看不见"：0 → 遮罩浓度，100 → 主题自己的不透明度。
+            val scale = TransparentMaskAlpha + (1f - TransparentMaskAlpha) * alpha
+            themeGlass.copy(surfaceAlpha = (themeGlass.surfaceAlpha * scale).coerceIn(0f, 1f))
         }
     }
     val baseResources = me.weishu.kernelsu.data.theme.ThemeText.originalResources(androidx.compose.ui.platform.LocalResources.current)
@@ -80,6 +98,7 @@ fun XcTheme(
     CompositionLocalProvider(
         androidx.compose.ui.platform.LocalResources provides resources,
         LocalXcColors provides colors,
+        LocalXcMaskRim provides maskRim,
         LocalXcShapes provides shapes,
         LocalXcGlass provides glass,
         // 霓虹板默认 null（= 内置板子）：主题没写 neon 就完全不动模块页。
@@ -120,6 +139,14 @@ val LocalXcBlocks = staticCompositionLocalOf<Map<String, XcBlockBackground>> { e
 private val LocalXcThemeId = staticCompositionLocalOf { "" }
 
 /**
+ * 边框 / 分隔线用的线色。
+ *
+ * 不透明档 = [XcColors.glassRim]（与今天完全一致）；半透明档不再跟着一起淡掉，
+ * 而是一圈亮边 —— 遮罩形式下卡片、行与壁纸之间必须还有边界。
+ */
+private val LocalXcMaskRim = staticCompositionLocalOf { Color.Transparent }
+
+/**
  * 令牌读取入口。
  *
  * 写法统一成 `Xc.colors.accent` / `Xc.shapes.lg`，
@@ -128,6 +155,10 @@ private val LocalXcThemeId = staticCompositionLocalOf { "" }
 object Xc {
     val colors: XcColors
         @Composable @ReadOnlyComposable get() = LocalXcColors.current
+
+    /** 边框 / 分隔线的线色（遮罩档是一圈亮边，见 [LocalXcMaskRim]）。 */
+    val maskRim: Color
+        @Composable @ReadOnlyComposable get() = LocalXcMaskRim.current
 
     val shapes: XcShapes
         @Composable @ReadOnlyComposable get() = LocalXcShapes.current

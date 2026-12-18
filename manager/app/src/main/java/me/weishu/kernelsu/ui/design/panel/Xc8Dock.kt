@@ -92,7 +92,7 @@ fun Xc8Dock(
         DockItem(Icons.Rounded.Settings, stringResource(R.string.settings), 3),
     ).filter { fullFeatured || it.page == 0 || it.page == 3 }
     val surface = Xc.colors.surface
-    val rim = Xc.colors.glassRim
+    val rim = Xc.maskRim
     val accent = Xc.colors.accent
     // 微透明：底色本身就是页面的纸色，透出一点点让托盘"浮"起来，
     // 但不做 backdrop 模糊 —— 扁平面板一旦半透明到 70% 以下，文字会开始发虚。

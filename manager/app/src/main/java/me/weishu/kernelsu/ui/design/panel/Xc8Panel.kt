@@ -87,7 +87,7 @@ fun Xc8Panel(
             .fillMaxWidth()
             .clip(shape)
             .background(Xc.surface)
-            .border(1.dp, Xc.colors.glassRim, shape)
+            .border(1.dp, Xc.maskRim, shape)
     } else {
         modifier
             .fillMaxWidth()
@@ -115,7 +115,7 @@ fun Xc8Row(
 ) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    val rim = Xc.colors.glassRim
+    val rim = Xc.maskRim
     val clickable = onClick != null && enabled
     val background by animateColorAsState(
         targetValue = if (pressed && clickable) Xc.surfaceMuted else Xc.surface,

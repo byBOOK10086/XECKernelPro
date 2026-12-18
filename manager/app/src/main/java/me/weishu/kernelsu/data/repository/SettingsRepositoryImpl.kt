@@ -108,8 +108,8 @@ class SettingsRepositoryImpl : SettingsRepository {
         get() = prefs.getBoolean("enable_floating_bottom_bar_blur", true)
         set(value) = prefs.edit { putBoolean("enable_floating_bottom_bar_blur", value) }
 
-    // 组件透明：默认关（不透明才是 MIUI 8 的默认观感）。开启后所有组件底色 alpha = 0，
-    // 只剩 1px 描边与文字，壁纸/平色底从面板之间透出来。
+    // 组件透明：默认关（不透明才是 MIUI 8 的默认观感）。开启后所有组件变成一层薄纱
+    // 遮罩 + 一圈亮边（`Xc.maskRim`），壁纸/平色底从面板里透出来。
     override var componentTransparent: Boolean
         get() = prefs.getBoolean("component_transparent", false)
         set(value) = prefs.edit { putBoolean("component_transparent", value) }

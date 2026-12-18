@@ -4,8 +4,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.foundation.border
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.unit.dp
 import me.weishu.kernelsu.ui.design.token.Xc
 
 /**
@@ -81,3 +85,17 @@ object Suki {
 @Composable
 @ReadOnlyComposable
 fun Color.sukiSurface(): Color = copy(alpha = alpha * Suki.surfaceAlpha)
+
+/**
+ * 描边 / 分隔线：遮罩档（半透明）不再跟着面板不透明度一起淡掉，改用第一层的亮边
+ * [Xc.maskRim]，否则卡片与行之间没有任何边界。
+ */
+@Composable
+@ReadOnlyComposable
+fun Color.sukiRim(): Color = if (Suki.surfaceAlpha < 0.999f) Xc.maskRim else sukiSurface()
+
+/** 遮罩档给卡片补一圈亮边；不透明档不加边，保持既有观感。 */
+@Composable
+@ReadOnlyComposable
+fun Modifier.sukiMaskBorder(shape: Shape): Modifier =
+    if (Suki.surfaceAlpha < 0.999f) border(1.dp, Xc.maskRim, shape) else this

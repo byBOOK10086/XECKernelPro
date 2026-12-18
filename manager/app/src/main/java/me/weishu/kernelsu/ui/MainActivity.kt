@@ -314,11 +314,11 @@ open class MainActivity : ComponentActivity() {
                     isAmoled = appSettings.colorMode.isAmoled,
                     theme = uiState.theme,
                     accentOverride = dynamicAccent,
-                    // 设置里的「组件透明」：0f = 全透明（只留 1px 描边与文字），
-                    // 1f = 不透明。它乘在主题 `XcGlass.surfaceAlpha` 上面，
+                    // 设置里的「组件透明」：0f = 遮罩档（一层薄纱 + 一圈亮边，壁纸从组件里
+                    // 透出来），1f = 不透明。它乘在主题 `XcGlass.surfaceAlpha` 上面，
                     // 所以主题自带的不透明度不会被这个开关抹掉。
                     // 背景板透明度：0..100 的滑杆直接换算成 alpha；老开关仍是 0 档的
-                    // 快捷方式（组件透明 = 全透明），两个入口写的是同一个视觉结果。
+                    // 快捷方式（组件透明 = 遮罩档），两个入口写的是同一个视觉结果。
                     componentAlpha = if (uiState.componentTransparent) {
                         0f
                     } else {

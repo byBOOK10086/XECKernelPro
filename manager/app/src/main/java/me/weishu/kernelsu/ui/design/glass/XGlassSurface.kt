@@ -266,7 +266,8 @@ private fun Modifier.xGlassLayer(
             // Card + xGlassBody 的页面（模块、仓库、安装页等）仍然是一块实色。
             // alpha >= 1 时保持原来的不透明兜底；小于 1 时按同一个 alpha 合成。
             val alpha = Xc.surfaceAlpha
-            val baseTint = if (alpha >= 0.999f) solidTint else solidTint.copy(alpha = alpha)
+            val translucent = alpha < 0.999f
+            val baseTint = if (translucent) solidTint.copy(alpha = alpha) else solidTint
             val solid = this
                 .background(color = baseTint, shape = shape)
                 .clipTo(shape)
@@ -275,7 +276,12 @@ private fun Modifier.xGlassLayer(
             } else {
                 solid.then(Modifier.xcBlockBackground(block))
             }
-            painted.xGlassRim(shape, rimColor, rim)
+            // 遮罩档（半透明）用一圈实色亮边把卡片从壁纸上托出来。
+            if (translucent) {
+                painted.border(1.dp, Xc.maskRim, shape)
+            } else {
+                painted.xGlassRim(shape, rimColor, rim)
+            }
         }
     }
 }

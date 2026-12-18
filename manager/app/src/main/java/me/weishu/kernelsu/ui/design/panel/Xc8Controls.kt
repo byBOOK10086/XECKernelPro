@@ -345,7 +345,7 @@ fun Xc8Tabs(
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val rim = Xc.colors.glassRim
+    val rim = Xc.maskRim
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -430,7 +430,7 @@ fun Xc8TextField(
         modifier = modifier
             .clip(shape)
             .background(Xc.surface)
-            .border(1.dp, Xc.colors.glassRim, shape)
+            .border(1.dp, Xc.maskRim, shape)
             .padding(horizontal = 10.dp, vertical = 8.dp),
         enabled = enabled,
         singleLine = singleLine,
