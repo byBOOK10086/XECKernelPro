@@ -117,18 +117,6 @@ static int task_work_add(void *task, struct callback_head *work, int mode)
     return 0;
 }
 
-static struct callback_head *task_work_cancel(void *task, void (*func)(struct callback_head *))
-{
-    (void)task;
-    if (queued_work && queued_work->func == func) {
-        struct callback_head *cb = queued_work;
-
-        queued_work = NULL;
-        return cb;
-    }
-    return NULL;
-}
-
 #define test_and_clear_thread_flag(flag)                                                                               \
     ({                                                                                                                 \
         bool _was = escape_flag;                                                                                       \
@@ -247,16 +235,27 @@ int main(void)
         assert(kfree_calls == 1);
     }
 
-    /* --- SUSFS tracking: successful exec clears flag and cancels the work --- */
+    /* --- SUSFS tracking: successful exec clears flag; the work self-frees at return-to-user --- */
     {
         reset_work_state();
         assert(ksu_su_escape_track() == 0);
         assert(escape_flag && queued_work != NULL);
 
-        /* Post hook on retval >= 0: test_and_clear_thread_flag + untrack. */
+        /* Post hook on retval >= 0: test_and_clear_thread_flag + untrack.
+         * untrack 不再 task_work_cancel（6.6.87+/5.10.224+ 与旧内核签名不同）：
+         * work 留在队列 → 回调看到 PENDING 已清 → 只 kfree、不误杀。 */
         assert(test_and_clear_thread_flag(TIF_KSU_SU_ESCAPE_PENDING));
         ksu_su_escape_untrack();
         assert(!escape_flag);
+        assert(queued_work != NULL);
+        assert(kfree_calls == 0);
+        exit_armed = true;
+        if (setjmp(exit_jmp) == 0) {
+            run_queued_work();
+        } else {
+            assert(0 && "cleared flag must not terminate the task");
+        }
+        exit_armed = false;
         assert(queued_work == NULL);
         assert(kfree_calls == 1);
     }
@@ -319,8 +318,9 @@ int main(void)
         }
         exit_armed = false;
         assert(!escape_flag);
-        assert(queued_work == NULL);
-        assert(kfree_calls == 1);
+        /* untrack 不再 cancel：work 留给返回用户态时自 free。 */
+        assert(queued_work != NULL);
+        assert(kfree_calls == 0);
         assert(install_fd_calls == 0);
     }
 
@@ -333,9 +333,13 @@ int main(void)
         assert(ksu_handle_post_execveat_sucompat(NULL, NULL, NULL, NULL, NULL, &retval) == 0);
         assert(exit_code == -1);
         assert(!escape_flag);
-        assert(queued_work == NULL);
-        assert(kfree_calls == 1);
+        assert(queued_work != NULL);
+        assert(kfree_calls == 0);
         assert(install_fd_calls == 1);
+        /* 返回用户态：回调看到 PENDING 已清 → 只 kfree。 */
+        run_queued_work();
+        assert(kfree_calls == 1);
+        assert(queued_work == NULL);
     }
 
     /* --- actual SUSFS post hook: an already-root su had no escape pending --- */
@@ -363,7 +367,7 @@ int main(void)
         }
         exit_armed = false;
         assert(!escape_flag);
-        assert(kfree_calls == 1);
+        assert(kfree_calls == 0);
         assert(install_fd_calls == 0);
     }
 

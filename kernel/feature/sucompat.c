@@ -446,10 +446,20 @@ static int ksu_su_escape_track(void)
 
 static void ksu_su_escape_untrack(void)
 {
-    struct callback_head *cb = task_work_cancel(current, ksu_su_escape_work_fn);
-
-    if (cb)
-        kfree(container_of(cb, struct ksu_su_escape_work, cb));
+    /*
+     * 不调 task_work_cancel()：它的签名在 stable 线里被改过两次且不可统一 ——
+     * 旧内核是 task_work_cancel(task, task_work_func_t)，6.6.87+/5.10.224+ 的
+     * task_work 重构（commit 68cbd415 "s/task_work_cancel()/task_work_cancel_func()/"，
+     * 后续重新引入 task_work_cancel(task, callback_head *)）后只收 callback_head *。
+     * 同一 6.6 线的不同 sublevel 都不同（AK3 2026-12-18 真机构建 6.6.87 实测：
+     * passing 'void (struct callback_head *)' to parameter of type 'struct callback_head *'
+     * → -Wincompatible-pointer-types 报错）。
+     *
+     * 调用方已经 test_and_clear_thread_flag(TIF_KSU_SU_ESCAPE_PENDING)，所以队列里那条
+     * work 在返回用户态时由 ksu_su_escape_work_fn 自己看到标志已清（不误杀任务）并 kfree。
+     * 这里保持空操作即可，跨内核版本都能编译。
+     */
+    (void)current;
 }
 
 enum ksu_su_post_exec_action {
