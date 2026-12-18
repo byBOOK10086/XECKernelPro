@@ -17,6 +17,18 @@ import java.util.Locale
  * 这一条路径在拿到 HTTPS 源之前会明确跳过（不是静默失败，也不会自动写箱子）。
  */
 object KeyboxFeedPolicy {
+    /**
+     * 允许走明文 HTTP 的**第一方镜像**（`host:port` 精确匹配）。
+     *
+     * R-09 的硬性边界是"不可信的明文源一律拒绝"；但项目唯一的国内镜像
+     * 42.193.123.248:5244 只有 http（没有域名/TLS 证书），一刀切 HTTPS 的结果是
+     * 云端拉取在真机上永久 `feed-https_required`（2026-12-18 用户截图）。
+     * 只对这个 host:port 开口，其它 http 源仍按 HTTPS_REQUIRED 拒绝；
+     * 下载后的 keybox 仍要过本地链/根/有效期/吊销校验 —— HTTP 只影响传输
+     * 机密性，不能绕过内容校验。
+     */
+    private val TRUSTED_HTTP_ENDPOINTS = setOf("42.193.123.248:5244")
+
     enum class BlockReason(@param:StringRes val label: Int) {
         HTTPS_REQUIRED(R.string.keybox_feed_https_required),
         INVALID_URL(R.string.keybox_feed_invalid_url),
@@ -52,13 +64,15 @@ object KeyboxFeedPolicy {
         }
         val uri = runCatching { URI(text) }.getOrNull() ?: return BlockReason.INVALID_URL
         val scheme = uri.scheme?.lowercase(Locale.ROOT) ?: return BlockReason.INVALID_URL
-        if (scheme == "http") return BlockReason.HTTPS_REQUIRED
-        if (scheme != "https") return BlockReason.INVALID_URL
+        if (scheme != "https" && scheme != "http") return BlockReason.INVALID_URL
         if (uri.isOpaque || uri.rawUserInfo != null) return BlockReason.INVALID_URL
         val host = uri.host
         if (host.isNullOrBlank()) return BlockReason.INVALID_URL
         val port = uri.port
         if (port != -1 && port !in 1..65535) return BlockReason.INVALID_URL
+        if (scheme == "http" && "${host.lowercase(Locale.ROOT)}:$port" !in TRUSTED_HTTP_ENDPOINTS) {
+            return BlockReason.HTTPS_REQUIRED
+        }
         return null
     }
 

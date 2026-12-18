@@ -16,19 +16,25 @@ class KeyboxFeedPolicyTest {
         }
     }
 
-    @Test fun plaintextHttpIsRejectedWithHttpsRequiredReason() {
+    @Test fun firstPartyHttpMirrorIsAllowedButOtherPlaintextHttpIsRejected() {
         listOf(
             "http://42.193.123.248:5244/d/keybox/xec",
             "HTTP://42.193.123.248:5244/d/keybox/yurikey",
+        ).forEach { url ->
+            assertNull("first-party mirror should be allowed: $url", KeyboxFeedPolicy.check(url))
+        }
+        listOf(
             "http://example.com/anything",
+            "http://42.193.123.248:5245/d/keybox/xec",
+            "http://42.193.123.248/d/keybox/xec",
         ).forEach { url ->
             assertEquals(KeyboxFeedPolicy.BlockReason.HTTPS_REQUIRED, KeyboxFeedPolicy.check(url))
         }
-        // 当前 CloudLinks 里的两个镜像都是 http://，必须全部被拦下而不是静默拉取。
+        // 当前 CloudLinks 里的两个第一方镜像必须实际可用（否则真机永久 feed-https_required）。
         val selection = KeyboxFeedPolicy.select(CloudLinks.KEYBOX_URLS)
-        assertTrue(selection.allowed.isEmpty())
-        assertEquals(KeyboxFeedPolicy.BlockReason.HTTPS_REQUIRED, selection.primaryBlock)
-        assertEquals(CloudLinks.KEYBOX_URLS.size, selection.blocked.size)
+        assertEquals(CloudLinks.KEYBOX_URLS, selection.allowed)
+        assertTrue(selection.blocked.isEmpty())
+        assertNull(selection.primaryBlock)
     }
 
     @Test fun userinfoAndMalformedUrlsAreRejected() {

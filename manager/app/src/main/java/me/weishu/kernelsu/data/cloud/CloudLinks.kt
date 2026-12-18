@@ -25,10 +25,9 @@ object CloudLinks {
     /**
      * 密钥箱候选地址，按顺序尝试；第一个通过本地校验的地址即作为清单来源。
      *
-     * R-09：目前这些仍是明文 `http://` 镜像地址，管理器的 [KeyboxFeedPolicy] 会全部
-     * 拒绝并给出“需要 HTTPS”的 Skipped 状态（不会发起请求，也不会自动写箱子）。
-     * 镜像提供 `https://` 后把这个列表替换成 HTTPS 地址即可自动恢复云端签发/自动更新；
-     * 内置与本地 keybox 的列出/应用不受影响。
+     * 这两个是部署在 42.193.123.248:5244 的第一方镜像（只有明文 http）。[KeyboxFeedPolicy]
+     * 对 `TRUSTED_HTTP_ENDPOINTS` 里的 host:port 单独放行（R-09 的其余 http 仍拒绝）；
+     * 下载后的箱子照旧过链/根/有效期/吊销校验。云端签发改走 https 时替换这里即可。
      */
     val KEYBOX_URLS = listOf(MERGED_KEYBOX_URL, YURIKEY_URL)
 }
