@@ -106,17 +106,15 @@ fn rezygisk_dir() -> std::path::PathBuf {
 fn reconcile_zygisk_loader(state: &Path) -> Result<()> {
     let dir = rezygisk_dir();
     if !bundled_zygisk_enabled(state) {
-        // This release ships the bundled Zygisk disabled: make sure an older
-        // install is not left running (and is never re-armed below). Keep the
-        // yield marker so opting in (`.enable-zygisk`) can lift the disable.
-        if !missing(&dir)? {
-            if missing(&dir.join(defs::DISABLE_FILE_NAME))? {
-                fs::write(dir.join(defs::DISABLE_FILE_NAME), b"")?;
-                info!("KMI bundle: bundled ReZygisk disabled by default");
-            }
-            if missing(&dir.join(YIELD_MARKER))? {
-                fs::write(dir.join(YIELD_MARKER), b"default-disabled\n")?;
-            }
+        // 本版默认**不再代管** ReZygisk：旧实现在这里每次开机给
+        // /data/adb/modules/rezygisk 写 disable —— 用户自己刷入/启用的 ReZygisk
+        // 也被一起关掉（2026-12-18 bugreport：模块热安装明明删掉了 disable，
+        // 下次开机又被写回来，rezygisk 永远起不来）。现在只保留「不装、不重装」，
+        // 模块在不在、启不启用完全交给用户/模块管理器。
+        let marker = dir.join(YIELD_MARKER);
+        if !missing(&dir)? && missing(&dir.join(defs::DISABLE_FILE_NAME))? && marker.exists() {
+            // 用户把 disable 删了（重新启用）→ 清掉我们旧版留下的让位标记。
+            let _ = fs::remove_file(&marker);
         }
         return Ok(());
     }
