@@ -760,25 +760,22 @@ fn lock_holder_is_ancestor(file: &std::fs::File) -> bool {
         let Some(pos) = stat.rfind(')') else { break };
         let mut it = stat[pos + 1..].split_whitespace();
         let _state = it.next();
-        let Some(ppid) = it.next().and_then(|v| v.parse::<u32>().ok()) else {
+        let Some(parent_pid) = it.next().and_then(|v| v.parse::<u32>().ok()) else {
             break;
         };
-        if ppid == pid {
+        if parent_pid == pid {
             break;
         }
-        pid = ppid;
+        pid = parent_pid;
     }
     false
 }
 
 fn ancestor_holds_install_lock() -> bool {
-    match std::fs::OpenOptions::new()
+    std::fs::OpenOptions::new()
         .read(true)
         .open(Path::new(INSTALL_GUARD_ROOT).join(".lock"))
-    {
-        Ok(file) => lock_holder_is_ancestor(&file),
-        Err(_) => false,
-    }
+        .is_ok_and(|file| lock_holder_is_ancestor(&file))
 }
 
 /// A nested install (installer module's customize.sh calling `ksud module install`)
