@@ -37,6 +37,7 @@
 #include "ksu.h"
 #include "policy/feature.h"
 #include "hook/lsm_hook.h"
+#include "util.h"
 
 #ifdef CONFIG_KSU_SUSFS
 // 50_add_susfs 打进基线内核 security/selinux/{hooks,selinuxfs}.c 的 hook
@@ -174,6 +175,10 @@ static void (*security_dump_masked_av_fn)(struct policydb *policydb, struct cont
 static void (*context_struct_compute_av_fn)(struct policydb *policydb, struct context *scontext,
                                             struct context *tcontext, u16 tclass, struct av_decision *avd,
                                             struct extended_perms *xperms) = NULL;
+/* Non-exported on android17 GKI >= 6.18.32: resolve via kallsyms so LKM
+ * modpost does not fail with "undefined!" (upstream 5984b158). */
+static int (*cap_capable_fn)(const struct cred *cred, struct user_namespace *targ_ns, int cap,
+                             unsigned int opts) = NULL;
 
 #if LINUX_VERSION_CODE < KERNEL_VERSION(6, 6, 0)
 /* SUSFS 模式下老 KMI（<6.6）的 50_add_susfs selinux hunk 会以
@@ -189,11 +194,9 @@ KSU_SUSFS_LINKAGE struct selinux_state fake_state __maybe_unused;
 #endif
 
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 6, 0)
-#define ksu_avc_has_perm_compat(...) avc_has_perm(__VA_ARGS__)
 #define ksu_security_bounded_transition_compat(...) security_bounded_transition(__VA_ARGS__)
 #define ksu_security_validate_transition_compat(...) security_validate_transition(__VA_ARGS__)
 #else
-#define ksu_avc_has_perm_compat(...) avc_has_perm(&selinux_state, __VA_ARGS__)
 #define ksu_security_bounded_transition_compat(...) security_bounded_transition(&selinux_state, __VA_ARGS__)
 #define ksu_security_validate_transition_compat(...) security_validate_transition(&selinux_state, __VA_ARGS__)
 #endif
@@ -386,7 +389,7 @@ static int __nocfi my_inode_setxattr(struct dentry *dentry, const char *name, co
     /* Privileged relabeling keeps the native live-policy path. Ordinary apps
      * must observe the same owner/relabelfrom checks as a factory kernel before
      * they can learn whether a target type is known. */
-    if (cap_capable(current_cred(), &init_user_ns, CAP_MAC_ADMIN, CAP_OPT_NOAUDIT))
+    if (!cap_capable_fn || cap_capable_fn(current_cred(), &init_user_ns, CAP_MAC_ADMIN, CAP_OPT_NOAUDIT))
         goto call_orig;
     if (!inode)
         goto call_orig;
@@ -646,6 +649,10 @@ static int ksu_selinux_hide_enable()
     context_struct_compute_av_fn = (void *)ksu_resolve_symbol_for_functable_hook("context_struct_compute_av");
     if (!context_struct_compute_av_fn) {
         pr_debug("context_struct_compute_av not found!\n");
+    }
+    cap_capable_fn = (void *)find_kernel_symbol_exact("cap_capable");
+    if (!cap_capable_fn) {
+        pr_warn("cap_capable not found!\n");
     }
 
     ret = hide_patch_write_op(SEL_CONTEXT, my_write_context, &context_write, &orig_context_write);

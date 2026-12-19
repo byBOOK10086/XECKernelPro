@@ -135,6 +135,7 @@ fn exec_install_script(module_file: &Path, is_metamodule: bool, module_id: &str)
         .env("OUTFD", "1")
         .env("ZIPFILE", module_file)
         .env("KSU_EXPECTED_MODULE_ID", module_id)
+        .env(INSTALL_LOCK_ENV, "1")
         .status()?;
     ensure!(result.success(), "Module installer failed ({result})");
     Ok(())
@@ -702,9 +703,23 @@ pub fn refresh_preinit() -> Result<()> {
 
 // External to MODPATH, which installer.sh deletes. Caller serializes mutations.
 const INSTALL_GUARD_ROOT: &str = "/data/adb/ksu/install_guard";
-pub struct InstallMutationLock(std::fs::File);
+/// Set for the environment of a module's customize.sh (and everything it
+/// spawns): the outer ksud install transaction already holds the mutation
+/// lock, so a nested `ksud module install` (module packs that install child
+/// modules) must reuse it instead of getting EAGAIN from flock.
+const INSTALL_LOCK_ENV: &str = "KSU_INSTALL_MUTATION_LOCK_HELD";
+
+pub struct InstallMutationLock(Option<std::fs::File>);
+
+fn install_lock_inherited() -> bool {
+    std::env::var_os(INSTALL_LOCK_ENV).is_some_and(|v| v == "1")
+}
+
 pub fn lock_install_mutations() -> Result<InstallMutationLock> {
     use std::os::{fd::AsRawFd, unix::fs::OpenOptionsExt};
+    if install_lock_inherited() {
+        return Ok(InstallMutationLock(None));
+    }
     std::fs::create_dir_all(INSTALL_GUARD_ROOT)?;
     let file = std::fs::OpenOptions::new()
         .read(true)
@@ -719,12 +734,15 @@ pub fn lock_install_mutations() -> Result<InstallMutationLock> {
         "module mutation busy: {}",
         std::io::Error::last_os_error()
     );
-    Ok(InstallMutationLock(file))
+    Ok(InstallMutationLock(Some(file)))
 }
 impl Drop for InstallMutationLock {
     fn drop(&mut self) {
         use std::os::fd::AsRawFd;
-        if unsafe { libc::flock(self.0.as_raw_fd(), libc::LOCK_UN) } != 0 {
+        let Some(file) = self.0.as_ref() else {
+            return;
+        };
+        if unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_UN) } != 0 {
             warn!("module unlock failed: {}", std::io::Error::last_os_error());
         }
     }
@@ -983,6 +1001,11 @@ pub fn module_startup_blocked() -> bool {
 pub fn recover_install_guards() -> Result<()> {
     use std::io::Write;
     use std::os::unix::fs::OpenOptionsExt;
+    if install_lock_inherited() {
+        // A nested install runs inside the outer install transaction whose
+        // guard journal is still active; recovering now would roll it back.
+        return Ok(());
+    }
     std::fs::create_dir_all(INSTALL_GUARD_ROOT)?;
     let id = boot_id()?;
     let mut marker = std::fs::OpenOptions::new()
@@ -1341,6 +1364,13 @@ fn install_module_to_system(zip: &str) -> Result<()> {
 
 pub fn install_module(zip: &str) -> Result<()> {
     ksucalls::ensure_uapi_version_matched()?;
+    // XEC kernel hard-disables safe mode by product policy (ksu_is_safe_mode() is a
+    // no-op). Only ask the kernel so a ROM-level persist.sys.safemode prop can never
+    // block module installation here.
+    ensure!(
+        !ksucalls::check_kernel_safemode(),
+        "Module installation is disabled in safe mode"
+    );
     install_module_to_system(zip).inspect_err(|e| println!("- Error: {e}"))
 }
 
