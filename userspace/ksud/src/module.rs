@@ -707,7 +707,7 @@ pub struct InstallMutationLock(Option<std::fs::File>);
 
 /// Linux `dev_t` → (major, minor), same encoding as glibc's `major()`/`minor()`
 /// and the kernel's `MAJOR()`/`MINOR()` that `/proc/locks` prints.
-fn dev_major_minor(dev: u64) -> (u32, u32) {
+const fn dev_major_minor(dev: u64) -> (u32, u32) {
     let major = ((dev >> 8) & 0xfff) | ((dev >> 32) & 0xffff_f000);
     let minor = (dev & 0xff) | ((dev >> 12) & 0xffff_ff00);
     (major as u32, minor as u32)
