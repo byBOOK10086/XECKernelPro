@@ -135,7 +135,6 @@ fn exec_install_script(module_file: &Path, is_metamodule: bool, module_id: &str)
         .env("OUTFD", "1")
         .env("ZIPFILE", module_file)
         .env("KSU_EXPECTED_MODULE_ID", module_id)
-        .env(INSTALL_LOCK_ENV, "1")
         .status()?;
     ensure!(result.success(), "Module installer failed ({result})");
     Ok(())
@@ -703,50 +702,62 @@ pub fn refresh_preinit() -> Result<()> {
 
 // External to MODPATH, which installer.sh deletes. Caller serializes mutations.
 const INSTALL_GUARD_ROOT: &str = "/data/adb/ksu/install_guard";
-/// Set for the environment of a module's customize.sh (and everything it
-/// spawns): the outer ksud install transaction already holds the mutation
-/// lock, so a nested `ksud module install` (module packs that install child
-/// modules) must reuse it instead of getting EAGAIN from flock.
-const INSTALL_LOCK_ENV: &str = "KSU_INSTALL_MUTATION_LOCK_HELD";
 
 pub struct InstallMutationLock(Option<std::fs::File>);
 
-fn install_lock_inherited() -> bool {
-    std::env::var_os(INSTALL_LOCK_ENV).is_some_and(|v| v == "1")
+/// Linux `dev_t` → (major, minor), same encoding as glibc's `major()`/`minor()`
+/// and the kernel's `MAJOR()`/`MINOR()` that `/proc/locks` prints.
+fn dev_major_minor(dev: u64) -> (u32, u32) {
+    let major = ((dev >> 8) & 0xfff) | ((dev >> 32) & 0xffff_f000);
+    let minor = (dev & 0xff) | ((dev >> 12) & 0xffff_ff00);
+    (major as u32, minor as u32)
 }
 
-/// True when the FLOCK on `file` is held by one of this process's ancestors
-/// (e.g. an installer module's customize.sh running `su -c 'ksud module install'`,
-/// where `su -c` clears the environment and drops [`INSTALL_LOCK_ENV`]).
-fn lock_holder_is_ancestor(file: &std::fs::File) -> bool {
-    use std::os::unix::fs::MetadataExt;
-    let Ok(meta) = file.metadata() else {
-        return false;
-    };
-    let inode = meta.ino();
-    let Ok(locks) = std::fs::read_to_string("/proc/locks") else {
-        return false;
-    };
-    let mut holders: Vec<u32> = Vec::new();
+/// Parses `/proc/locks` for the PIDs holding a WRITE FLOCK on the given dev:ino.
+/// A FLOCK line looks like:
+/// `1: FLOCK  ADVISORY  WRITE 1234 08:01:1234567 0 EOF`
+fn flock_holders(locks: &str, dev_major: u32, dev_minor: u32, inode: u64) -> Vec<u32> {
+    let mut holders = Vec::new();
     for line in locks.lines() {
         let fields: Vec<&str> = line.split_whitespace().collect();
         if fields.len() < 8 || fields[1] != "FLOCK" || fields[3] != "WRITE" {
             continue;
         }
-        let Some((_, ino)) = fields[5].rsplit_once(':') else {
+        let mut dev_ino = fields[5].split(':');
+        let (Some(major), Some(minor), Some(ino)) =
+            (dev_ino.next(), dev_ino.next(), dev_ino.next())
+        else {
             continue;
         };
-        if ino.parse::<u64>().ok() != Some(inode) {
+        let matches = u32::from_str_radix(major, 16).ok() == Some(dev_major)
+            && u32::from_str_radix(minor, 16).ok() == Some(dev_minor)
+            && ino.parse::<u64>().ok() == Some(inode);
+        if !matches {
             continue;
         }
         if let Ok(pid) = fields[4].parse::<u32>() {
             holders.push(pid);
         }
     }
-    if holders.is_empty() {
-        return false;
-    }
-    let mut pid = std::process::id();
+    holders
+}
+
+fn parent_pid_of(pid: u32) -> Option<u32> {
+    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+    // `comm` may contain spaces/parentheses: only fields after the LAST ')' are
+    // reliable (`state ppid ...`).
+    let after_comm = stat.rsplit_once(')')?.1;
+    let mut fields = after_comm.split_whitespace();
+    let _state = fields.next()?;
+    fields.next()?.parse::<u32>().ok()
+}
+
+fn ancestor_is_holder(
+    holders: &[u32],
+    start_pid: u32,
+    parent_of: impl Fn(u32) -> Option<u32>,
+) -> bool {
+    let mut pid = start_pid;
     for _ in 0..64 {
         if holders.contains(&pid) {
             return true;
@@ -754,21 +765,30 @@ fn lock_holder_is_ancestor(file: &std::fs::File) -> bool {
         if pid <= 1 {
             break;
         }
-        let Ok(stat) = std::fs::read_to_string(format!("/proc/{pid}/stat")) else {
-            break;
-        };
-        let Some(pos) = stat.rfind(')') else { break };
-        let mut it = stat[pos + 1..].split_whitespace();
-        let _state = it.next();
-        let Some(parent_pid) = it.next().and_then(|v| v.parse::<u32>().ok()) else {
-            break;
-        };
-        if parent_pid == pid {
-            break;
+        match parent_of(pid) {
+            Some(parent) if parent != pid => pid = parent,
+            _ => break,
         }
-        pid = parent_pid;
     }
     false
+}
+
+/// True only when an actual ancestor of this process owns the FLOCK on `file`
+/// (same dev + inode). There is no environment-variable shortcut: a root process
+/// could forge one, or a leftover child could inherit it into an unrelated later
+/// install. Re-entrancy is therefore limited to "the outer ksud install that is
+/// currently waiting on this process's script".
+fn lock_holder_is_ancestor(file: &std::fs::File) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    let Ok(meta) = file.metadata() else {
+        return false;
+    };
+    let Ok(locks) = std::fs::read_to_string("/proc/locks") else {
+        return false;
+    };
+    let (major, minor) = dev_major_minor(meta.dev());
+    let holders = flock_holders(&locks, major, minor, meta.ino());
+    ancestor_is_holder(&holders, std::process::id(), parent_pid_of)
 }
 
 fn ancestor_holds_install_lock() -> bool {
@@ -778,17 +798,8 @@ fn ancestor_holds_install_lock() -> bool {
         .is_ok_and(|file| lock_holder_is_ancestor(&file))
 }
 
-/// A nested install (installer module's customize.sh calling `ksud module install`)
-/// reuses the outer transaction instead of taking the lock again.
-fn install_lock_reentrant() -> bool {
-    install_lock_inherited() || ancestor_holds_install_lock()
-}
-
 pub fn lock_install_mutations() -> Result<InstallMutationLock> {
     use std::os::{fd::AsRawFd, unix::fs::OpenOptionsExt};
-    if install_lock_inherited() {
-        return Ok(InstallMutationLock(None));
-    }
     std::fs::create_dir_all(INSTALL_GUARD_ROOT)?;
     let file = std::fs::OpenOptions::new()
         .read(true)
@@ -802,6 +813,8 @@ pub fn lock_install_mutations() -> Result<InstallMutationLock> {
         return Ok(InstallMutationLock(Some(file)));
     }
     let err = std::io::Error::last_os_error();
+    // Nested install: an installer module's customize.sh called `ksud module
+    // install` while the outer ksud install (our ancestor) still holds the flock.
     if lock_holder_is_ancestor(&file) {
         return Ok(InstallMutationLock(None));
     }
@@ -1072,7 +1085,7 @@ pub fn module_startup_blocked() -> bool {
 pub fn recover_install_guards() -> Result<()> {
     use std::io::Write;
     use std::os::unix::fs::OpenOptionsExt;
-    if install_lock_reentrant() {
+    if ancestor_holds_install_lock() {
         // A nested install runs inside the outer install transaction whose
         // guard journal is still active; recovering now would roll it back.
         return Ok(());
@@ -1929,5 +1942,35 @@ mod install_guard_tests {
     #[test]
     fn hot_install_recovery_after_first_install() -> Result<()> {
         interrupted_hot_install(2, false, false)
+    }
+
+    #[test]
+    fn flock_holders_match_dev_and_inode() {
+        let locks = "1: FLOCK  ADVISORY  WRITE 1234 08:01:1234567 0 EOF\n\
+                     2: FLOCK  ADVISORY  WRITE 99 08:01:1234568 0 EOF\n\
+                     3: FLOCK  ADVISORY  WRITE 77 08:02:1234567 0 EOF\n\
+                     4: FLOCK  ADVISORY  READ 55 08:01:1234567 0 EOF\n\
+                     5: POSIX  ADVISORY  WRITE 66 08:01:1234567 0 EOF\n";
+        assert_eq!(flock_holders(locks, 8, 1, 1234567), vec![1234]);
+        assert_eq!(flock_holders(locks, 8, 2, 1234567), vec![77]);
+        assert!(flock_holders(locks, 8, 1, 42).is_empty());
+    }
+
+    #[test]
+    fn ancestor_is_holder_walks_ppid_only() {
+        // 100 -> 50 -> 20 -> 1; holder 20 is an ancestor, 30 is not.
+        let parent_of = |pid: u32| match pid {
+            100 => Some(50),
+            50 => Some(20),
+            20 => Some(1),
+            _ => None,
+        };
+        assert!(ancestor_is_holder(&[20], 100, parent_of));
+        assert!(ancestor_is_holder(&[100], 100, parent_of));
+        assert!(!ancestor_is_holder(&[30], 100, parent_of));
+        assert!(!ancestor_is_holder(&[20], 1, parent_of));
+        // A malformed /proc chain (self-parent, cycle) must terminate.
+        assert!(!ancestor_is_holder(&[7], 100, |_| Some(100)));
+        assert!(!ancestor_is_holder(&[7], 100, |_| None));
     }
 }
