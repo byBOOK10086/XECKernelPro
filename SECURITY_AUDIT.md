@@ -1,8 +1,8 @@
 # XECKernelPro 后端安全审计（2026-12-17 状态）
 
-本文件最初记录 2026-12-10 / 12-11 对 31461 基线的三轮后端审计；2026-12-16 与 12-17 两版《审计.md》复核后，已按当前发布线（`codex/next-31455`，`versionCode=31468`）重写状态。历史 31461 逐包证据仍可在 git 历史与 `docs/audit-response-2026-12-16*.md` 中查到。
+本文件最初记录 2026-12-10 / 12-11 对 31461 基线的三轮后端审计；2026-12-16 与 12-17 两版《审计.md》复核后，已按当前发布线（`codex/next-31455`，`versionCode=31478`）重写状态。历史 31461 逐包证据仍可在 git 历史与 `docs/audit-response-2026-12-16*.md` 中查到。
 
-- 当前发布线：`codex/next-31455`，`versionCode=31468`；上一公开版 `v31467-321d0897`（2026-12-16）。
+- 当前发布线：`codex/next-31455`，`versionCode=31478`；上一公开版 `v31477-7ba590eb`（2026-12-19）。
 - 对应整改记录：[第二版审计回应](docs/audit-response-2026-12-16-v2.md) · [第三版审计回应](docs/audit-response-2026-12-17-v3.md)
 - 第三方与许可证声明：[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) · [LICENSE-MATRIX.md](LICENSE-MATRIX.md)
 - 测试证据：[TEST_REPORT.md](TEST_REPORT.md) · 未决问题：[UNRESOLVED_ISSUES.md](UNRESOLVED_ISSUES.md)

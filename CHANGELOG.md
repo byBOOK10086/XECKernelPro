@@ -4,6 +4,44 @@
 
 ---
 
+## v31478 · 2026-12-19 · 上游同步、嵌套模块安装修复与锁重入加固
+
+- **嵌套模块安装修复**（「无法刷写模块」）：安装器模块在 `customize.sh` 里再调 `ksud module install` 时，外层安装持有的 `install_guard/.lock` 让内层 `flock` 拿到 `EAGAIN`（`module mutation busy: Try again (os error 11)`）。`lock_install_mutations()` 在 flock 失败时改为核对 `/proc/locks`：只有锁的持有者确实是本进程的祖先进程、且 dev+inode 与 `.lock` 完全一致时，才复用外层事务（返回无锁句柄）；`recover_install_guards()` 同样只在此时跳过，避免回滚外层进行中的 guard journal。不能用环境变量冒充（N-21）：去掉了 `KSU_INSTALL_MUTATION_LOCK_HELD` 这个可伪造的 env 旁路，`su -c` 清空环境也不影响判定。
+- **上游 KernelSU 同步**（tiann/KernelSU 至 `aa2bf79f`，2026-12-18）：`cap_capable` 改 kallsyms 函数指针（android17 GKI ≥ 6.18.32 LKM 链接修复）；`KSU_IOCTL_SET_SEPOLICY` 需 AVC `security:security load_policy`；logd 读 xecpro 进程属性；android17-6.18 `ANDROID_GKI_VFS_internal` 命名空间；音量上键 ×3 → fastbootd 救援（`KSU_IOCTL_CHECK_FASTBOOTD`）；`prop-rs-android` 升级；soft reboot 重置 `crashrecovery.rescue_boot_count`；uapi SPDX 头；`install_module` 的安全模式门槛（只认内核判定）。详见 `docs/release/upstream-31477.md`。
+- **文档回填（N-3/N-20）**：README / README_ZH 的 latest 版本行更新、GKI 矩阵 `android17-6.18` 标为可用（8 个 GKI 镜像，5.10 – 6.18）；本 CHANGELOG 补齐 31469–31478；SECURITY_AUDIT 版本行更新。
+- 验证：Android-target `cargo clippy`/`cargo check --tests` 通过（aarch64-linux-android），kernel 回归 11 组 PASS，uapi 镜像一致。
+
+## v31477 · 2026-12-19 · 上游同步 + 嵌套安装修复（初版）
+
+- 上游同步（同上 `aa2bf79f`）；首次引入基于 env 的嵌套安装锁重入（后于 31478 按 N-21 改为仅验证祖先持锁）。
+
+## v31476 · 2026-12-18 · 超级用户列表超时/回退 + sucompat 编译修复
+
+- `SuperUserViewModel` 单次扫描 30s 超时；`KsuService` 隐藏 API 不可用时回退公开 `getInstalledPackages`。
+- `sucompat.c` 去掉 `task_work_cancel` 调用（stable 线签名分叉），改由 task_work 返回用户态自 free。
+
+## v31475 · 2026-12-18 · TEE 健康、boot gate 容错、重启入口、keybox HTTP 放行
+
+- boot gate 容忍缺失 `ro.boot.vbmeta.device_state`；KeyboxGate 同口径；TEE 健康判定显示真实原因；ReZygisk 不再每次开机写 disable；flash 成功页加「重启生效」文字按钮；KeyboxFeedPolicy 放行第一方 HTTP 镜像；nova 首页恢复重启菜单。
+
+## v31474 · 2026-12-18 · 液态玻璃 nova 导航栏
+
+- `SukiNavBar` 胶囊 + 透镜指示器 + 拉伸；nova 层启用壁纸背景。
+
+## v31473 · 2026-12-18 · 超级用户列表重试
+
+- `getAppList` 根 shell 等待 20s + 连接超时 20s + 最多 3 次重试（1s/2s 退避）；失败给错误文案，进入/恢复页面自动重载，单包失败跳过。
+
+## v31471–v31472 · 2026-12-18 · 默认停用随包 ReZygisk、遮罩 UI
+
+- 随包 KMI 的 ReZygisk 默认停用（opt-in `.enable-zygisk`）；全透明档改薄纱遮罩 + 亮边。
+
+## v31469–v31470 · 2026-12-17–18 · su 环境隔离、SELinux access oracle
+
+- `su -c` 使用最小固定环境（`env_clear` + 启动时快照）；SELinux hide 增加 `access` oracle 与 ReZygisk 相关位遮蔽。
+
+---
+
 ## v31468 · 2026-12-17 · 第三版审计整改（S-1～S-4 + M/L）
 
 > 第三版《审计.md》（31467 基线，652 行）逐项处置。以下为相对 31467 的变化摘要；逐项证据见 `docs/audit-response-2026-12-17-v3.md`。

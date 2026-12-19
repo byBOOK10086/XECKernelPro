@@ -51,9 +51,9 @@ XECKernel Ultra 是 [KernelSU](https://github.com/tiann/KernelSU) 的独立维�
 | `android14-6.1` | ✅ | ✅ |
 | `android15-6.6` | ✅ | ✅ |
 | `android16-6.12` | ✅ | ✅ |
-| `android17-6.18` | ✅ | — |
+| `android17-6.18` | ✅ | ✅ |
 
-`android17-6.18` 暂时没有 GKI 镜像：susfs4ksu 没有 `gki-android17-6.18` 分支，所以这条内核走 LKM（或晚加载）而不是整颗内核镜像。`android17-6.18` 按 KMI generation 分两份构建 —— `android17-6.18-kg5` 与 `android17-6.18-kg6` —— 两代内核的 `task_struct` / `selinux_state` 布局不同；ksud 与管理器会从内核版本串里解析 generation 并选对应模块。发布的管理器 APK 只有 `arm64-v8a`；`x86_64` 载荷仍会构建，供模拟器使用。
+`android17-6.18` 在官网也有 GKI AnyKernel3 卡刷包（由同步后的 AnyKernel3 流水线构建，2026-12-19 共 5 个），与它的 LKM 构建并存。`android17-6.18` 按 KMI generation 分两份构建 —— `android17-6.18-kg5` 与 `android17-6.18-kg6` —— 两代内核的 `task_struct` / `selinux_state` 布局不同；ksud 与管理器会从内核版本串里解析 generation 并选对应模块。发布的管理器 APK 只有 `arm64-v8a`；`x86_64` 载荷仍会构建，供模拟器使用。
 
 ## 截图
 
@@ -63,7 +63,7 @@ XECKernel Ultra 是 [KernelSU](https://github.com/tiann/KernelSU) 的独立维�
 
 | 路线 | 适合 | 怎么走 |
 |---|---|---|
-| **GKI 内核（内置 Root）** | GKI 2.0 设备，内核 5.10 – 6.12（7 个 GKI 镜像） | 用第三方 Recovery 或管理器刷 AnyKernel3 卡刷包；只替换内核、保留原 ramdisk，`CONFIG_KSU` 与 SUSFS 已编译进去。刷前先备份 `boot`。 |
+| **GKI 内核（内置 Root）** | GKI 2.0 设备，内核 5.10 – 6.18（8 个 GKI 镜像） | 用第三方 Recovery 或管理器刷 AnyKernel3 卡刷包；只替换内核、保留原 ramdisk，`CONFIG_KSU` 与 SUSFS 已编译进去。刷前先备份 `boot`。 |
 | **LKM —— `kernelsu.ko`** | 想保留原内核的 GKI 2.0 设备 | 管理器用与你 KMI 匹配的 `kernelsu.ko`（8 个 KMI 共 9 份构建，`android17-6.18` 分 `-kg5` / `-kg6`）修补 boot 分区（设备有 `init_boot` 就修它），也支持自备 LKM 文件。boot 完全不能动时，提权页会用临时 root shell 晚加载同一份模块，不刷分区。 |
 | **KernelPatch** | 5.10 以下的非 GKI 内核 | 管理器用 KPatch-Next 0.13.5-2（`kptools` + `kpimg`）把镜像打好补丁，产物由你自己用 fastboot 或 Recovery 刷入。管理器只负责出镜像，模块加载仍在 KernelSU 这一侧。 |
 | **Magisk 挂载态** | 5.10 以下、没有 KSU 驱动的非 GKI 内核 | 管理器驱动 Magisk 官方的 `boot_patch.sh`。刷完之后 root、模块、Zygisk 都由 Magisk 提供，管理器只是它的前端。分步说明见 [`docs/mount-state-root-guide.md`](docs/mount-state-root-guide.md)。 |
@@ -74,7 +74,7 @@ XECKernel Ultra 是 [KernelSU](https://github.com/tiann/KernelSU) 的独立维�
 - **官网** —— [42.193.123.248](http://42.193.123.248/)：同一批产物的国内镜像，另有 GKI AnyKernel3 卡刷包。
 - **应用内更新** —— 管理器检查更新直接读项目服务器的 `/apk/version.json`，不依赖 GitHub 可达。
 
-最新正式发布的 APK 是 **v31468**（具体 tag/sha 见 Release 页面）。该版本针对第三版审计：上传账号口令不再编入 APK（已轮换 31467 泄露口令并删除旧 GitHub secrets，账号改为在「设置 → 上传账号」运行时录入、Android Keystore AES-GCM 加密保存；`scripts/check_apk_secrets.py` 在 CI 扫描 APK/DEX）；TEE 证明改为钉扎 Google / Google RKP 根 SPKI 并逐级验签，校验 32 字节挑战，要求 TEE/StrongBox 安全级别；TA daemon 默认不再联网拉 keybox，且任何联网/写入前复核 `.keybox-user-managed` 与真实 `.boot_gate`；`versionName` 与发布 tag 对齐；并处理审计 M/L 项（exec 策略开机重放、`su` 环境清理、自动更新重试、version.json sha256、CI 触发、死代码清理等）。**由于 XEC Hub 与 OpenList 服务端目前仍只提供 HTTP，在线登录/短码/上传与云端 keybox 刷新在配置 HTTPS 端点前仍会明确不可用**；离线加密码、直链、公告/索引/版本检查与随包密钥箱不受影响。详见[第三版审计回应](docs/audit-response-2026-12-17-v3.md)。
+最新正式发布的 APK 是 **v31478**（具体 tag/sha 见 Release 页面；逐版说明见 [CHANGELOG.md](CHANGELOG.md)）。v31468 针对第三版审计：上传账号口令不再编入 APK（已轮换 31467 泄露口令并删除旧 GitHub secrets，账号改为在「设置 → 上传账号」运行时录入、Android Keystore AES-GCM 加密保存；`scripts/check_apk_secrets.py` 在 CI 扫描 APK/DEX）；TEE 证明改为钉扎 Google / Google RKP 根 SPKI 并逐级验签，校验 32 字节挑战，要求 TEE/StrongBox 安全级别；TA daemon 默认不再联网拉 keybox，且任何联网/写入前复核 `.keybox-user-managed` 与真实 `.boot_gate`；`versionName` 与发布 tag 对齐；并处理审计 M/L 项（exec 策略开机重放、`su` 环境清理、自动更新重试、version.json sha256、CI 触发、死代码清理等）。**由于 XEC Hub 与 OpenList 服务端目前仍只提供 HTTP，在线登录/短码/上传与云端 keybox 刷新在配置 HTTPS 端点前仍会明确不可用**；离线加密码、直链、公告/索引/版本检查与随包密钥箱不受影响。详见[第三版审计回应](docs/audit-response-2026-12-17-v3.md)。
 
 ## 从源码构建
 
