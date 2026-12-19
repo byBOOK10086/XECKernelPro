@@ -715,6 +715,78 @@ fn install_lock_inherited() -> bool {
     std::env::var_os(INSTALL_LOCK_ENV).is_some_and(|v| v == "1")
 }
 
+/// True when the FLOCK on `file` is held by one of this process's ancestors
+/// (e.g. an installer module's customize.sh running `su -c 'ksud module install'`,
+/// where `su -c` clears the environment and drops [`INSTALL_LOCK_ENV`]).
+fn lock_holder_is_ancestor(file: &std::fs::File) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    let Ok(meta) = file.metadata() else {
+        return false;
+    };
+    let inode = meta.ino();
+    let Ok(locks) = std::fs::read_to_string("/proc/locks") else {
+        return false;
+    };
+    let mut holders: Vec<u32> = Vec::new();
+    for line in locks.lines() {
+        let fields: Vec<&str> = line.split_whitespace().collect();
+        if fields.len() < 8 || fields[1] != "FLOCK" || fields[3] != "WRITE" {
+            continue;
+        }
+        let Some((_, ino)) = fields[5].rsplit_once(':') else {
+            continue;
+        };
+        if ino.parse::<u64>().ok() != Some(inode) {
+            continue;
+        }
+        if let Ok(pid) = fields[4].parse::<u32>() {
+            holders.push(pid);
+        }
+    }
+    if holders.is_empty() {
+        return false;
+    }
+    let mut pid = std::process::id();
+    for _ in 0..64 {
+        if holders.contains(&pid) {
+            return true;
+        }
+        if pid <= 1 {
+            break;
+        }
+        let Ok(stat) = std::fs::read_to_string(format!("/proc/{pid}/stat")) else {
+            break;
+        };
+        let Some(pos) = stat.rfind(')') else { break };
+        let mut it = stat[pos + 1..].split_whitespace();
+        let _state = it.next();
+        let Some(ppid) = it.next().and_then(|v| v.parse::<u32>().ok()) else {
+            break;
+        };
+        if ppid == pid {
+            break;
+        }
+        pid = ppid;
+    }
+    false
+}
+
+fn ancestor_holds_install_lock() -> bool {
+    match std::fs::OpenOptions::new()
+        .read(true)
+        .open(Path::new(INSTALL_GUARD_ROOT).join(".lock"))
+    {
+        Ok(file) => lock_holder_is_ancestor(&file),
+        Err(_) => false,
+    }
+}
+
+/// A nested install (installer module's customize.sh calling `ksud module install`)
+/// reuses the outer transaction instead of taking the lock again.
+fn install_lock_reentrant() -> bool {
+    install_lock_inherited() || ancestor_holds_install_lock()
+}
+
 pub fn lock_install_mutations() -> Result<InstallMutationLock> {
     use std::os::{fd::AsRawFd, unix::fs::OpenOptionsExt};
     if install_lock_inherited() {
@@ -729,12 +801,14 @@ pub fn lock_install_mutations() -> Result<InstallMutationLock> {
         .mode(0o600)
         .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC)
         .open(Path::new(INSTALL_GUARD_ROOT).join(".lock"))?;
-    ensure!(
-        unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0,
-        "module mutation busy: {}",
-        std::io::Error::last_os_error()
-    );
-    Ok(InstallMutationLock(Some(file)))
+    if unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0 {
+        return Ok(InstallMutationLock(Some(file)));
+    }
+    let err = std::io::Error::last_os_error();
+    if lock_holder_is_ancestor(&file) {
+        return Ok(InstallMutationLock(None));
+    }
+    anyhow::bail!("module mutation busy: {err}");
 }
 impl Drop for InstallMutationLock {
     fn drop(&mut self) {
@@ -1001,7 +1075,7 @@ pub fn module_startup_blocked() -> bool {
 pub fn recover_install_guards() -> Result<()> {
     use std::io::Write;
     use std::os::unix::fs::OpenOptionsExt;
-    if install_lock_inherited() {
+    if install_lock_reentrant() {
         // A nested install runs inside the outer install transaction whose
         // guard journal is still active; recovering now would roll it back.
         return Ok(());
