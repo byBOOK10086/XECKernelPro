@@ -978,13 +978,14 @@ fn recover_install_guards_inner() -> Result<()> {
     //    在 `retire_guard()` 的 ensure 上失败（旧实现按 readdir 顺序，可能永远清不掉）。
     for entry in &entries {
         let id = entry.file_name();
-        if id.to_string_lossy().starts_with(".gc-") && entry.file_type()?.is_dir() {
-            if let Err(e) = remove_dir_all(entry.path()) {
-                warn!(
-                    "remove guard tombstone {} failed: {e}",
-                    entry.path().display()
-                );
-            }
+        if id.to_string_lossy().starts_with(".gc-")
+            && entry.file_type()?.is_dir()
+            && let Err(e) = remove_dir_all(entry.path())
+        {
+            warn!(
+                "remove guard tombstone {} failed: {e}",
+                entry.path().display()
+            );
         }
     }
 
@@ -1056,10 +1057,10 @@ fn recover_install_guards_inner() -> Result<()> {
             }
         }
     }
-    match first_error {
-        Some(error) => Err(error.context("some install journals could not be recovered")),
-        None => Ok(()),
-    }
+    first_error.map_or_else(
+        || Ok(()),
+        |error| Err(error.context("some install journals could not be recovered")),
+    )
 }
 const STARTUP_BLOCK: &str = "/data/adb/ksu/.module-startup-block";
 pub fn boot_id() -> Result<String> {
