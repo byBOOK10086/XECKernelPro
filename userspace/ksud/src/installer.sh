@@ -511,7 +511,7 @@ install_module() {
 [ -z $BOOTMODE ] && BOOTMODE=false
 
 NVBASE=/data/adb
-TMPDIR=/dev/tmp
+TMPDIR=${KSU_INSTALL_TMPDIR:-/dev/tmp}
 POSTFSDATAD=$NVBASE/post-fs-data.d
 SERVICED=$NVBASE/service.d
 

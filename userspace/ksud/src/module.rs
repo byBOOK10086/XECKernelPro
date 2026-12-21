@@ -6,6 +6,7 @@ use crate::{
     sepolicy,
 };
 
+use crate::install_lock::lock_holder_is_ancestor;
 use anyhow::{Context, Result, anyhow, bail, ensure};
 use const_format::concatcp;
 use is_executable::is_executable;
@@ -129,13 +130,31 @@ fn exec_install_script(module_file: &Path, is_metamodule: bool, module_id: &str)
     let install_script =
         metamodule::get_install_script(is_metamodule, INSTALLER_CONTENT, INSTALL_MODULE_SCRIPT)?;
 
+    // Per-install temp dir: nested installs must not share /dev/tmp, or the
+    // inner installer's `rm -rf "$TMPDIR"` deletes the outer staging tree.
+    let install_tmp = Path::new(defs::WORKING_DIR).join(format!(
+        ".install-tmp-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_millis())
+    ));
+    std::fs::create_dir_all(&install_tmp)
+        .with_context(|| format!("Failed to create {}", install_tmp.display()))?;
+
     let result = Command::new(assets::busybox_path())
         .args(["sh", "-c", &install_script])
         .envs(get_common_script_envs(Some(module_id)))
         .env("OUTFD", "1")
         .env("ZIPFILE", module_file)
         .env("KSU_EXPECTED_MODULE_ID", module_id)
+        .env("KSU_INSTALL_TMPDIR", &install_tmp)
+        // ksud already refuses to install before boot_completed; the ps-based
+        // probe in installer.sh can fall back to false on odd ROMs and then
+        // write into the live module dir instead of modules_update.
+        .env("BOOTMODE", "true")
         .status()?;
+    let _ = std::fs::remove_dir_all(&install_tmp);
     ensure!(result.success(), "Module installer failed ({result})");
     Ok(())
 }
@@ -499,6 +518,16 @@ pub fn prune_modules() -> Result<()> {
             warn!("Failed to remove {}: {e}", module.display());
         }
 
+        // 同步清掉激活备份，否则下次 recovery 会把旧模块 rename 回来。
+        let activation_backup = Path::new(INSTALL_GUARD_ROOT)
+            .join(".activation")
+            .join(module_id);
+        if guard_exists(&activation_backup).unwrap_or(false)
+            && let Err(e) = remove_dir_all(&activation_backup)
+        {
+            warn!("Failed to drop activation backup for {module_id}: {e}");
+        }
+
         Ok(())
     })?;
 
@@ -704,92 +733,6 @@ pub fn refresh_preinit() -> Result<()> {
 const INSTALL_GUARD_ROOT: &str = "/data/adb/ksu/install_guard";
 
 pub struct InstallMutationLock(Option<std::fs::File>);
-
-/// Linux `dev_t` → (major, minor), same encoding as glibc's `major()`/`minor()`
-/// and the kernel's `MAJOR()`/`MINOR()` that `/proc/locks` prints.
-const fn dev_major_minor(dev: u64) -> (u32, u32) {
-    let major = ((dev >> 8) & 0xfff) | ((dev >> 32) & 0xffff_f000);
-    let minor = (dev & 0xff) | ((dev >> 12) & 0xffff_ff00);
-    (major as u32, minor as u32)
-}
-
-/// Parses `/proc/locks` for the PIDs holding a WRITE FLOCK on the given dev:ino.
-/// A FLOCK line looks like:
-/// `1: FLOCK  ADVISORY  WRITE 1234 08:01:1234567 0 EOF`
-fn flock_holders(locks: &str, dev_major: u32, dev_minor: u32, inode: u64) -> Vec<u32> {
-    let mut holders = Vec::new();
-    for line in locks.lines() {
-        let fields: Vec<&str> = line.split_whitespace().collect();
-        if fields.len() < 8 || fields[1] != "FLOCK" || fields[3] != "WRITE" {
-            continue;
-        }
-        let mut dev_ino = fields[5].split(':');
-        let (Some(major), Some(minor), Some(ino)) =
-            (dev_ino.next(), dev_ino.next(), dev_ino.next())
-        else {
-            continue;
-        };
-        let matches = u32::from_str_radix(major, 16).ok() == Some(dev_major)
-            && u32::from_str_radix(minor, 16).ok() == Some(dev_minor)
-            && ino.parse::<u64>().ok() == Some(inode);
-        if !matches {
-            continue;
-        }
-        if let Ok(pid) = fields[4].parse::<u32>() {
-            holders.push(pid);
-        }
-    }
-    holders
-}
-
-fn parent_pid_of(pid: u32) -> Option<u32> {
-    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
-    // `comm` may contain spaces/parentheses: only fields after the LAST ')' are
-    // reliable (`state ppid ...`).
-    let after_comm = stat.rsplit_once(')')?.1;
-    let mut fields = after_comm.split_whitespace();
-    let _state = fields.next()?;
-    fields.next()?.parse::<u32>().ok()
-}
-
-fn ancestor_is_holder(
-    holders: &[u32],
-    start_pid: u32,
-    parent_of: impl Fn(u32) -> Option<u32>,
-) -> bool {
-    let mut pid = start_pid;
-    for _ in 0..64 {
-        if holders.contains(&pid) {
-            return true;
-        }
-        if pid <= 1 {
-            break;
-        }
-        match parent_of(pid) {
-            Some(parent) if parent != pid => pid = parent,
-            _ => break,
-        }
-    }
-    false
-}
-
-/// True only when an actual ancestor of this process owns the FLOCK on `file`
-/// (same dev + inode). There is no environment-variable shortcut: a root process
-/// could forge one, or a leftover child could inherit it into an unrelated later
-/// install. Re-entrancy is therefore limited to "the outer ksud install that is
-/// currently waiting on this process's script".
-fn lock_holder_is_ancestor(file: &std::fs::File) -> bool {
-    use std::os::unix::fs::MetadataExt;
-    let Ok(meta) = file.metadata() else {
-        return false;
-    };
-    let Ok(locks) = std::fs::read_to_string("/proc/locks") else {
-        return false;
-    };
-    let (major, minor) = dev_major_minor(meta.dev());
-    let holders = flock_holders(&locks, major, minor, meta.ino());
-    ancestor_is_holder(&holders, std::process::id(), parent_pid_of)
-}
 
 fn ancestor_holds_install_lock() -> bool {
     std::fs::OpenOptions::new()
@@ -1026,43 +969,97 @@ fn staged_install_incomplete(id: &std::ffi::OsStr) -> bool {
 }
 fn recover_install_guards_inner() -> Result<()> {
     std::fs::create_dir_all(INSTALL_GUARD_ROOT)?;
-    for entry in std::fs::read_dir(INSTALL_GUARD_ROOT)? {
-        let entry = entry?;
+    let mut entries: Vec<_> = std::fs::read_dir(INSTALL_GUARD_ROOT)?
+        .filter_map(std::result::Result::ok)
+        .collect();
+    entries.sort_by_key(std::fs::DirEntry::file_name);
+
+    // 1) `.gc-*` 只是待清理的墓碑：先独立清掉，避免它们让后面的 journal 恢复
+    //    在 `retire_guard()` 的 ensure 上失败（旧实现按 readdir 顺序，可能永远清不掉）。
+    for entry in &entries {
         let id = entry.file_name();
-        if id == ".lock" {
+        if id.to_string_lossy().starts_with(".gc-") && entry.file_type()?.is_dir() {
+            if let Err(e) = remove_dir_all(entry.path()) {
+                warn!(
+                    "remove guard tombstone {} failed: {e}",
+                    entry.path().display()
+                );
+            }
+        }
+    }
+
+    // 2) `.activation` 是三态恢复，绝不能无条件 rename 回去 —— 那会让用户刚卸载
+    //    的模块在下次开机“复活”（旧备份没有 remove 标记）。
+    for entry in &entries {
+        if entry.file_name() != ".activation" || !entry.file_type()?.is_dir() {
             continue;
         }
-        ensure!(
-            entry.file_type()?.is_dir(),
-            "unexpected install journal entry"
-        );
-        if id == ".activation" {
-            for old in std::fs::read_dir(entry.path())? {
-                let old = old?;
-                let live = Path::new(MODULE_DIR).join(old.file_name());
-                if guard_exists(&live)? {
+        for old in std::fs::read_dir(entry.path())? {
+            let old = old?;
+            let live = Path::new(MODULE_DIR).join(old.file_name());
+            let staged = Path::new(MODULE_UPDATE_DIR).join(old.file_name());
+            if guard_exists(&live)? {
+                // 新 live 已在：旧备份只是上一次激活没删干净的残留。
+                if let Err(e) = remove_dir_all(old.path()) {
                     warn!(
-                        "retaining ambiguous activation backup: {}",
+                        "drop stale activation backup {} failed: {e}",
                         old.path().display()
                     );
-                } else {
-                    rename(old.path(), live)?;
                 }
+            } else if guard_exists(&staged)? {
+                // live 缺失但还有待激活的 staged：把旧 live 还原，保留 staged 下次重试。
+                if let Err(e) = rename(old.path(), &live) {
+                    warn!(
+                        "restore activation backup {} failed: {e}",
+                        old.path().display()
+                    );
+                }
+            } else if let Err(e) = remove_dir_all(old.path()) {
+                // live 和 staged 都不在：模块已被卸载，备份不能复活。
+                warn!(
+                    "drop orphan activation backup {} failed: {e}",
+                    old.path().display()
+                );
             }
-            continue;
         }
-        if id.to_string_lossy().starts_with(".gc-") {
-            remove_dir_all(entry.path())?;
-            continue;
-        }
-        validate_module_id(id.to_str().context("non-UTF8 install journal")?)?;
-        restore_install_guard(
-            &entry.path(),
-            &Path::new(MODULE_UPDATE_DIR).join(&id),
-            &Path::new(MODULE_DIR).join(&id),
-        )?;
     }
-    Ok(())
+
+    // 3) 普通 journal：逐条恢复，坏一条不影响其它模块。
+    let mut first_error: Option<anyhow::Error> = None;
+    for entry in &entries {
+        let id = entry.file_name();
+        if id == ".lock" || id == ".activation" || id.to_string_lossy().starts_with(".gc-") {
+            continue;
+        }
+        if !entry.file_type()?.is_dir() {
+            warn!(
+                "unexpected install journal entry: {}",
+                entry.path().display()
+            );
+            continue;
+        }
+        let result =
+            validate_module_id(id.to_str().context("non-UTF8 install journal")?).and_then(|()| {
+                restore_install_guard(
+                    &entry.path(),
+                    &Path::new(MODULE_UPDATE_DIR).join(&id),
+                    &Path::new(MODULE_DIR).join(&id),
+                )
+            });
+        if let Err(e) = result {
+            warn!(
+                "recover install journal {} failed: {e:#}",
+                entry.path().display()
+            );
+            if first_error.is_none() {
+                first_error = Some(e);
+            }
+        }
+    }
+    match first_error {
+        Some(error) => Err(error.context("some install journals could not be recovered")),
+        None => Ok(()),
+    }
 }
 const STARTUP_BLOCK: &str = "/data/adb/ksu/.module-startup-block";
 pub fn boot_id() -> Result<String> {
@@ -1109,7 +1106,14 @@ fn activate_updated_module(stage: &Path, live: &Path) -> Result<()> {
     let backup = Path::new(INSTALL_GUARD_ROOT).join(".activation");
     std::fs::create_dir_all(&backup)?;
     let backup = backup.join(live.file_name().context("module without id")?);
-    ensure!(!guard_exists(&backup)?, "unresolved activation backup");
+    if guard_exists(&backup)? {
+        if guard_exists(live)? {
+            // 上一次激活已把新树放进 live，备份只是没删掉；丢掉它继续。
+            remove_dir_all(&backup).context("drop stale activation backup")?;
+        } else {
+            rename(&backup, live).context("restore previous module from activation backup")?;
+        }
+    }
     let had_live = guard_exists(live)?;
     if had_live {
         rename(live, &backup)?;
@@ -1147,7 +1151,11 @@ pub fn handle_updated_modules() -> Result<()> {
                     ensure_file_exists(updated_module.join(marker))?;
                 }
             }
-            activate_updated_module(updated_module, &module_dir)?;
+            if let Err(e) = activate_updated_module(updated_module, &module_dir) {
+                // One broken journal must not block activating the other modules;
+                // keep it for the next recovery pass instead.
+                warn!("activate module {} failed: {e:#}", name.to_string_lossy());
+            }
         }
         Ok(())
     })?;
@@ -1475,7 +1483,20 @@ pub fn undo_uninstall_module(id: &str) -> Result<()> {
     recover_install_guards()?;
 
     let module_path = Path::new(defs::MODULE_DIR).join(id);
-    ensure!(module_path.exists(), "Module {id} not found");
+    if !module_path.exists() {
+        // A module that was installed but not activated yet lives only in
+        // modules_update. "Undo uninstall" on it means clearing a remove marker
+        // there (or succeeding as a no-op when there is none).
+        let pending = Path::new(MODULE_UPDATE_DIR).join(id);
+        ensure!(pending.is_dir(), "Module {id} not found");
+        let remove_file = pending.join(defs::REMOVE_FILE_NAME);
+        if remove_file.exists() {
+            std::fs::remove_file(&remove_file)
+                .with_context(|| format!("Failed to delete remove file for module '{id}'"))?;
+            info!("Removed the remove mark for pending module {id}");
+        }
+        return Ok(());
+    }
 
     // Remove the remove mark
     let remove_file = module_path.join(defs::REMOVE_FILE_NAME);
@@ -1498,11 +1519,32 @@ pub fn uninstall_module(id: &str) -> Result<()> {
     recover_install_guards()?;
 
     let module_path = Path::new(defs::MODULE_DIR).join(id);
-    ensure!(module_path.exists(), "Module {id} not found");
+    if !module_path.exists() {
+        // Pending install (modules_update) never activated: drop it right away
+        // instead of failing with "Module not found" until the next reboot.
+        let pending = Path::new(MODULE_UPDATE_DIR).join(id);
+        if pending.is_dir() {
+            remove_dir_all(&pending)
+                .with_context(|| format!("Failed to remove pending module '{id}'"))?;
+            info!("Removed pending module {id} from the update dir");
+            if let Err(e) = regenerate_preinit() {
+                warn!("regenerate preinit failed: {e:#}");
+            }
+            return Ok(());
+        }
+        bail!("Module {id} not found");
+    }
 
-    // Mark for removal
+    // Mark for removal. `create_new` + O_NOFOLLOW: a module must not be able to
+    // plant a symlink named `remove` and make us truncate an arbitrary root file.
     let remove_file = module_path.join(defs::REMOVE_FILE_NAME);
-    File::create(remove_file).with_context(|| "Failed to create remove file")?;
+    ensure_file_exists(remove_file).with_context(|| "Failed to create remove file")?;
+
+    // 卸载后旧激活备份不能把模块“复活”。
+    let activation_backup = Path::new(INSTALL_GUARD_ROOT).join(".activation").join(id);
+    if guard_exists(&activation_backup).unwrap_or(false) {
+        let _ = remove_dir_all(&activation_backup);
+    }
 
     info!("Module {id} marked for removal");
 
@@ -1942,35 +1984,5 @@ mod install_guard_tests {
     #[test]
     fn hot_install_recovery_after_first_install() -> Result<()> {
         interrupted_hot_install(2, false, false)
-    }
-
-    #[test]
-    fn flock_holders_match_dev_and_inode() {
-        let locks = "1: FLOCK  ADVISORY  WRITE 1234 08:01:1234567 0 EOF\n\
-                     2: FLOCK  ADVISORY  WRITE 99 08:01:1234568 0 EOF\n\
-                     3: FLOCK  ADVISORY  WRITE 77 08:02:1234567 0 EOF\n\
-                     4: FLOCK  ADVISORY  READ 55 08:01:1234567 0 EOF\n\
-                     5: POSIX  ADVISORY  WRITE 66 08:01:1234567 0 EOF\n";
-        assert_eq!(flock_holders(locks, 8, 1, 1234567), vec![1234]);
-        assert_eq!(flock_holders(locks, 8, 2, 1234567), vec![77]);
-        assert!(flock_holders(locks, 8, 1, 42).is_empty());
-    }
-
-    #[test]
-    fn ancestor_is_holder_walks_ppid_only() {
-        // 100 -> 50 -> 20 -> 1; holder 20 is an ancestor, 30 is not.
-        let parent_of = |pid: u32| match pid {
-            100 => Some(50),
-            50 => Some(20),
-            20 => Some(1),
-            _ => None,
-        };
-        assert!(ancestor_is_holder(&[20], 100, parent_of));
-        assert!(ancestor_is_holder(&[100], 100, parent_of));
-        assert!(!ancestor_is_holder(&[30], 100, parent_of));
-        assert!(!ancestor_is_holder(&[20], 1, parent_of));
-        // A malformed /proc chain (self-parent, cycle) must terminate.
-        assert!(!ancestor_is_holder(&[7], 100, |_| Some(100)));
-        assert!(!ancestor_is_holder(&[7], 100, |_| None));
     }
 }

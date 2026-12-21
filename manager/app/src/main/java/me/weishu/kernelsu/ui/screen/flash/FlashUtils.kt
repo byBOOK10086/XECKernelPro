@@ -26,6 +26,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -189,7 +190,8 @@ fun FlashEffect(
         var currentText = text
         val mainHandler = Handler(Looper.getMainLooper())
         withContext(Dispatchers.IO) {
-            flashIt(flashIt, onStdout = {
+            try {
+                flashIt(flashIt, onStdout = {
                 val tempText = "$it\n"
                 if (tempText.startsWith("[H[J")) { // clear command
                     currentText = tempText.substring(6)
@@ -218,6 +220,19 @@ fun FlashEffect(
                 }
                 mainHandler.post {
                     onFlashingStatusChange(if (code == 0) FlashingStatus.SUCCESS else FlashingStatus.FAILED)
+                }
+            }
+            } catch (t: Throwable) {
+                // 以前这里没有兜底：openInputStream / KsuCli 抛异常会让协程直接结束，
+                // 状态永远停在 FLASHING，界面看着像「卡在刷写中」。任何异常都必须落到
+                // FAILED 并写进日志。
+                if (t is CancellationException) throw t
+                val detail = "Error: ${t.javaClass.simpleName}: ${t.message}\n"
+                logContent.append(detail)
+                currentText += detail
+                mainHandler.post {
+                    onTextUpdate(currentText)
+                    onFlashingStatusChange(FlashingStatus.FAILED)
                 }
             }
         }

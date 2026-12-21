@@ -4,6 +4,19 @@
 
 ---
 
+## v31479 · 2026-12-21 · 模块刷写/生效/卸载与密钥箱修复
+
+- **刷写失败**：修复 N-24 —— 安装锁的「祖先持锁」判定把当前进程也算祖先，导致 
+ecover_install_guards() 在取锁后恒跳过，崩溃留下的 install_guard journal 永远无法恢复、同一模块永久刷不进。改为严格父进程链；纯逻辑抽到 install_lock.rs 并新增 3 个 host 测试。嵌套安装改用独立 KSU_INSTALL_TMPDIR + BOOTMODE=true，不再互相删 /dev/tmp。管理器 FlashEffect 捕获异常并落到失败页，不再卡「刷写中」。
+- **模块不生效**：is_safe_mode() 不再读 ROM 的 persist.sys.safemode/
+o.sys.safemode（残留 1 会 disable_all_modules 并跳过全部阶段）；Magisk 残留只在挂载态才让位（内核态不再因 /data/adb/magisk* 跳过整条流水线）；magic mount 的 system/<part> 改按「/<part> 是真目录」hoist（GKI 上 vendor/product 等文件之前挂到不存在的路径）；metamodule 被禁用或缺 metamount.sh 时回退内置 magic mount（NoMount 类 bootloop 后不再「全部模块不挂载」）；单个模块激活失败不再中断其它模块。
+- **无法卸载**：modules_update 里的未激活模块现在可直接卸载；undo-uninstall 同时清 pending 标记；.activation 备份改为三态恢复并在卸载/清理时删除（不会把已卸载模块「复活」）；.gc-* 先清理、journal 逐条恢复互不阻塞；
+emove 标记用 create-new/no-follow 创建。
+- **签发密钥「都是吊销」**：镜像 /d/keybox/xec 之前把已过期的 Yurikey72 与 Yurikey58 合并在一个文档里，引擎要求整份文档所有 key 都有效 → 整箱校验失败，表现为「可能已吊销」。keybox_mirror.py 现在丢弃 7 天内过期的箱子，重建后是单箱 Yurikey58（已上传并回读校验）。管理器把 set-custom 的所有失败统一显示成「可能已吊销」的问题已记录，本地校验不查吊销、引擎离线状态表只有 ≤32 位序列号（Yurikey58 叶子 39 位）也一并记录，需要后续接入在线状态/完整名单。
+- 详见 docs/release/module-recovery-31479.md。
+
+---
+
 ## v31478 · 2026-12-19 · 上游同步、嵌套模块安装修复与锁重入加固
 
 - **嵌套模块安装修复**（「无法刷写模块」）：安装器模块在 `customize.sh` 里再调 `ksud module install` 时，外层安装持有的 `install_guard/.lock` 让内层 `flock` 拿到 `EAGAIN`（`module mutation busy: Try again (os error 11)`）。`lock_install_mutations()` 在 flock 失败时改为核对 `/proc/locks`：只有锁的持有者确实是本进程的祖先进程、且 dev+inode 与 `.lock` 完全一致时，才复用外层事务（返回无锁句柄）；`recover_install_guards()` 同样只在此时跳过，避免回滚外层进行中的 guard journal。不能用环境变量冒充（N-21）：去掉了 `KSU_INSTALL_MUTATION_LOCK_HELD` 这个可伪造的 env 旁路，`su -c` 清空环境也不影响判定。

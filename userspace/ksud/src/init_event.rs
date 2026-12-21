@@ -109,9 +109,12 @@ pub fn post_fs_data() -> Result<bool> {
         warn!("dmesg boot-log capture failed: {error:#}");
     }
 
-    if utils::has_magisk_installed() {
-        warn!("Magisk detected, skip post-fs-data!");
+    if utils::foreign_magisk_owns_modules() {
+        warn!("Mount state with Magisk: skip post-fs-data!");
         return Ok(true);
+    }
+    if utils::has_magisk_installed() {
+        warn!("Leftover Magisk traces found on a kernel-state device; ignoring them");
     }
 
     let safe_mode = crate::utils::is_safe_mode();
@@ -276,9 +279,14 @@ pub fn post_fs_data() -> Result<bool> {
 /// Use the same mounting provider for boot and late-load. Never fall back
 /// after a provider fails: it may already have mounted part of the tree.
 pub fn mount_modules(module_dir: &str) -> Result<()> {
-    if metamodule::has_metamodule() {
+    if metamodule::active_mount_provider() {
         metamodule::exec_mount_script(module_dir)
     } else {
+        if metamodule::has_metamodule() {
+            warn!(
+                "metamodule present but not usable (disabled or missing metamount.sh); using built-in magic mount"
+            );
+        }
         mount_modules_magic_fallback()
     }
 }
@@ -397,8 +405,8 @@ pub fn run_stage(stage: &str, wait: ScriptWait) {
         return;
     }
 
-    if utils::has_magisk_installed() {
-        warn!("Magisk detected, skip {stage}");
+    if utils::foreign_magisk_owns_modules() {
+        warn!("Mount state with Magisk: skip {stage}");
         return;
     }
 

@@ -158,19 +158,30 @@ pub fn getprop(name: &str) -> Option<String> {
 }
 
 pub fn is_safe_mode() -> bool {
-    let safemode = getprop("persist.sys.safemode")
-        .as_ref()
-        .is_some_and(|prop| prop == "1")
-        || getprop("ro.sys.safemode")
-            .as_ref()
-            .is_some_and(|prop| prop == "1");
-    log::info!("safemode: {safemode}");
-    if safemode {
-        return true;
+    // 产品策略（XEC 内核）：安全模式恒关闭 —— kernel/runtime/ksud_integration.c 的
+    // `ksu_is_safe_mode()` 直接返回 false，只保留音量下键停止输入 hook 的副作用。
+    //
+    // 这里**不能**再读 `persist.sys.safemode` / `ro.sys.safemode`：那是 Magisk 时代的
+    // ROM 属性，部分 ROM/旧安装会残留为 1。照读的后果是 post-fs-data 走进
+    // `disable_all_modules()` 并跳过全部模块启动 —— 用户看到的就是「所有模块都不生效」
+    // （且 uninstall 的 remove 标记也永远不被 prune 处理）。
+    //
+    // 挂载态（<5.10）由 Magisk 管理模块，ksud 不参与其安全模式判断。
+    if is_mount_state() {
+        return false;
     }
     let safemode = ksucalls::check_kernel_safemode();
     log::info!("kernel_safemode: {safemode}");
     safemode
+}
+
+/// True only when Magisk really owns the module tree on this boot (mount state).
+///
+/// On a kernel-state device a leftover `/data/adb/magisk` or `magisk.db` (common
+/// after migrating from Magisk) must not make ksud skip post-fs-data / service /
+/// boot-completed — that would silently disable every module and block uninstall.
+pub fn foreign_magisk_owns_modules() -> bool {
+    is_mount_state() && has_magisk_installed()
 }
 
 pub fn switch_mnt_ns(pid: i32) -> Result<()> {

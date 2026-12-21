@@ -74,6 +74,7 @@ mod feature_id;
 mod hot_install;
 #[cfg(target_os = "android")]
 mod init_event;
+mod install_lock;
 #[cfg(all(target_os = "android", kmi_module_bundle))]
 mod kmi_modules;
 // EC-only OMK derivation / consistency check (R-04). Also compiled for host

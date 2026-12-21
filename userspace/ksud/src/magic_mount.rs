@@ -505,13 +505,13 @@ mod imp {
             let mut hoisted = Vec::new();
             for part in SECONDARY_PARTITIONS {
                 if let Some(node) = sys.remove(OsStr::new(part)) {
+                    // Magisk 的判定是「/vendor 之类在真实根上是目录就挪出去」。
+                    // 旧实现要求 canonicalize(/vendor) == canonicalize(/system/vendor)，
+                    // 而 GKI 设备通常没有 /system/vendor，canonicalize 失败 → 永不 hoist，
+                    // 模块的 vendor/product/system_ext/odm 文件被挂到不存在的
+                    // /system/<part> 下，表现为「模块装上了但完全不生效」。
                     let separate = Path::new("/").join(part);
-                    let system_path = Path::new("/system").join(part);
-                    let same_partition = fs::canonicalize(&separate)
-                        .ok()
-                        .zip(fs::canonicalize(&system_path).ok())
-                        .is_some_and(|(outside, inside)| outside == inside);
-                    if same_partition {
+                    if separate.is_dir() {
                         hoisted.push((part.to_string(), node));
                     } else {
                         sys.insert(OsString::from(part), node);

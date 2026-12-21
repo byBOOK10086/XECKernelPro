@@ -80,6 +80,21 @@ pub fn has_metamodule() -> bool {
     get_metamodule_path().is_some()
 }
 
+/// True only when the metamodule can actually provide mounting on this boot:
+/// present, not disabled, and shipping `metamount.sh`.
+///
+/// `mount_modules()` used to check only `has_metamodule()`. A disabled
+/// metamodule (e.g. NoMount after its bootloop guard trips) or one without
+/// `metamount.sh` then made `exec_mount_script()` a silent `Ok(())` — no
+/// metamodule mount *and* no built-in magic mount, so every module showed as
+/// installed but nothing was mounted. Fall back to magic mount in that case.
+pub fn active_mount_provider() -> bool {
+    get_metamodule_path().is_some_and(|path| {
+        !path.join(defs::DISABLE_FILE_NAME).exists()
+            && path.join(defs::METAMODULE_MOUNT_SCRIPT).exists()
+    })
+}
+
 /// Check if it's safe to install a regular module
 /// Returns Ok(()) if safe, Err(is_disabled) if blocked
 /// - Err(true) means metamodule is disabled

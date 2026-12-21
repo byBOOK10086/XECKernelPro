@@ -414,7 +414,10 @@ fn install_manager() -> Result<()> {
 }
 
 pub fn on_boot_completed() {
-    if utils::is_safe_mode() || utils::has_magisk_installed() || module::module_startup_blocked() {
+    if utils::is_safe_mode()
+        || utils::foreign_magisk_owns_modules()
+        || module::module_startup_blocked()
+    {
         return;
     }
     if fs::read_to_string(BOOT_READY)
