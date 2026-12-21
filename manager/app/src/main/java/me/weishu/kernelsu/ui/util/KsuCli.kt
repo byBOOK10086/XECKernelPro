@@ -695,22 +695,26 @@ fun flashModule(
     onStderr: (String) -> Unit
 ): FlashResult {
     val resolver = ksuApp.contentResolver
-    with(resolver.openInputStream(uri)) {
-        val file = File(ksuApp.cacheDir, "module.zip")
-        file.outputStream().use { output ->
-            this?.copyTo(output)
+    val input = resolver.openInputStream(uri)
+        ?: return FlashResult(-1, "无法打开所选文件（content URI 已失效，请重新选择）", false)
+    // 每次安装用唯一文件名：固定 cache/module.zip 会让并发/上次残留互相覆盖，
+    // 进程重建后 ACTION_GET_CONTENT 的临时授权还可能已经失效。
+    val file = File(ksuApp.cacheDir, "module_${System.currentTimeMillis()}.zip")
+    return try {
+        input.use { source -> file.outputStream().use { output -> source.copyTo(output) } }
+        if (file.length() == 0L) {
+            return FlashResult(-1, "所选文件为空", false)
         }
         // 挂载态（<5.10，方案甲）：这台设备的 root / 模块挂载 / Zygisk 全是 Magisk 的，
         // 模块安装也必须走 Magisk 官方安装器 —— 模块的 customize.sh 用的是 Magisk 那套
         // ui_print / set_perm / replace 语义，交给内核态的 ksud 安装器会装出半成品。
         // 内核态一个字都不改：还是 ksud。
-        val cmd = "${getKsuDaemonPath()} module install ${file.absolutePath}"
+        val cmd = "${getKsuDaemonPath()} module install ${shQuote(file.absolutePath)}"
         val result = flashWithIO(cmd, onStdout, onStderr)
         Log.i("XECKernel Ultra", "install module $uri result: $result")
-
+        FlashResult(result)
+    } finally {
         file.delete()
-
-        return FlashResult(result)
     }
 }
 
