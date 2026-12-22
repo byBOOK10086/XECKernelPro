@@ -67,14 +67,17 @@ static int do_grant_root(void __user *arg)
 static int do_get_info(void __user *arg)
 {
     /*
-     * Zygisk Next probes this ioctl first: a version above its accepted
-     * window marks the root implementation "Abnormal" and disables every
-     * feature. Report the clamped value to anyone that is not the manager
-     * (zygiskd runs as root, not as the manager appid), while the manager
-     * keeps seeing the real build number.
+     * 现代消费者（Zygisk Next 1.x、ReZygisk、自家 ksud）走 ioctl GET_INFO，没有旧版
+     * 那个 20000 的上界检查；它们按「KernelSU 1.0+」判最低版本，而旧实现给非管理器
+     * 回 11999，于是被识别成「KSU 版本太低」。这里改回真实版本号（version.properties，
+     * 当前 3xxxx）：新接口只被新消费者使用，报告真值才能过它们的门槛。
+     *
+     * 只有**旧 prctl 接口**继续回 KSU_COMPAT_REPORTED_VERSION（11999）：2023 年的
+     * Zygisk Next 只走 prctl，且对 >20000 的值判 Abnormal。两条接口各自服务一代
+     * 消费者，互不干扰；管理器本来就拿到真值（见下）。
      */
     bool mgr = is_manager();
-    struct ksu_get_info_cmd cmd = { .version = mgr ? KERNEL_SU_VERSION : KSU_COMPAT_REPORTED_VERSION, .flags = 0 };
+    struct ksu_get_info_cmd cmd = { .version = KERNEL_SU_VERSION, .flags = 0 };
 
     /*
      * 管理器身份丢了就自愈：GET_INFO 是 always_allow，所以管理器即使已经不是

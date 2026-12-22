@@ -4,6 +4,14 @@
 
 ---
 
+## v31480 · 2026-12-22 · Zygisk 不再把本内核识别成旧版 KernelSU
+
+- 内核 `ioctl KSU_IOCTL_GET_INFO` 对非管理器调用者改回报告**真实** `KERNEL_SU_VERSION`（当前 31480）。此前为了兼容 2023 年那代只走 prctl 的 Zygisk Next（它把 >20000 判 Abnormal），统一收敛成 11999；而现在的 Zygisk Next 1.x / ReZygisk 改走 ioctl，按「KernelSU 1.0+」判最低版本，于是把 11999 判成「KSU 版本太低」，模块卸载/denylist/命名空间接管被降级。
+- `prctl CMD_GET_VERSION` 与 legacy ioctl 仍保持 11999，继续兼容旧代消费者；管理器本来就拿真实版本。
+- 这是内核改动：需要刷新 AK3 卡刷包或重新修补 boot/init_boot 写入新 LKM，只更新管理器 APK 不生效。详见 `docs/release/zygisk-version-31480.md`。
+
+---
+
 ## v31479 · 2026-12-21 · 模块刷写/生效/卸载与密钥箱修复
 
 - **刷写失败**：修复 N-24 —— 安装锁的「祖先持锁」判定把当前进程也算祖先，导致 

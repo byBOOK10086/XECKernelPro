@@ -39,8 +39,10 @@ static const __u32 KERNEL_SU_UAPI_VERSION = 7;
  * bail out with "Inexistent"/"Abnormal" when the binary is missing. Those paths
  * are mirrored by ksud; see `link_daemon_to` in userspace/ksud/src/utils.rs.
  *
- * Only non-manager callers are clamped: the manager app still receives the real
- * KERNEL_SU_VERSION so its about screen keeps showing the true build.
+ * Only the **legacy** interfaces are clamped: the ioctl KSU_IOCTL_GET_INFO path
+ * reports the real KERNEL_SU_VERSION (newer consumers require a modern minimum
+ * and have no upper bound), while prctl / legacy ioctls keep 11999 for the old
+ * generation. The manager always receives the real build number.
  */
 static const __u32 KSU_COMPAT_REPORTED_VERSION = 11999;
 
