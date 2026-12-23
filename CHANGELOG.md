@@ -4,6 +4,15 @@
 
 ---
 
+## v31481 · 2026-12-23 · 新增迅雷云盘下载渠道
+
+- 官网首页 / 产品卡 / version.json 增加**迅雷云盘**入口：`https://pan.xunlei.com/s/VP9XRrM5aM-E-0NTjNnhuVB2A1`，提取码 `jcjk`。国内直链或 GitHub 拉不动时用户多一条下载路。
+- `version.json` 新增 `xunlei: {url, code}` 字段（旧版管理器忽略未知字段）。
+- 管理器：首页「有更新」卡片新增一行「迅雷云盘备用下载（提取码 jcjk）」，点击打开分享页；站点/GitHub 两条更新源都会补上该入口（`CloudLinks.XUNLEI_URL/CODE`）。
+- 说明：迅雷分享是只读的，新包的上传需要账号（维护者手动或本地脚本）；链接只作为分发入口。
+
+---
+
 ## v31480 · 2026-12-22 · Zygisk 不再把本内核识别成旧版 KernelSU
 
 - 内核 `ioctl KSU_IOCTL_GET_INFO` 对非管理器调用者改回报告**真实** `KERNEL_SU_VERSION`（当前 31480）。此前为了兼容 2023 年那代只走 prctl 的 Zygisk Next（它把 >20000 判 Abnormal），统一收敛成 11999；而现在的 Zygisk Next 1.x / ReZygisk 改走 ioctl，按「KernelSU 1.0+」判最低版本，于是把 11999 判成「KSU 版本太低」，模块卸载/denylist/命名空间接管被降级。

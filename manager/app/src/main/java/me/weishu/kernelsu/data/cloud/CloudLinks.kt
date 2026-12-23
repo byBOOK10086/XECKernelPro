@@ -19,6 +19,10 @@ object CloudLinks {
     /** 上游 Yurikey 原箱（镜像保持字节一致，用于自动检测上游新一代）。 */
     const val YURIKEY_URL = "http://42.193.123.248:5244/d/keybox/yurikey"
 
+    /** 迅雷云盘镜像（分享目录，提取码固定）。APK 与内核包都会同步上传。 */
+    const val XUNLEI_URL = "https://pan.xunlei.com/s/VP9XRrM5aM-E-0NTjNnhuVB2A1"
+    const val XUNLEI_CODE = "jcjk"
+
     /** 合并池：当期箱子 + 长期回退箱，运行时优先用它。 */
     const val MERGED_KEYBOX_URL = "http://42.193.123.248:5244/d/keybox/xec"
 

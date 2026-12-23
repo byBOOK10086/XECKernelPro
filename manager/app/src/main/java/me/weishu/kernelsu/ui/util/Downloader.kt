@@ -126,11 +126,14 @@ internal fun parseSiteVersionJson(body: String): LatestVersionInfo {
     val versionCode = json.optInt("versionCode")
     val apkUrl = json.optString("apkUrl").trim()
     if (versionCode <= 0 || apkUrl.isEmpty()) return LatestVersionInfo()
+    val xunlei = json.optJSONObject("xunlei")
     return LatestVersionInfo(
         versionCode = versionCode,
         downloadUrl = apkUrl,
         changelog = json.optString("changelog"),
         sha256 = normalizeSha256(json.optString("sha256")).orEmpty(),
+        xunleiUrl = xunlei?.optString("url")?.trim().orEmpty(),
+        xunleiCode = xunlei?.optString("code")?.trim().orEmpty(),
     )
 }
 
@@ -155,10 +158,20 @@ fun checkNewVersion(): LatestVersionInfo {
         fromSite.versionCode >= fromGithub.versionCode -> fromSite
         else -> fromGithub
     }
-    return if (fromGithub.downloadCount > 0) {
-        best.copy(downloadCount = fromGithub.downloadCount)
+    // 迅雷云盘是固定分享目录，不随 version.json 源变化：站点/GitHub 任一路径拿到的
+    // 更新信息都补上入口，旧版服务端没写该字段时也能用。
+    val withMirror = if (best.xunleiUrl.isEmpty()) {
+        best.copy(
+            xunleiUrl = me.weishu.kernelsu.data.cloud.CloudLinks.XUNLEI_URL,
+            xunleiCode = me.weishu.kernelsu.data.cloud.CloudLinks.XUNLEI_CODE,
+        )
     } else {
         best
+    }
+    return if (fromGithub.downloadCount > 0) {
+        withMirror.copy(downloadCount = fromGithub.downloadCount)
+    } else {
+        withMirror
     }
 }
 

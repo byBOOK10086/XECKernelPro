@@ -1144,6 +1144,22 @@ private fun UpdateCard(
                     )
                 }
             }
+            // 备用下载渠道：迅雷云盘分享页（固定链接 + 提取码）。国内直链/Release
+            // 拉不动时用户还有一条路；只在服务端给了地址时显示。
+            if (newVersion.xunleiUrl.isNotEmpty()) {
+                Text(
+                    text = stringResource(
+                        R.string.home_update_xunlei,
+                        newVersion.xunleiCode.ifEmpty { "-" },
+                    ),
+                    fontSize = 12.sp,
+                    color = Xc.colors.accent,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { actions.onOpenUrl(newVersion.xunleiUrl) }
+                        .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 12.dp),
+                )
+            }
         }
     }
 }

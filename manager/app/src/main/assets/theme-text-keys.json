@@ -395,6 +395,7 @@
   "home_update_sha256",
   "home_update_sha256_missing",
   "home_update_tap_hint",
+  "home_update_xunlei",
   "home_working",
   "home_working_kpatch",
   "home_working_magisk",

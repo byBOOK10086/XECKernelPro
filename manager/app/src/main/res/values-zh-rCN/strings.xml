@@ -1306,6 +1306,7 @@ XEC 项目组
     <string name="jailbreak_resume_started">正在重新越狱…</string>
     <string name="home_hero_mount_mode">Magisk 挂载态</string>
     <string name="home_hero_kernel_mode">内核态</string>
+    <string name="home_update_xunlei">迅雷云盘备用下载（提取码 %1$s）</string>
     <string name="home_update_tap_hint">点按查看更新内容</string>
     <string name="tools_section_tools">工具</string>
     <string name="home_hero_probing">正在获取 Root</string>
