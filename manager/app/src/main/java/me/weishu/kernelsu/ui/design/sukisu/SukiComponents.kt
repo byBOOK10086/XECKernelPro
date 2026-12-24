@@ -61,8 +61,10 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.IntOffset
 import kotlin.math.roundToInt
 import kotlin.math.abs
+import me.weishu.kernelsu.ui.design.glass.xTranslucentPlate
 import me.weishu.kernelsu.ui.design.clear.ClearGlassSurface
 import me.weishu.kernelsu.ui.design.clear.LocalWallpaperBackdrop
+import me.weishu.kernelsu.ui.design.token.Xc
 import me.weishu.kernelsu.ui.design.token.LocalXcReducedMotion
 
 /**
@@ -106,12 +108,18 @@ fun SukiCard(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val shape = RoundedCornerShape(radius)
+    val translucent = Suki.surfaceAlpha < 0.999f
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .clip(shape)
-            .background(fill.sukiSurface())
-            .sukiMaskBorder(shape),
+            // 透明档走与第一层同一套玻璃板；不透明档保持 Suki 自己的实色 + 遮罩边。
+            .then(
+                if (translucent) {
+                    Modifier.xTranslucentPlate(shape, fill = fill.sukiSurface(), rim = Xc.maskRim)
+                } else {
+                    Modifier.clip(shape).background(fill.sukiSurface())
+                },
+            ),
         content = content,
     )
 }
@@ -624,9 +632,16 @@ fun SukiOutlinedCard(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .clip(shape)
-            .background(fill.sukiSurface())
-            .border(1.dp, Suki.colors.divider.sukiRim(), shape),
+            .then(
+                if (Suki.surfaceAlpha < 0.999f) {
+                    Modifier.xTranslucentPlate(shape, fill = fill.sukiSurface(), rim = Xc.maskRim)
+                } else {
+                    Modifier
+                        .clip(shape)
+                        .background(fill.sukiSurface())
+                        .border(1.dp, Suki.colors.divider.sukiRim(), shape)
+                },
+            ),
         content = content,
     )
 }

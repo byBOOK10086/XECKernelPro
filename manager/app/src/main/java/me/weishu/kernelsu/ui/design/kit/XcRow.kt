@@ -28,6 +28,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import me.weishu.kernelsu.ui.design.glass.xPlateIfTranslucent
 import me.weishu.kernelsu.ui.design.token.Xc
 import me.weishu.kernelsu.ui.design.token.XcDuration
 import me.weishu.kernelsu.ui.design.token.XcRadius
@@ -136,11 +137,18 @@ data class XcStat(val label: String, val value: String, val caption: String? = n
 /** 三格数据：格间 1px 竖线，数字 19sp / 650。 */
 @Composable
 fun XcStatStrip(items: List<XcStat>, modifier: Modifier = Modifier) {
+    val shape = RoundedCornerShape(XcRadius.card)
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(XcRadius.card))
-            .background(Xc.colors.surface)
+            .xPlateIfTranslucent(shape)
+            .then(
+                if (Xc.surfaceAlpha < 0.999f) {
+                    Modifier
+                } else {
+                    Modifier.clip(shape).background(Xc.colors.surface)
+                },
+            )
             .padding(vertical = 14.dp),
     ) {
         items.forEachIndexed { index, stat ->

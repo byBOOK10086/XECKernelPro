@@ -425,7 +425,7 @@ fun HomeCanvasEditorScreen(onDismissRequest: () -> Unit) {
     if (showCatalogue) {
         ModalBottomSheet(
             onDismissRequest = { showCatalogue = false },
-            containerColor = Xc.colors.surface,
+            containerColor = Xc.surface,
         ) {
             LazyColumn(contentPadding = PaddingValues(start = 18.dp, end = 18.dp, bottom = 16.dp)) {
                 item {
@@ -465,7 +465,7 @@ fun HomeCanvasEditorScreen(onDismissRequest: () -> Unit) {
         AlertDialog(
             onDismissRequest = { if (!saving) showPreview = false },
             properties = DialogProperties(dismissOnBackPress = !saving, dismissOnClickOutside = !saving),
-            containerColor = Xc.colors.surface,
+            containerColor = Xc.surface,
             title = { CanvasDialogTitle(stringResource(R.string.home_canvas_preview)) },
             text = {
                 Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -504,7 +504,7 @@ fun HomeCanvasEditorScreen(onDismissRequest: () -> Unit) {
         AlertDialog(
             onDismissRequest = { if (!saving) confirmation = null },
             properties = DialogProperties(dismissOnBackPress = !saving, dismissOnClickOutside = !saving),
-            containerColor = Xc.colors.surface,
+            containerColor = Xc.surface,
             title = { CanvasDialogTitle(stringResource(title)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -625,7 +625,7 @@ private fun AppearanceSheet(
     onDone: (HomeCanvasAppearance) -> Unit,
 ) {
     var style by remember(widget.id) { mutableStateOf(widget.appearance) }
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = Xc.colors.surface) {
+    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = Xc.surface) {
         LazyColumn(
             contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),

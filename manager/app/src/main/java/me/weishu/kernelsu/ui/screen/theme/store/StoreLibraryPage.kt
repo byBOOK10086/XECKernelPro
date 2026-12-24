@@ -111,7 +111,7 @@ private fun CurrentThemeCard(state: StoreState, actions: StoreActions) {
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 6.dp)
             .clip(RoundedCornerShape(XcRadius.card))
-            .background(Xc.colors.surfaceMuted)
+            .background(Xc.surfaceMuted)
             .clickable(enabled = current != null) {
                 current?.let { actions.open(StoreRoute.Detail(it.themeId)) }
             }
@@ -122,13 +122,13 @@ private fun CurrentThemeCard(state: StoreState, actions: StoreActions) {
                 modifier = Modifier
                     .size(width = 58.dp, height = 74.dp)
                     .clip(RoundedCornerShape(XcRadius.banner))
-                    .background(Xc.colors.surface),
+                    .background(Xc.surface),
             ) {
                 RemotePreview(
                     url = current?.coverUrl?.takeIf { it.isNotEmpty() },
                     contentDescription = null,
                     modifier = Modifier.fillMaxSize(),
-                    placeholder = Xc.colors.surfaceMuted,
+                    placeholder = Xc.surfaceMuted,
                 )
             }
             Column(
@@ -337,13 +337,13 @@ private fun DownloadRow(
             modifier = Modifier
                 .size(width = 52.dp, height = 66.dp)
                 .clip(RoundedCornerShape(XcRadius.banner))
-                .background(Xc.colors.surfaceMuted),
+                .background(Xc.surfaceMuted),
         ) {
             RemotePreview(
                 url = theme.coverUrl.takeIf { it.isNotEmpty() },
                 contentDescription = theme.name,
                 modifier = Modifier.fillMaxSize(),
-                placeholder = Xc.colors.surfaceMuted,
+                placeholder = Xc.surfaceMuted,
             )
         }
         Column(

@@ -196,7 +196,7 @@ fun StoreDetailPage(state: StoreState, actions: StoreActions, themeId: String) {
                         .fillMaxWidth()
                         .aspectRatio(3f / 4f)
                         .clip(RoundedCornerShape(XcRadius.lg)),
-                    placeholder = Xc.colors.surfaceMuted,
+                    placeholder = Xc.surfaceMuted,
                 )
             }
             Text(
@@ -230,7 +230,7 @@ private fun DetailHero(
         modifier = Modifier
             .fillMaxWidth()
             .aspectRatio(1f)
-            .background(Xc.colors.surfaceMuted),
+            .background(Xc.surfaceMuted),
     ) {
         if (images.isEmpty()) {
             Box(
@@ -238,7 +238,7 @@ private fun DetailHero(
                     .fillMaxSize()
                     .background(
                         Brush.verticalGradient(
-                            listOf(Xc.colors.accentSoft, Xc.colors.surfaceMuted)
+                            listOf(Xc.colors.accentSoft, Xc.surfaceMuted)
                         )
                     ),
                 contentAlignment = Alignment.Center,
@@ -258,7 +258,7 @@ private fun DetailHero(
                     modifier = Modifier
                         .fillMaxSize()
                         .clickable { onOpenPreview(page) },
-                    placeholder = Xc.colors.surfaceMuted,
+                    placeholder = Xc.surfaceMuted,
                 )
             }
         }
@@ -361,7 +361,7 @@ private fun DetailThumbs(
                     url = url,
                     contentDescription = null,
                     modifier = Modifier.fillMaxSize(),
-                    placeholder = Xc.colors.surfaceMuted,
+                    placeholder = Xc.surfaceMuted,
                 )
             }
         }
@@ -467,7 +467,7 @@ private fun DetailStats(theme: StoreTheme) {
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 2.dp)
             .clip(RoundedCornerShape(XcRadius.lg))
-            .background(Xc.colors.surfaceMuted)
+            .background(Xc.surfaceMuted)
             .padding(vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -521,7 +521,7 @@ private fun DetailMeta(theme: StoreTheme) {
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 8.dp)
             .clip(RoundedCornerShape(XcRadius.lg))
-            .background(Xc.colors.surfaceMuted)
+            .background(Xc.surfaceMuted)
             .padding(horizontal = 14.dp, vertical = 9.dp),
     ) {
         if (theme.version.isNotEmpty()) {
@@ -644,7 +644,7 @@ private fun DetailActionBar(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .background(Xc.colors.surface)
+            .background(Xc.surface)
             .navigationBarsPadding()
             .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,

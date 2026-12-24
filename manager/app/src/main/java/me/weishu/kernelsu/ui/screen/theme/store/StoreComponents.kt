@@ -88,7 +88,7 @@ fun StoreSearchPill(
             .fillMaxWidth()
             .height(38.dp)
             .clip(Xc.shapes.pill)
-            .background(Xc.colors.surfaceMuted)
+            .background(Xc.surfaceMuted)
             .clickable(onClick = onClick)
             .padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -125,7 +125,7 @@ fun StoreIconCircle(
             modifier = Modifier
                 .fillMaxSize()
                 .clip(Xc.shapes.pill)
-                .background(Xc.colors.surfaceMuted)
+                .background(Xc.surfaceMuted)
                 .clickable(onClick = onClick),
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically,
@@ -249,7 +249,7 @@ fun StoreChipsRow(
                         when {
                             selected -> Xc.colors.accentSoft
                             subtle -> Color.Transparent
-                            else -> Xc.colors.surfaceMuted
+                            else -> Xc.surfaceMuted
                         }
                     )
                     .clickable { onSelect(chip.id) }
@@ -316,7 +316,7 @@ fun StoreTagPill(
         maxLines = 1,
         modifier = modifier
             .clip(Xc.shapes.xs)
-            .background(Xc.colors.surfaceMuted)
+            .background(Xc.surfaceMuted)
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
             .padding(horizontal = 5.dp, vertical = 2.dp),
     )
@@ -383,7 +383,7 @@ fun StoreBannerCarousel(
                     url = banner.imageUrl,
                     contentDescription = banner.title,
                     modifier = Modifier.fillMaxSize(),
-                    placeholder = Xc.colors.surfaceMuted,
+                    placeholder = Xc.surfaceMuted,
                 )
                 Box(
                     modifier = Modifier
@@ -542,13 +542,13 @@ fun StoreShelfCard(
                 .fillMaxWidth()
                 .aspectRatio(3f / 4f)
                 .clip(RoundedCornerShape(XcRadius.lg))
-                .background(Xc.colors.surfaceMuted),
+                .background(Xc.surfaceMuted),
         ) {
             RemotePreview(
                 url = theme.coverUrl.takeIf { it.isNotEmpty() },
                 contentDescription = theme.name,
                 modifier = Modifier.fillMaxSize(),
-                placeholder = Xc.colors.surfaceMuted,
+                placeholder = Xc.surfaceMuted,
             )
             if (theme.installed || theme.updatable) {
                 Box(
@@ -624,13 +624,13 @@ fun StoreThemeCard(
                 .fillMaxWidth()
                 .aspectRatio(3f / 4f)
                 .clip(RoundedCornerShape(XcRadius.lg))
-                .background(Xc.colors.surfaceMuted),
+                .background(Xc.surfaceMuted),
         ) {
             RemotePreview(
                 url = theme.coverUrl.takeIf { it.isNotEmpty() },
                 contentDescription = theme.name,
                 modifier = Modifier.fillMaxSize(),
-                placeholder = Xc.colors.surfaceMuted,
+                placeholder = Xc.surfaceMuted,
             )
             Row(
                 modifier = Modifier
@@ -839,13 +839,13 @@ fun StoreRankRow(
             modifier = Modifier
                 .size(width = 52.dp, height = 68.dp)
                 .clip(RoundedCornerShape(XcRadius.banner))
-                .background(Xc.colors.surfaceMuted),
+                .background(Xc.surfaceMuted),
         ) {
             RemotePreview(
                 url = theme.coverUrl.takeIf { it.isNotEmpty() },
                 contentDescription = theme.name,
                 modifier = Modifier.fillMaxSize(),
-                placeholder = Xc.colors.surfaceMuted,
+                placeholder = Xc.surfaceMuted,
             )
         }
         Column(
@@ -966,7 +966,7 @@ fun StoreProgressBar(progress: Int, modifier: Modifier = Modifier) {
             .fillMaxWidth()
             .height(4.dp)
             .clip(Xc.shapes.pill)
-            .background(Xc.colors.surfaceMuted),
+            .background(Xc.surfaceMuted),
     ) {
         Box(
             modifier = Modifier
@@ -1001,7 +1001,7 @@ fun StoreSkeletonBlock(
             label = "store-skeleton-shift",
         ).value
     }
-    val base = Xc.colors.surfaceMuted
+    val base = Xc.surfaceMuted
     val highlight = Xc.colors.surface
     Box(
         modifier = modifier
@@ -1075,7 +1075,7 @@ fun StoreEmptyState(
             modifier = Modifier
                 .size(56.dp)
                 .clip(Xc.shapes.pill)
-                .background(Xc.colors.surfaceMuted),
+                .background(Xc.surfaceMuted),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
@@ -1167,7 +1167,7 @@ fun StoreErrorState(
             modifier = Modifier
                 .height(36.dp)
                 .clip(Xc.shapes.pill)
-                .background(Xc.colors.surfaceMuted)
+                .background(Xc.surfaceMuted)
                 .clickable(onClick = onAction)
                 .padding(horizontal = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -1273,7 +1273,7 @@ fun StoreActionButton(
                 when {
                     primary && enabled -> Xc.colors.accent
                     primary -> Xc.colors.accent.copy(alpha = 0.45f)
-                    else -> Xc.colors.surfaceMuted
+                    else -> Xc.surfaceMuted
                 }
             )
             .clickable(enabled = enabled, onClick = onClick),
