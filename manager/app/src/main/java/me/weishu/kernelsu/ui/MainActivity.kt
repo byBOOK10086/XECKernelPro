@@ -324,6 +324,12 @@ open class MainActivity : ComponentActivity() {
                     } else {
                         (uiState.panelOpacity.coerceIn(0, 100) / 100f)
                     },
+                    // 页面背后有没有东西可透：全局背景 / 内置壁纸 / nova 层的壁纸采样源。
+                    // 都没有时遮罩档会把面板降到 34%，整页糊成一片 —— 这里让 XcTheme
+                    // 把下限抬到 0.62，保留透感但板面仍然成立。
+                    backdropPresent = globalBackgroundActive ||
+                        WallpaperStore.solidArgb(uiState.wallpaperDark) == null ||
+                        WallpaperStore.solidArgb(uiState.wallpaperLight) == null,
                 ) {
                     // 窗口底色跟"应用解析后的主题"走，不能交给 values / values-night：
                     // 资源里的那套只认系统深浅，而本应用的主题是用户在设置里单独选的。

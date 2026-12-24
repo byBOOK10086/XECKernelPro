@@ -267,21 +267,21 @@ private fun Modifier.xGlassLayer(
             // alpha >= 1 时保持原来的不透明兜底；小于 1 时按同一个 alpha 合成。
             val alpha = Xc.surfaceAlpha
             val translucent = alpha < 0.999f
-            val baseTint = if (translucent) solidTint.copy(alpha = alpha) else solidTint
+            if (translucent) {
+                // 半透明档：与 Xc8Panel 同一套「玻璃板」画法（渐变 + 高光 + 投影 + 亮边），
+                // 区块背景照旧垫在板面之下。
+                val plate = this.xTranslucentPlate(shape, fill = Xc.surface, rim = Xc.maskRim)
+                return if (block == null) plate else plate.then(Modifier.xcBlockBackground(block))
+            }
             val solid = this
-                .background(color = baseTint, shape = shape)
+                .background(color = solidTint, shape = shape)
                 .clipTo(shape)
             val painted = if (block == null) {
                 solid
             } else {
                 solid.then(Modifier.xcBlockBackground(block))
             }
-            // 遮罩档（半透明）用一圈实色亮边把卡片从壁纸上托出来。
-            if (translucent) {
-                painted.border(1.dp, Xc.maskRim, shape)
-            } else {
-                painted.xGlassRim(shape, rimColor, rim)
-            }
+            painted.xGlassRim(shape, rimColor, rim)
         }
     }
 }

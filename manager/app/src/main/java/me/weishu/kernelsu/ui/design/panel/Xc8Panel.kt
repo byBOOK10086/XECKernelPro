@@ -38,6 +38,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import me.weishu.kernelsu.ui.design.glass.xGlassBody
+import me.weishu.kernelsu.ui.design.glass.xTranslucentPlate
 import me.weishu.kernelsu.ui.design.token.Xc
 import me.weishu.kernelsu.ui.design.token.XcBlockBackground
 import top.yukonga.miuix.kmp.basic.Icon
@@ -83,11 +84,11 @@ fun Xc8Panel(
     val shape = Xc.shapes.lg
     val translucent = Xc.surfaceAlpha < 0.999f
     val container = if (translucent) {
+        // 半透明档走「玻璃板」画法（纵向渐变 + 顶内侧高光 + 外投影 + 1dp 亮边）。
+        // 以前只有一层平涂底色 + 描边，压在壁纸上是一块没有厚度的雾，页面看着很空。
         modifier
             .fillMaxWidth()
-            .clip(shape)
-            .background(Xc.surface)
-            .border(1.dp, Xc.maskRim, shape)
+            .xTranslucentPlate(shape)
     } else {
         modifier
             .fillMaxWidth()
@@ -117,8 +118,11 @@ fun Xc8Row(
     val pressed by interaction.collectIsPressedAsState()
     val rim = Xc.maskRim
     val clickable = onClick != null && enabled
+    // 半透明档里行不再自己铺底：面板的玻璃板已经提供了体积，行再叠一层同色
+    // 半透明只会把行变成比面板更实的一块块色斑（也就是"看着很空又很乱"的来源）。
+    val rowIdle = if (Xc.surfaceAlpha < 0.999f) Color.Transparent else Xc.surface
     val background by animateColorAsState(
-        targetValue = if (pressed && clickable) Xc.surfaceMuted else Xc.surface,
+        targetValue = if (pressed && clickable) Xc.surfaceMuted else rowIdle,
         animationSpec = tween(Xc8Motion.press),
         label = "xc8RowBg",
     )

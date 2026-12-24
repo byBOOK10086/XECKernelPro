@@ -11,11 +11,20 @@ import androidx.compose.ui.graphics.Color
  * 「组件透明 / 背景板透明度」拉到底（0）时的**遮罩浓度**：组件不再是"只剩文字"，
  * 而是一层薄纱，壁纸/背景从组件里透出来（参考形式：半透明卡片 + 一圈亮边）。
  */
-private const val TransparentMaskAlpha = 0.22f
+private const val TransparentMaskAlpha = 0.34f
+
+/**
+ * 页面背后**什么都没有**（没设壁纸 / 全局背景）时的遮罩浓度下限。
+ *
+ * 透明的意义是"透出后面的东西"；后面只有纸色时，把面板降到 34% 只会让整页糊成
+ * 一片、边界消失 —— 这正是"看着很空"的来源。所以没有背景可透时把下限抬到 0.62，
+ * 保留一点透感但板面仍然成立。
+ */
+private const val TransparentMaskAlphaNoBackdrop = 0.62f
 
 /** 遮罩档亮边的浓度：浅色档更亮，深色档收一档，避免描边发灰。 */
-private const val TransparentMaskRimLight = 0.62f
-private const val TransparentMaskRimDark = 0.28f
+private const val TransparentMaskRimLight = 0.50f
+private const val TransparentMaskRimDark = 0.26f
 
 private fun transparentMaskRim(isDark: Boolean): Color =
     Color.White.copy(alpha = if (isDark) TransparentMaskRimDark else TransparentMaskRimLight)
@@ -53,6 +62,11 @@ fun XcTheme(
      * 开关是运行期偏好，两者相乘才是"当前该有多透"。0 = 全透明。
      */
     componentAlpha: Float = 1f,
+    /**
+     * 页面背后是否有壁纸 / 全局背景可透。没有时遮罩档下限抬到
+     * [TransparentMaskAlphaNoBackdrop]，避免面板溶进纸色里。
+     */
+    backdropPresent: Boolean = true,
     content: @Composable () -> Unit,
 ) {
     val baseColors = remember(isDark, isAmoled, theme) {
@@ -75,19 +89,25 @@ fun XcTheme(
         val alpha = componentAlpha.coerceIn(0f, 1f)
         if (alpha >= 1f) themedColors else themedColors.copy(glassRim = themedColors.glassRim.scaleAlpha(alpha))
     }
-    val maskRim = remember(themedColors, componentAlpha) {
-        if (componentAlpha.coerceIn(0f, 1f) >= 1f) themedColors.glassRim else transparentMaskRim(themedColors.isDark)
+    val maskRim = remember(themedColors, componentAlpha, backdropPresent) {
+        when {
+            componentAlpha.coerceIn(0f, 1f) >= 1f -> themedColors.glassRim
+            // 没有背景可透时不需要"把板从壁纸上托出来"的那圈亮边，用主题自己的线色。
+            !backdropPresent -> themedColors.glassRim
+            else -> transparentMaskRim(themedColors.isDark)
+        }
     }
     // 形状/玻璃/动效是全局的：主题给什么用什么，不给就用默认。
     val shapes = theme?.shapes ?: XcShapesDefault
     val themeGlass = theme?.glass ?: XcGlass.Default
-    val glass = remember(themeGlass, componentAlpha) {
+    val glass = remember(themeGlass, componentAlpha, backdropPresent) {
         val alpha = componentAlpha.coerceIn(0f, 1f)
         if (alpha >= 1f) {
             themeGlass
         } else {
             // 滑杆到底不再是"看不见"：0 → 遮罩浓度，100 → 主题自己的不透明度。
-            val scale = TransparentMaskAlpha + (1f - TransparentMaskAlpha) * alpha
+            val floor = if (backdropPresent) TransparentMaskAlpha else TransparentMaskAlphaNoBackdrop
+            val scale = floor + (1f - floor) * alpha
             themeGlass.copy(surfaceAlpha = (themeGlass.surfaceAlpha * scale).coerceIn(0f, 1f))
         }
     }
