@@ -21,6 +21,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import me.weishu.kernelsu.ui.design.glass.xPlateIfTranslucent
 import me.weishu.kernelsu.ui.design.token.Xc
 import me.weishu.kernelsu.ui.design.token.XcPaletteReduced
 import me.weishu.kernelsu.ui.design.token.XcRadius
@@ -44,9 +45,18 @@ fun XcCard(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .clip(shape)
-            .background(Xc.colors.surface, shape)
-            .border(1.dp, Xc.colors.glassRim, shape)
+            // 透明档走玻璃板；不透明档保持原来的实色 + 发丝线。
+            .xPlateIfTranslucent(shape)
+            .then(
+                if (Xc.surfaceAlpha < 0.999f) {
+                    Modifier
+                } else {
+                    Modifier
+                        .clip(shape)
+                        .background(Xc.colors.surface, shape)
+                        .border(1.dp, Xc.colors.glassRim, shape)
+                },
+            )
             .then(if (onClick != null) Modifier.clickable { onClick() } else Modifier)
             .padding(contentPadding),
     ) {

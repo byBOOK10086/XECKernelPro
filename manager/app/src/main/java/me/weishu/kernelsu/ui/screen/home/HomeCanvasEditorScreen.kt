@@ -86,6 +86,7 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.zIndex
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import me.weishu.kernelsu.ui.design.glass.xPlateIfTranslucent
 import me.weishu.kernelsu.R
 import me.weishu.kernelsu.data.home.HomeCanvasAppearance
 import me.weishu.kernelsu.data.home.HomeCanvasCodec
@@ -273,7 +274,16 @@ fun HomeCanvasEditorScreen(onDismissRequest: () -> Unit) {
         ) {
             item {
                 Row(
-                    Modifier.fillMaxWidth().background(Xc.surface, Xc.shapes.lg).padding(14.dp),
+                    Modifier.fillMaxWidth()
+                        .xPlateIfTranslucent(Xc.shapes.lg)
+                        .then(
+                            if (Xc.surfaceAlpha < 0.999f) {
+                                Modifier
+                            } else {
+                                Modifier.background(Xc.surface, Xc.shapes.lg)
+                            },
+                        )
+                        .padding(14.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -365,6 +375,18 @@ fun HomeCanvasEditorScreen(onDismissRequest: () -> Unit) {
                 )
             }
             item {
+                ChoiceGroup(
+                    title = stringResource(R.string.home_canvas_columns),
+                    choices = listOf(
+                        R.string.home_canvas_columns_single to 1,
+                        R.string.home_canvas_columns_double to 2,
+                    ),
+                    selected = draft.columns,
+                ) { value ->
+                    draft = HomeCanvasStore.normalize(draft.copy(columns = value))
+                }
+            }
+            item {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     CanvasTextButton(
                         stringResource(R.string.home_canvas_load_saved),
@@ -434,7 +456,7 @@ fun HomeCanvasEditorScreen(onDismissRequest: () -> Unit) {
     }
 
     draft.widgets.firstOrNull { it.id == appearanceId }?.let { widget ->
-        AppearanceSheet(widget, onDismiss = { appearanceId = null }) { appearance ->
+        AppearanceSheet(widget, draft.columns, onDismiss = { appearanceId = null }) { appearance ->
             updateWidgets(draft.widgets.map { if (it.id == widget.id) it.copy(appearance = appearance) else it })
         }
     }
@@ -531,7 +553,10 @@ private fun CanvasWidgetRow(
         modifier.fillMaxWidth()
             // 拖着的那张卡抬起来：阴影在裁剪之前画，卡片本体再按圆角裁。
             .then(if (dragging) Modifier.shadow(14.dp, shape) else Modifier)
-            .clip(shape).background(Xc.surface)
+            .xPlateIfTranslucent(shape)
+            .then(
+                if (Xc.surfaceAlpha < 0.999f) Modifier else Modifier.clip(shape).background(Xc.surface),
+            )
             .border(1.dp, if (dragging || selected) Xc.colors.accent else Xc.colors.glassRim, shape),
     ) {
         Text(
@@ -578,7 +603,11 @@ private fun CanvasPhonePreview(draft: HomeCanvasDraft, compact: Boolean) {
                         contentPadding = PaddingValues(horizontal = draft.horizontalPaddingDp.dp, vertical = 8.dp),
                         verticalArrangement = Arrangement.spacedBy(draft.spacingDp.dp),
                     ) {
-                        items(draft.widgets, key = { it.id }) { HomeCanvasSampleCard(it) }
+                        item {
+                            HomeCanvasLayout(draft) { widget, itemModifier ->
+                                HomeCanvasSampleCard(widget, modifier = itemModifier)
+                            }
+                        }
                     }
                 }
             }
@@ -589,7 +618,12 @@ private fun CanvasPhonePreview(draft: HomeCanvasDraft, compact: Boolean) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun AppearanceSheet(widget: HomeCanvasWidget, onDismiss: () -> Unit, onDone: (HomeCanvasAppearance) -> Unit) {
+private fun AppearanceSheet(
+    widget: HomeCanvasWidget,
+    columns: Int,
+    onDismiss: () -> Unit,
+    onDone: (HomeCanvasAppearance) -> Unit,
+) {
     var style by remember(widget.id) { mutableStateOf(widget.appearance) }
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = Xc.colors.surface) {
         LazyColumn(
@@ -627,6 +661,30 @@ private fun AppearanceSheet(widget: HomeCanvasWidget, onDismiss: () -> Unit, onD
             }
             item {
                 DpChoices(R.string.home_canvas_padding, listOf(12, 16, 20), style.paddingDp) { style = style.copy(paddingDp = it) }
+            }
+            if (columns > 1) {
+                item {
+                    ChoiceGroup(
+                        title = stringResource(R.string.home_canvas_span),
+                        choices = listOf(
+                            R.string.home_canvas_span_half to 1,
+                            R.string.home_canvas_span_full to 2,
+                        ),
+                        selected = style.span.coerceIn(1, 2),
+                    ) { value -> style = style.copy(span = value) }
+                }
+            }
+            item {
+                ChoiceGroup(
+                    title = stringResource(R.string.home_canvas_height),
+                    choices = listOf(
+                        R.string.home_canvas_height_auto to 0,
+                        R.string.home_canvas_height_small to 96,
+                        R.string.home_canvas_height_medium to 132,
+                        R.string.home_canvas_height_large to 180,
+                    ),
+                    selected = style.minHeightDp,
+                ) { value -> style = style.copy(minHeightDp = value) }
             }
             item {
                 CanvasPrimaryButton(stringResource(android.R.string.ok), modifier = Modifier.fillMaxWidth()) {

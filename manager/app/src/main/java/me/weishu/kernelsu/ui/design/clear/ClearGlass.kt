@@ -40,6 +40,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import me.weishu.kernelsu.ui.design.glass.xTranslucentPlate
 import me.weishu.kernelsu.ui.design.glass.xGlassRim
 import me.weishu.kernelsu.ui.design.glass.xcBlockBackground
 import me.weishu.kernelsu.ui.design.token.Xc
@@ -214,17 +215,16 @@ internal fun Modifier.xClearGlassLayer(
             // alpha >= 1 时保持原来的不透明兜底；小于 1 时按同一个 alpha 合成。
             val alpha = Xc.surfaceAlpha
             val translucent = alpha < 0.999f
-            val baseTint = if (translucent) solidTint.copy(alpha = alpha) else solidTint
+            if (translucent) {
+                // 透明档：与 Xc8Panel / xGlassLayer 同一套玻璃板，区块背景垫在板面之下。
+                val plate = sized.xTranslucentPlate(shape, fill = Xc.surface, rim = Xc.maskRim)
+                return if (block == null) plate else plate.then(Modifier.xcBlockBackground(block))
+            }
             val solid = sized
-                .background(baseTint, shape)
+                .background(solidTint, shape)
                 .clip(shape)
             val painted = if (block == null) solid else solid.then(Modifier.xcBlockBackground(block))
-            // 遮罩档（半透明）用一圈实色亮边把卡片从壁纸上托出来。
-            if (translucent) {
-                painted.border(1.dp, Xc.maskRim, shape)
-            } else {
-                painted.xGlassRim(shape, effectiveRimColor, rim)
-            }
+            painted.xGlassRim(shape, effectiveRimColor, rim)
         }
     }
 }

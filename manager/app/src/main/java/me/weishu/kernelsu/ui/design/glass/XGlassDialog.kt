@@ -39,6 +39,7 @@ import androidx.compose.ui.unit.dp
 import androidx.navigationevent.NavigationEventInfo
 import androidx.navigationevent.compose.NavigationBackHandler
 import androidx.navigationevent.compose.rememberNavigationEventState
+import me.weishu.kernelsu.ui.design.glass.xPlateIfTranslucent
 import me.weishu.kernelsu.ui.design.token.Xc
 import top.yukonga.miuix.kmp.blur.LayerBackdrop
 
@@ -148,9 +149,17 @@ fun XGlassDialog(
                         .padding(horizontal = 24.dp)
                         .widthIn(max = maxWidth)
                         .heightIn(max = panelMaxHeight)
-                        .clip(shape)
-                        .background(Xc.colors.surface)
-                        .border(width = 1.dp, color = Xc.colors.glassRim, shape = shape)
+                        .xPlateIfTranslucent(shape)
+                        .then(
+                            if (Xc.surfaceAlpha < 0.999f) {
+                                Modifier
+                            } else {
+                                Modifier
+                                    .clip(shape)
+                                    .background(Xc.colors.surface)
+                                    .border(width = 1.dp, color = Xc.colors.glassRim, shape = shape)
+                            },
+                        )
                         // 内边距在外、滚动在内：文字只在 20dp 的呼吸位之内滚，
                         // 不会贴着圆角与描边划过去。
                         .padding(20.dp)

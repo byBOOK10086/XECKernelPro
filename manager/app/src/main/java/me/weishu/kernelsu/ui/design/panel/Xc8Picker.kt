@@ -38,6 +38,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import me.weishu.kernelsu.ui.design.glass.xPlateIfTranslucent
 import me.weishu.kernelsu.ui.design.token.Xc
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
@@ -99,8 +100,14 @@ fun Xc8Dialog(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(Xc.shapes.lg)
-                    .background(surface),
+                    .xPlateIfTranslucent(Xc.shapes.lg)
+                    .then(
+                        if (Xc.surfaceAlpha < 0.999f) {
+                            Modifier
+                        } else {
+                            Modifier.clip(Xc.shapes.lg).background(surface)
+                        },
+                    ),
             ) {
                 Text(
                     text = title,

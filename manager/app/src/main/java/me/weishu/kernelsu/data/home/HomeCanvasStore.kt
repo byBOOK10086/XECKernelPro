@@ -20,6 +20,10 @@ data class HomeCanvasAppearance(
     val borderDp: Int = 0,
     val cornerDp: Int = 16,
     val paddingDp: Int = 16,
+    /** 占据的列数：1 = 半宽（仅双列画布有效），2 = 整行。 */
+    val span: Int = 2,
+    /** 最小高度（dp）：0 = 跟随内容。 */
+    val minHeightDp: Int = 0,
 )
 
 data class HomeCanvasWidget(
@@ -33,23 +37,32 @@ data class HomeCanvasDraft(
     val widgets: List<HomeCanvasWidget> = emptyList(),
     val spacingDp: Int = 12,
     val horizontalPaddingDp: Int = 16,
+    /** 画布列数：1 = 单列（默认，与旧版一致），2 = 双列网格。 */
+    val columns: Int = 1,
 )
 
 object HomeCanvasCodec {
-    fun normalize(draft: HomeCanvasDraft): HomeCanvasDraft = draft.copy(
-        widgets = draft.widgets.distinctBy { it.type }.map { widget ->
-            val style = widget.appearance
-            widget.copy(id = widget.type.key, appearance = style.copy(
-                backgroundArgb = style.backgroundArgb?.takeIf { it in 0..0xffffffffL },
-                borderArgb = style.borderArgb?.takeIf { it in 0..0xffffffffL },
-                borderDp = style.borderDp.coerceIn(0, 4),
-                cornerDp = style.cornerDp.coerceIn(0, 36),
-                paddingDp = style.paddingDp.coerceIn(8, 24),
-            ))
-        },
-        spacingDp = draft.spacingDp.coerceIn(4, 24),
-        horizontalPaddingDp = draft.horizontalPaddingDp.coerceIn(8, 28),
-    )
+    fun normalize(draft: HomeCanvasDraft): HomeCanvasDraft {
+        val columns = draft.columns.coerceIn(1, 2)
+        return draft.copy(
+            widgets = draft.widgets.distinctBy { it.type }.map { widget ->
+                val style = widget.appearance
+                widget.copy(id = widget.type.key, appearance = style.copy(
+                    backgroundArgb = style.backgroundArgb?.takeIf { it in 0..0xffffffffL },
+                    borderArgb = style.borderArgb?.takeIf { it in 0..0xffffffffL },
+                    borderDp = style.borderDp.coerceIn(0, 4),
+                    cornerDp = style.cornerDp.coerceIn(0, 36),
+                    paddingDp = style.paddingDp.coerceIn(8, 24),
+                    // 单列画布里"半宽"没有意义，一律拉回整行。
+                    span = if (columns == 1) 2 else style.span.coerceIn(1, 2),
+                    minHeightDp = style.minHeightDp.coerceIn(0, 240),
+                ))
+            },
+            spacingDp = draft.spacingDp.coerceIn(4, 24),
+            horizontalPaddingDp = draft.horizontalPaddingDp.coerceIn(8, 28),
+            columns = columns,
+        )
+    }
 
     fun encode(draft: HomeCanvasDraft): String {
         val clean = normalize(draft)
@@ -63,6 +76,8 @@ object HomeCanvasCodec {
                 put("borderDp", style.borderDp)
                 put("cornerDp", style.cornerDp)
                 put("paddingDp", style.paddingDp)
+                put("span", style.span)
+                put("minHeightDp", style.minHeightDp)
             })
         }
         return JSONObject().apply {
@@ -70,6 +85,7 @@ object HomeCanvasCodec {
             put("widgets", widgets)
             put("spacingDp", clean.spacingDp)
             put("horizontalPaddingDp", clean.horizontalPaddingDp)
+            put("columns", clean.columns)
         }.toString()
     }
 
@@ -89,11 +105,15 @@ object HomeCanvasCodec {
                         borderDp = card.optInt("borderDp", 0),
                         cornerDp = card.optInt("cornerDp", 16),
                         paddingDp = card.optInt("paddingDp", 16),
+                        span = card.optInt("span", 2),
+                        minHeightDp = card.optInt("minHeightDp", 0),
                     )))
                 }
             }
             normalize(HomeCanvasDraft(widgets = widgets,
-                spacingDp = json.optInt("spacingDp", 12), horizontalPaddingDp = json.optInt("horizontalPaddingDp", 16)))
+                spacingDp = json.optInt("spacingDp", 12),
+                horizontalPaddingDp = json.optInt("horizontalPaddingDp", 16),
+                columns = json.optInt("columns", 1)))
         }.getOrNull()
     }
 }

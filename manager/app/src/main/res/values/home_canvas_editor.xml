@@ -22,6 +22,17 @@
     <string name="home_canvas_drag_hint">Long-press a component and drag it to reorder.</string>
     <string name="home_canvas_edit_style">Edit appearance</string>
     <string name="home_canvas_delete">Remove component</string>
+    <string name="home_canvas_columns">Columns</string>
+    <string name="home_canvas_columns_single">Single</string>
+    <string name="home_canvas_columns_double">Two columns</string>
+    <string name="home_canvas_span">Width</string>
+    <string name="home_canvas_span_half">Half</string>
+    <string name="home_canvas_span_full">Full row</string>
+    <string name="home_canvas_height">Min height</string>
+    <string name="home_canvas_height_auto">Auto</string>
+    <string name="home_canvas_height_small">S</string>
+    <string name="home_canvas_height_medium">M</string>
+    <string name="home_canvas_height_large">L</string>
     <string name="home_canvas_style_title">Card appearance</string>
     <string name="home_canvas_theme_default">Theme default</string>
     <string name="home_canvas_transparent">Transparent</string>

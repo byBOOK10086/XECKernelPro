@@ -30,6 +30,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import me.weishu.kernelsu.ui.design.glass.xPlateIfTranslucent
 import me.weishu.kernelsu.R
 import me.weishu.kernelsu.ui.design.token.Xc
 import me.weishu.kernelsu.ui.design.token.XcEasing
@@ -109,7 +110,11 @@ fun Xc8Dock(
         Row(
             modifier = modifier
                 .fillMaxWidth()
-                .background(surface.copy(alpha = trayAlpha))
+                // 贴边底栏：透明档走玻璃板（全宽、只圆上角由调用点决定），不透明档照旧。
+                .xPlateIfTranslucent(androidx.compose.foundation.shape.RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp))
+                .then(
+                    if (Xc.surfaceAlpha < 0.999f) Modifier else Modifier.background(surface.copy(alpha = trayAlpha)),
+                )
                 .navigationBarsPadding()
                 .padding(vertical = 4.dp),
             horizontalArrangement = Arrangement.SpaceEvenly,
@@ -145,7 +150,14 @@ fun Xc8Dock(
         Box(
             modifier = Modifier
                 .clip(Xc.shapes.pill)
-                .background(surface.copy(alpha = trayAlpha), Xc.shapes.pill)
+                .xPlateIfTranslucent(Xc.shapes.pill)
+            .then(
+                if (Xc.surfaceAlpha < 0.999f) {
+                    Modifier
+                } else {
+                    Modifier.background(surface.copy(alpha = trayAlpha), Xc.shapes.pill)
+                },
+            )
                 .border(1.dp, rim.copy(alpha = 0.75f), Xc.shapes.pill)
                 .padding(horizontal = 10.dp, vertical = 6.dp),
         ) {

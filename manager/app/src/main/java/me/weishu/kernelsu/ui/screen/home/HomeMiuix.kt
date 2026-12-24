@@ -120,6 +120,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import me.weishu.kernelsu.ui.design.glass.xPlateIfTranslucent
 import me.weishu.kernelsu.Natives
 import me.weishu.kernelsu.data.home.HomeCanvasAppearance
 import me.weishu.kernelsu.data.home.HomeCanvasDraft
@@ -381,14 +382,13 @@ fun HomePagerMiuix(
                         }
                         if (state.checkUpdateEnabled) UpdateCard(state = state, actions = actions)
                         CompositionLocalProvider(LocalXcGlass provides LocalXcGlass.current.copy(surfaceAlpha = 0f)) {
-                            Column(verticalArrangement = Arrangement.spacedBy(canvas.spacingDp.dp)) {
-                                widgets.forEach { widget ->
-                                    key(widget.id) {
-                                        HomeCanvasCard(
-                                            widget = widget,
-                                            modifier = Modifier.fillMaxWidth(),
-                                            statusSurface = widget.type == HomeCanvasWidgetType.STATUS,
-                                        ) {
+                            HomeCanvasLayout(canvas) { widget, itemModifier ->
+                                key(widget.id) {
+                                    HomeCanvasCard(
+                                        widget = widget,
+                                        modifier = itemModifier,
+                                        statusSurface = widget.type == HomeCanvasWidgetType.STATUS,
+                                    ) {
                                             CanvasWidgetContent(
                                                 type = widget.type,
                                                 state = state,
@@ -403,7 +403,6 @@ fun HomePagerMiuix(
                                             )
                                         }
                                     }
-                                }
                             }
                         }
                     }
@@ -713,7 +712,8 @@ private fun HomeHeroCard(
             .fillMaxWidth()
             .padding(top = 10.dp)
             .clip(shape)
-            .background(Xc.surface)
+            .xPlateIfTranslucent(Xc.shapes.lg)
+            .then(if (Xc.surfaceAlpha < 0.999f) Modifier else Modifier.background(Xc.surface))
             .border(1.dp, Xc.colors.glassRim, shape),
     ) {
         when {

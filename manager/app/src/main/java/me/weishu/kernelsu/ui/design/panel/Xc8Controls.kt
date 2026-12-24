@@ -58,6 +58,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import me.weishu.kernelsu.ui.design.glass.xPlateIfTranslucent
 import me.weishu.kernelsu.ui.design.token.Xc
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
@@ -428,9 +429,15 @@ fun Xc8TextField(
         value = value,
         onValueChange = onValueChange,
         modifier = modifier
-            .clip(shape)
-            .background(Xc.surface)
-            .border(1.dp, Xc.maskRim, shape)
+            // 输入框是独立容器（不在面板里），透明档同样走玻璃板。
+            .xPlateIfTranslucent(shape)
+            .then(
+                if (Xc.surfaceAlpha < 0.999f) {
+                    Modifier
+                } else {
+                    Modifier.clip(shape).background(Xc.surface).border(1.dp, Xc.maskRim, shape)
+                },
+            )
             .padding(horizontal = 10.dp, vertical = 8.dp),
         enabled = enabled,
         singleLine = singleLine,

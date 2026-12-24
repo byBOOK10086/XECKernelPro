@@ -94,7 +94,12 @@ fun Color.sukiSurface(): Color = copy(alpha = alpha * Suki.surfaceAlpha)
 @ReadOnlyComposable
 fun Color.sukiRim(): Color = if (Suki.surfaceAlpha < 0.999f) Xc.maskRim else sukiSurface()
 
-/** 遮罩档给卡片补一圈亮边；不透明档不加边，保持既有观感。 */
+/**
+ * 遮罩档给卡片补一圈亮边；不透明档不加边，保持既有观感。
+ *
+ * 31483 起透明档不再只是"补边"：调用点已经用 [xPlateIfTranslucent] 画玻璃板，
+ * 这里保留原语义给那些只想要边、不想要板面的元素（行、药丸、图标底）。
+ */
 @Composable
 @ReadOnlyComposable
 fun Modifier.sukiMaskBorder(shape: Shape): Modifier =

@@ -64,6 +64,7 @@ import com.materialkolor.PaletteStyle
 import com.materialkolor.dynamiccolor.ColorSpec
 import com.materialkolor.rememberDynamicColorScheme
 import kotlinx.coroutines.delay
+import me.weishu.kernelsu.ui.design.glass.xPlateIfTranslucent
 import me.weishu.kernelsu.R
 import me.weishu.kernelsu.ui.component.bottombar.useNavigationRail
 import me.weishu.kernelsu.ui.component.miuix.ScaleDialog
@@ -333,7 +334,10 @@ fun ColorPaletteScreenMiuix(
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .background(Xc.surface)
+                                .xPlateIfTranslucent(Xc.shapes.lg)
+                                .then(
+                                    if (Xc.surfaceAlpha < 0.999f) Modifier else Modifier.background(Xc.surface),
+                                )
                                 .padding(horizontal = 15.dp, vertical = 6.dp),
                         ) {
                             Xc8Seekbar(

@@ -118,3 +118,14 @@ private fun Color.compositeTowards(other: Color, amount: Float): Color {
         alpha = alpha,
     )
 }
+
+/**
+ * 容器底色的统一入口：**透明档**画玻璃板，**不透明档**原样返回（由调用点继续画
+ * 自己原来的实色 + 描边）。
+ *
+ * 这样每个容器只需要在 modifier 链上挂一次，就不会再出现"有的组件是实板、有的还是
+ * 一层平涂"的割裂。嵌套在面板里的行、按钮不要挂它 —— 面板已经提供了体积。
+ */
+@Composable
+fun Modifier.xPlateIfTranslucent(shape: Shape): Modifier =
+    if (Xc.surfaceAlpha < 0.999f) this.xTranslucentPlate(shape) else this
