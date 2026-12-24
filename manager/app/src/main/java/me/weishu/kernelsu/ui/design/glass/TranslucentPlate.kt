@@ -32,14 +32,14 @@ import me.weishu.kernelsu.ui.design.token.Xc
  */
 
 /** 顶亮底暗的渐变幅度：浅色档提亮、暗色档压暗，都很克制。 */
-private const val PlateLiftLight = 0.10f
-private const val PlateShadeLight = 0.05f
-private const val PlateLiftDark = 0.06f
-private const val PlateShadeDark = 0.08f
+private const val PlateLiftLight = 0.22f
+private const val PlateShadeLight = 0.12f
+private const val PlateLiftDark = 0.10f
+private const val PlateShadeDark = 0.16f
 
 /** 顶内侧高光线的浓度与长度。 */
-private const val PlateHighlightAlphaLight = 0.55f
-private const val PlateHighlightAlphaDark = 0.28f
+private const val PlateHighlightAlphaLight = 0.85f
+private const val PlateHighlightAlphaDark = 0.42f
 
 /**
  * 半透明档的容器画法。`fill` 默认 [Xc.surface]（已含组件透明度），`rim` 默认
@@ -65,11 +65,11 @@ fun Modifier.xTranslucentPlate(
     return this
         // 投影必须排在裁剪之前：clip 之后再 shadow 就没有外扩空间了。
         .shadow(
-            elevation = 8.dp,
+            elevation = 16.dp,
             shape = shape,
             clip = false,
-            ambientColor = Color.Black.copy(alpha = 0.10f),
-            spotColor = Color.Black.copy(alpha = 0.18f),
+            ambientColor = Color.Black.copy(alpha = 0.18f),
+            spotColor = Color.Black.copy(alpha = 0.30f),
         )
         .clip(shape)
         .background(
@@ -95,7 +95,17 @@ fun Modifier.xTranslucentPlate(
                 size = androidx.compose.ui.geometry.Size(size.width, 1f),
             )
         }
-        .border(1.dp, rim, shape)
+        // 上亮下暗的渐变描边：比一圈等亮度的线更像"一块有厚度的板"。
+        .border(
+            width = 1.5.dp,
+            brush = Brush.verticalGradient(
+                colors = listOf(
+                    rim.copy(alpha = (rim.alpha * 1.25f).coerceAtMost(1f)),
+                    rim.copy(alpha = (rim.alpha * 0.45f).coerceAtMost(1f)),
+                ),
+            ),
+            shape = shape,
+        )
 }
 
 /** 把 [other] 按 [amount] 叠到当前颜色上（保持当前 alpha 的"浓度"语义）。 */

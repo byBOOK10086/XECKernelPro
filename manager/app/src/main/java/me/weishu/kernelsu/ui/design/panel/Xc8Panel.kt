@@ -121,6 +121,8 @@ fun Xc8Row(
     // 半透明档里行不再自己铺底：面板的玻璃板已经提供了体积，行再叠一层同色
     // 半透明只会把行变成比面板更实的一块块色斑（也就是"看着很空又很乱"的来源）。
     val rowIdle = if (Xc.surfaceAlpha < 0.999f) Color.Transparent else Xc.surface
+    // 板面变实之后，行与行之间需要一条真正看得见的分隔线，否则分组又散了。
+    val rowDivider = if (Xc.surfaceAlpha < 0.999f) rim.copy(alpha = 0.55f) else rim
     val background by animateColorAsState(
         targetValue = if (pressed && clickable) Xc.surfaceMuted else rowIdle,
         animationSpec = tween(Xc8Motion.press),
@@ -144,7 +146,7 @@ fun Xc8Row(
             .background(background)
             .drawBehind {
                 drawLine(
-                    color = rim,
+                    color = rowDivider,
                     start = Offset(0f, 0f),
                     end = Offset(size.width, 0f),
                     strokeWidth = 1.dp.toPx(),

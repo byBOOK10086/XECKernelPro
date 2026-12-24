@@ -11,20 +11,20 @@ import androidx.compose.ui.graphics.Color
  * 「组件透明 / 背景板透明度」拉到底（0）时的**遮罩浓度**：组件不再是"只剩文字"，
  * 而是一层薄纱，壁纸/背景从组件里透出来（参考形式：半透明卡片 + 一圈亮边）。
  */
-private const val TransparentMaskAlpha = 0.34f
+private const val TransparentMaskAlpha = 0.62f
 
 /**
  * 页面背后**什么都没有**（没设壁纸 / 全局背景）时的遮罩浓度下限。
  *
- * 透明的意义是"透出后面的东西"；后面只有纸色时，把面板降到 34% 只会让整页糊成
- * 一片、边界消失 —— 这正是"看着很空"的来源。所以没有背景可透时把下限抬到 0.62，
- * 保留一点透感但板面仍然成立。
+ * 透明的意义是"透出后面的东西"；后面只有纸色时，把面板降下去只会让整页糊成
+ * 一片、边界消失 —— 这正是"看着很空"的来源。所以没有背景可透时把下限抬到 0.86，
+ * 基本就是实板，只留一点点透感。
  */
-private const val TransparentMaskAlphaNoBackdrop = 0.62f
+private const val TransparentMaskAlphaNoBackdrop = 0.86f
 
 /** 遮罩档亮边的浓度：浅色档更亮，深色档收一档，避免描边发灰。 */
-private const val TransparentMaskRimLight = 0.50f
-private const val TransparentMaskRimDark = 0.26f
+private const val TransparentMaskRimLight = 0.72f
+private const val TransparentMaskRimDark = 0.36f
 
 private fun transparentMaskRim(isDark: Boolean): Color =
     Color.White.copy(alpha = if (isDark) TransparentMaskRimDark else TransparentMaskRimLight)
