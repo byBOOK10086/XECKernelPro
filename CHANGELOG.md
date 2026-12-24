@@ -4,6 +4,17 @@
 
 ---
 
+## v31486 · 2026-12-25 · TEE 引擎启动与 keybox 拉取修复
+
+针对「部分设备引擎起不来、一键修复后仍拉不到 keybox」的排查修复：
+
+- **装过上游 Oh My Keymint 模块的设备，内置引擎被自己的脚本劝退**：`yield_external_engines()` 的让位名单补上 `oh_my_keymint` / `ohmykeymint`（写 `disable` + 压制标记，关掉内置引擎时原样放回）；`stop_previous_run()` 的进程标记覆盖 `/data/adb/modules/` 下的旧引擎进程；内置 `tricky_store` 的 `service.sh` / `post-fs-data.sh` 不再因外部 OMY 模块而 stand down。
+- **一键修复 / 重启引擎的 keybox 步骤走错路径**：`TeeDiagnostics.refreshKeybox()` 从 `ta-enhanced keybox fetch`（只访问 GitHub 上游源，国内基本全失败）改为 `KeyboxCloudIssue.issueLatest(manual = true)`，与密钥池云端签发、WebUI、刷机后签发共用同一条链路（真实 boot gate + 国内镜像 + 本地链/根/有效期校验 + 原子写 carrier/OMK）。
+- **Magisk 残留导致 service 阶段跳过所有用户模块脚本**：`run_stage("service")` 的强制分支从 `has_magisk_installed()` 改为 `foreign_magisk_owns_modules()`，与 post-fs-data 口径一致；内核态设备上的 `/data/adb/magisk*` 残留不再让用户模块的 `service.sh` 整轮不执行。
+- **TA_enhanced 每轮开机删除 `module.prop` 触发整棵内置树重写**：不再在非 Magisk 环境删除 `$MODPATH/module.prop`，内置树安装戳校验恢复稳定。
+
+---
+
 ## v31485 · 2026-12-24 · 透明档覆盖补漏（第二层 UI / 统计条 / 主题商店 / 画布弹层）
 
 31484 之后又扫了一遍仍在透明档"平涂或干脆不透明"的容器，这一版补齐：

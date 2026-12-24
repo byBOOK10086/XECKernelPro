@@ -845,7 +845,16 @@ fn spawn_stage_script(script: &Path, module_id: &str, deadline: Instant) -> Resu
 /// 只有用户关掉内置引擎（`builtin tee off`）时才轮到外部。** 因此这里不再"发现外部
 /// 就让位"——那会造成两份同源引擎互相 stand down、谁都不跑（真机事故：内置树 stand
 /// down + 模块版也 stand down，keystore2 没人接管，bootloader 一直显示未锁定）。
-const EXTERNAL_ENGINE_DIRS: [&str; 2] = ["tricky_store", ".tricky_store"];
+///
+/// 2026-12-25：把上游 Oh My Keymint 模块（id `oh_my_keymint` / `ohmykeymint`）也纳入
+/// 让位名单。此前内置 `tricky_store/service.sh` 看到这两个目录仍会 stand down，而
+/// `yield_external_engines()` 不处理它们，于是装过上游模块的设备内置引擎永远起不来。
+const EXTERNAL_ENGINE_DIRS: [&str; 4] = [
+    "tricky_store",
+    ".tricky_store",
+    "oh_my_keymint",
+    "ohmykeymint",
+];
 
 /// 我们自己那份引擎副本在 `module.prop` 里留下的指纹。
 ///
@@ -961,14 +970,19 @@ pub fn release_external_engines() {
     }
 }
 
-/// 运行时目录里那条伪造证明链涉及的三个位置：内置树、引擎运行时、TA 增强。
+/// 运行时目录里那条伪造证明链涉及的位置：内置树、引擎运行时、TA 增强，以及
+/// `/data/adb/modules` 下可能仍在运行的第三方引擎模块（含上游 Oh My Keymint）。
 ///
-/// 收进程时只认"命令行里出现这三个路径之一"的进程，**绝不按进程名**：`supervisor`
-/// 和 `TEESimulator` 这种名字任何应用都可能撞上，按名杀就是误伤。
-const ENGINE_MARKERS: [&str; 3] = [
+/// 收进程时只认"命令行 / 可执行文件 / 工作目录里出现这些路径之一"的进程，**绝不按
+/// 进程名**：`supervisor` 和 `TEESimulator` 这种名字任何应用都可能撞上，按名杀就是误伤。
+const ENGINE_MARKERS: [&str; 7] = [
     "/data/adb/ksu/builtin",
     "/data/adb/tricky_store",
     "/data/adb/.xudc_secure/ta-enhanced",
+    "/data/adb/modules/tricky_store",
+    "/data/adb/modules/.tricky_store",
+    "/data/adb/modules/oh_my_keymint",
+    "/data/adb/modules/ohmykeymint",
 ];
 
 /// Kill everything the previous run of the bundled scripts left behind.

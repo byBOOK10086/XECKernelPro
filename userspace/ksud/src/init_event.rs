@@ -368,9 +368,14 @@ pub fn run_stage(stage: &str, wait: ScriptWait) {
     }
 
     // 「引擎强制拉起」：内置 TEE 引擎是纯用户态 ptrace 注入，不是内核模块，不属于
-    // "安全模式里不许加载模块"那条禁令；Magisk 残留也不该挡住它（内置引擎本来就会
-    // 让外部副本让位）。所以 service 阶段只要引擎开关是开的、载荷确定可执行，就在
-    // 闸门命中时也直接拉起 —— 不再要求 force-boot 标记先被点过。
+    // "安全模式里不许加载模块"那条禁令；真正由 Magisk 接管模块的挂载态设备也走这里
+    // （内置引擎本来就会让外部副本让位）。所以 service 阶段只要引擎开关是开的、载荷
+    // 确定可执行，就在安全模式 / 挂载态 Magisk 时直接拉起 —— 不再要求 force-boot 标记。
+    //
+    // 2026-12-25：这里只认 `foreign_magisk_owns_modules()`（挂载态 + 真 Magisk），
+    // 不再认 `has_magisk_installed()`。内核态设备上遗留的 `/data/adb/magisk*` 残留
+    // 过去会命中此分支并在拉起内置引擎后直接 return，导致所有用户模块的 service.sh
+    // 整轮被跳过（与 post-fs-data 的 31479 修复口径不一致）。
     //
     // 未命中闸门时走下面的正常路径（`builtin::exec_stage_script("service")`）；
     // 这里不能重复拉一次：`start_tee_engine` 会先停掉上一轮再起，紧接着的
@@ -378,7 +383,7 @@ pub fn run_stage(stage: &str, wait: ScriptWait) {
     if stage == "service"
         && crate::builtin::tee_engine_enabled()
         && crate::boot_gate::engines_allowed()
-        && (utils::has_magisk_installed() || utils::is_safe_mode())
+        && (utils::foreign_magisk_owns_modules() || utils::is_safe_mode())
     {
         match crate::builtin::engine_executable() {
             Ok(()) => {

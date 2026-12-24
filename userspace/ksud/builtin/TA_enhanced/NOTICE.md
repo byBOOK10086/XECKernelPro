@@ -121,7 +121,9 @@ vbhash 提取功能由源码构建的 ta-enhanced 守护进程（`rust/src/vbhas
      `ro./persist./sys.` 白名单前缀重新应用，其余前缀记 WARN 并忽略。
   6. `service.sh` 把 `module.prop` 同时复制到 `/data/adb/tricky_store/ta-enhanced/`：
      上游的版本显示 / status 上报 / WebUI 元数据读的是这个路径，只放我们自己的备份目录
-     会让版本号落到 crate 版本、状态任务拿不到元数据。
+     会让版本号落到 crate 版本、状态任务拿不到元数据。**2026-12-25**：不再在非 Magisk
+     环境删除 `$MODPATH/module.prop`（内置树在 `/data/adb/ksu/builtin` 不参与模块列表；
+     删除会让 ksud 安装戳校验每轮失败、每次开机重写整棵内置树）。
 
 - **2026-11-10（远程配置优先开关；2026-12-17 修正）**：`service.sh` 的唯一门控是
   `/data/adb/.xudc_secure/remote_priority_off`。文件**不存在**时（默认）

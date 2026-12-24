@@ -482,5 +482,49 @@ class TaKeyboxDefaultOffTests(unittest.TestCase):
         self.assertNotIn('no usable box in the bundled pool', feed)
 
 
+
+class TeeEngineStartupRegressionTests(unittest.TestCase):
+    """2026-12-25: the built-in engine must start even when an upstream Oh My
+    Keymint module is installed, and repair must pull keyboxes through the
+    manager cloud-issue path instead of ta-enhanced's GitHub fetch."""
+
+    def test_external_engine_dirs_include_upstream_omk(self):
+        source = (ROOT / 'userspace/ksud/src/builtin.rs').read_text(encoding='utf-8')
+        block = re.search(r'const EXTERNAL_ENGINE_DIRS: \[&str; \d+\] = \[(.*?)\];', source, re.S)
+        self.assertIsNotNone(block)
+        for name in ('"tricky_store"', '".tricky_store"', '"oh_my_keymint"', '"ohmykeymint"'):
+            self.assertIn(name, block.group(1))
+        markers = re.search(r'const ENGINE_MARKERS: \[&str; \d+\] = \[(.*?)\];', source, re.S)
+        self.assertIsNotNone(markers)
+        for path in ('/data/adb/modules/oh_my_keymint', '/data/adb/modules/ohmykeymint'):
+            self.assertIn(path, markers.group(1))
+
+    def test_builtin_tricky_store_scripts_never_stand_down(self):
+        service = (CARRIER / 'service.sh').read_text(encoding='utf-8')
+        fn = service[service.index('external_engine_active() {'):service.index('mkdir -p "$RUNTIME" || exit 1')]
+        builtin_branch = fn[fn.index('if [ "$SELF_DIR" = "$BUILTIN_DIR" ]; then'):]
+        head = builtin_branch[:builtin_branch.index('[ -f "$BUILTIN_DIR/module.prop" ]')]
+        self.assertIn('return 1', head)
+        self.assertNotIn('oh_my_keymint', head)
+        post = (CARRIER / 'post-fs-data.sh').read_text(encoding='utf-8')
+        self.assertIn('[ "$self" = "$BUILTIN_DIR" ] && return 1', post)
+
+    def test_ta_service_keeps_module_prop(self):
+        service = (TA / 'service.sh').read_text(encoding='utf-8')
+        self.assertNotIn('rm -f "$MODPATH/module.prop"', service)
+
+    def test_service_stage_magisk_gate_matches_post_fs_data(self):
+        source = (ROOT / 'userspace/ksud/src/init_event.rs').read_text(encoding='utf-8')
+        stage = source[source.index('pub fn run_stage('):source.index('pub fn on_services()')]
+        self.assertIn('utils::foreign_magisk_owns_modules() || utils::is_safe_mode()', stage)
+        self.assertNotIn('utils::has_magisk_installed() || utils::is_safe_mode()', stage)
+
+    def test_repair_keybox_uses_manager_cloud_issue_not_github_fetch(self):
+        source = (ROOT / 'manager/app/src/main/java/me/weishu/kernelsu/ui/screen/settings/TeeDiagnostics.kt').read_text(encoding='utf-8')
+        fn = source[source.index('suspend fun refreshKeybox()'):][:1600]
+        self.assertIn('KeyboxCloudIssue.issueLatest(ksuApp, manual = true)', fn)
+        self.assertNotIn('keybox fetch', fn)
+
+
 if __name__ == '__main__':
     unittest.main(verbosity=2)

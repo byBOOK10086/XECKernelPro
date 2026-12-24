@@ -4,7 +4,10 @@ import android.content.Context
 import com.topjohnwu.superuser.Shell
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import me.weishu.kernelsu.R
+import me.weishu.kernelsu.ksuApp
 import me.weishu.kernelsu.ui.screen.tools.KeyboxPoolRepository
+import me.weishu.kernelsu.ui.util.KeyboxCloudIssue
 import me.weishu.kernelsu.ui.util.TeeEngineHealth
 import me.weishu.kernelsu.ui.util.awaitRootShell
 import me.weishu.kernelsu.ui.util.getKsuDaemonPath
@@ -659,22 +662,31 @@ object TeeDiagnostics {
 
     private fun value(lines: List<String>, key: String): String? =
         lines.firstOrNull { it.startsWith("$key=") }?.substringAfter('=')
-    /** 让守护进程拉一次 keybox（它自己带镜像/校验/信任锚判定），成功后再重启引擎。 */
+    /**
+     * 让管理器拉一次 keybox（国内镜像 + 本地链/根/有效期校验 + 写 carrier/OMK）。
+     *
+     * 以前这里执行 `ta-enhanced keybox fetch`：它只访问 Yurikey/上游 GitHub 源，
+     * 先 ping api.github.com，再联网查 Google 吊销，国内网络基本全失败；而且
+     * `keybox.enabled` 默认关闭，失败时还可能把已有箱子报成成功。现在统一走
+     * [KeyboxCloudIssue.issueLatest]，与密钥池「云端签发」、WebUI、刷机后签发同一条
+     * 已验证的写入链（真实 boot gate + 第一方镜像 + 本地校验 + 原子写）。
+     */
     suspend fun refreshKeybox(): Result<String> = withContext(Dispatchers.IO) {
-        val shell = awaitRootShell()
-        if (!shell.isRoot) return@withContext Result.failure(IllegalStateException("没有 root"))
-        val command = KeyboxPoolRepository.taResolveShell() +
-            "if [ -z \"\$tool\" ]; then echo 'ta-missing'; exit 1; fi\n" +
-            "timeout 20 \"\$tool\" keybox fetch 2>&1"
-        val result = runCatching { shell.newJob().add(command).to(ArrayList<String>(), ArrayList<String>()).exec() }
-            .getOrElse { return@withContext Result.failure(it) }
-        val text = result.out.joinToString(" ").trim()
-        if (result.isSuccess) {
-            // 换箱成功：证明链可能随 keybox 变化，必须让下一次刷新重新挑战（L-3）。
-            TeeAttestation.clear()
-            Result.success(text.ifEmpty { "已拉取" })
-        } else {
-            Result.failure(IllegalStateException(text.ifEmpty { "拉取失败（可能是网络）" }))
+        when (val result = KeyboxCloudIssue.issueLatest(ksuApp, manual = true)) {
+            is KeyboxCloudIssue.Result.Installed -> {
+                // 换箱成功：证明链可能随 keybox 变化，必须让下一次刷新重新挑战（L-3）。
+                TeeAttestation.clear()
+                Result.success(
+                    "已签发并写入，有效期至 ${formatTime(result.expiresAt)}（${result.keyCount} 个密钥）",
+                )
+            }
+            KeyboxCloudIssue.Result.Latest -> Result.success("云端已是最新箱子，无需更换")
+            is KeyboxCloudIssue.Result.Skipped ->
+                Result.failure(IllegalStateException(ksuApp.getString(result.skip.label)))
+            is KeyboxCloudIssue.Result.FeedBlocked ->
+                Result.failure(IllegalStateException(ksuApp.getString(result.reason.label)))
+            is KeyboxCloudIssue.Result.Failed ->
+                Result.failure(IllegalStateException("拉取失败：${result.reason.ifEmpty { "未知错误" }}"))
         }
     }
 

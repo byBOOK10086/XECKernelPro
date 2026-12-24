@@ -65,6 +65,10 @@
    `execute/map/read` 与目录检索（我们的引擎树不是 `system_file`）。
 5. **2026-11-13 module.prop**：`name` 保持中性的「系统密钥组件」（许可证命名条款要求），
    `author` 补上 James Clef；`versionCode` 提到 700 以触发老设备重新落盘。
+6. **2026-12-25 内置优先**：`service.sh` / `post-fs-data.sh` 不再因外部
+   `oh_my_keymint` / `ohmykeymint` 模块而 stand down；外部模块由 ksud
+   `yield_external_engines()` 统一压制（`disable` + `.xudc_suppressed_by_builtin`），
+   `stop_previous_run()` 的进程标记也覆盖 `/data/adb/modules/` 下的旧引擎进程。
 
 历史修改（旧引擎时期）见 git 历史中的本文件。
 

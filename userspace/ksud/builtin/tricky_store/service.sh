@@ -94,9 +94,9 @@ BUILTIN_DIR=/data/adb/ksu/builtin/tricky_store
 # 那版"谁看见谁都退"的互让——真机上内置树和模块版互相 stand down，结果 keystore2
 # 谁都没接管，bootloader 一直显示未锁定。
 #
-# 2026-11-13：引擎换成 Oh My Keymint 后，用户仍可能另装上游 `oh_my_keymint` 模块；
-# 两套注入会同时抢 keystore2，所以内置树对**真正的上游引擎模块**让位，但对自己那份
-# `/data/adb/modules/tricky_store` 副本仍然不让（那条是 11-11 裁定要压制的对象）。
+# 2026-12-25：内置树不再对上游 Oh My Keymint 模块让位。让位由 ksud 的
+# `yield_external_engines()` 统一完成（写 disable + .xudc_suppressed_by_builtin），
+# 内置树只认自己是唯一引擎；否则装过上游模块的设备会两边都 stand down。
 active_module_dir() {
     local dir="$1"
     [ "$dir" = "$SELF_DIR" ] && return 1
@@ -109,9 +109,6 @@ active_module_dir() {
 external_engine_active() {
     local dir
     if [ "$SELF_DIR" = "$BUILTIN_DIR" ]; then
-        for dir in /data/adb/modules/oh_my_keymint /data/adb/modules/ohmykeymint; do
-            active_module_dir "$dir" && return 0
-        done
         return 1
     fi
     [ -f "$BUILTIN_DIR/module.prop" ] && return 0

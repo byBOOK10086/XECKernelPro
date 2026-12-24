@@ -20,9 +20,13 @@ log_line() {
 }
 
 # 外部同名模块存在时让路（与 service.sh 的判定保持一致）。
+# 2026-12-25：内置树自己永远不让位；上游 Oh My Keymint 模块由 ksud 的
+# `yield_external_engines()` 在安装/启动时压制（disable + 标记文件）。
+BUILTIN_DIR=/data/adb/ksu/builtin/tricky_store
 external_engine_active() {
     local dir self
     self="${MODPATH%/}"
+    [ "$self" = "$BUILTIN_DIR" ] && return 1
     for dir in /data/adb/modules/oh_my_keymint \
                /data/adb/modules/ohmykeymint; do
         [ "$dir" = "$self" ] && continue
