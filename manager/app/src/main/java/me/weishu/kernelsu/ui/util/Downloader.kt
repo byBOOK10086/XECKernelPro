@@ -4,10 +4,12 @@ import android.content.Context
 import android.net.Uri
 import java.io.File
 import java.security.MessageDigest
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.onEach
 import me.weishu.kernelsu.ksuApp
 import me.weishu.kernelsu.ui.util.module.LatestVersionInfo
+import okhttp3.OkHttpClient
 import okhttp3.Request
 
 /** 64 位小写十六进制 SHA-256 的语法校验；不合法返回 null。 */
@@ -102,6 +104,37 @@ private const val SITE_VERSION_URL = "http://42.193.123.248:5244/d/apk/version.j
 /** APK 资产名末尾的版本号；改名的旧包（`.apk.bak`）因此不会被当成可下载版本。 */
 private val APK_VERSION = Regex("_(\\d+)(?:-release|-debug)?\\.apk$")
 
+/**
+ * 版本检查的进程内 TTL 缓存：首页每次刷新（进入/恢复/root 就绪/下拉）都会调用
+ * [checkNewVersion]，以前每次都同步打站点 + GitHub 两路网络，网络慢时首页一直转圈。
+ * 现在首页把版本检查放后台，普通刷新命中缓存，手动刷新用 `force = true` 绕过。
+ */
+private const val VERSION_CACHE_TTL_MS = 5 * 60 * 1000L
+private const val VERSION_FAILURE_TTL_MS = 60 * 1000L
+private const val VERSION_CONNECT_TIMEOUT_SECONDS = 3L
+private const val VERSION_READ_TIMEOUT_SECONDS = 4L
+private const val VERSION_CALL_TIMEOUT_SECONDS = 6L
+
+private val versionCheckLock = Any()
+
+@Volatile
+private var cachedVersion: LatestVersionInfo? = null
+
+@Volatile
+private var cachedVersionAt = 0L
+
+/**
+ * 更新检查专用客户端：继承全局缓存/拦截器，但带硬超时。
+ * 不能改全局 `okhttpClient` 的超时——文件下载、模块仓库等长任务共用它。
+ */
+private val versionCheckClient: OkHttpClient by lazy {
+    ksuApp.okhttpClient.newBuilder()
+        .connectTimeout(VERSION_CONNECT_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+        .readTimeout(VERSION_READ_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+        .callTimeout(VERSION_CALL_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+        .build()
+}
+
 private fun checkNewVersionFromSite(): LatestVersionInfo {
     // 2026-11-08：请求里带时间戳。
     // 原因：`KernelSUApplication` 给 okhttpClient 配了 10MB 磁盘缓存，而 OpenList 的
@@ -109,7 +142,7 @@ private fun checkNewVersionFromSite(): LatestVersionInfo {
     // 启发式新鲜度直接吃本地缓存，读到上一版 version.json —— 表现就是"服务端已经写成
     // 31411，用户还是收不到更新提示"。加一个每次都不同的查询串把缓存按死。
     val url = "$SITE_VERSION_URL?t=${System.currentTimeMillis()}"
-    ksuApp.okhttpClient.newCall(Request.Builder().url(url).build()).execute()
+    versionCheckClient.newCall(Request.Builder().url(url).build()).execute()
         .use { response ->
             if (!response.isSuccessful) return LatestVersionInfo()
             return parseSiteVersionJson(response.body.string())
@@ -145,7 +178,32 @@ internal fun parseSiteVersionJson(body: String): LatestVersionInfo {
  * 明明 GitHub Release 已经发了新包，"检查更新"却说已是最新。2026-11-09 审计把这条
  * 定为 P1：更新提示不能依赖"两个源恰好同步"，只能按数值裁决。
  */
-fun checkNewVersion(): LatestVersionInfo {
+fun checkNewVersion(force: Boolean = false): LatestVersionInfo {
+    if (!force) {
+        val cached = cachedVersion
+        if (cached != null) {
+            val ttl = if (cached.versionCode > 0) VERSION_CACHE_TTL_MS else VERSION_FAILURE_TTL_MS
+            val age = System.currentTimeMillis() - cachedVersionAt
+            if (age in 0 until ttl) return cached
+        }
+    }
+    return synchronized(versionCheckLock) {
+        if (!force) {
+            val cached = cachedVersion
+            if (cached != null) {
+                val ttl = if (cached.versionCode > 0) VERSION_CACHE_TTL_MS else VERSION_FAILURE_TTL_MS
+                val age = System.currentTimeMillis() - cachedVersionAt
+                if (age in 0 until ttl) return cached
+            }
+        }
+        fetchLatestVersion().also {
+            cachedVersion = it
+            cachedVersionAt = System.currentTimeMillis()
+        }
+    }
+}
+
+private fun fetchLatestVersion(): LatestVersionInfo {
     if (!isNetworkAvailable(ksuApp)) return LatestVersionInfo()
     val fromSite = runCatching { checkNewVersionFromSite() }
         .getOrDefault(LatestVersionInfo())
@@ -185,7 +243,7 @@ private fun checkNewVersionFromGithub(): LatestVersionInfo {
     // default null value if failed
     val defaultValue = LatestVersionInfo()
     runCatching {
-        ksuApp.okhttpClient.newCall(Request.Builder().url(url).build()).execute()
+        versionCheckClient.newCall(Request.Builder().url(url).build()).execute()
             .use { response ->
                 if (!response.isSuccessful) {
                     return defaultValue
