@@ -432,7 +432,7 @@ jobs:
       - name: Restore payload cache
         # 载荷字节固定（每个都带 sha256 校验），命中就跳过 KPatch(≈5min) 与
         # Magisk(≈3min) 的下载 —— 2026-11-09 实测这两步占了 build-manager 一半时间。
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .cache/payload
           key: xec-payloads-kpatch-0.13.5-2-magisk-30.7-v1
@@ -1101,7 +1101,7 @@ jobs:
           python3 scripts/check_apk_secrets.py --apk "${APKS[@]}"
 
       - name: Publish GitHub Release
-        uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3
+        uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3
         with:
           tag_name: ${{ steps.tag.outputs.tag_name }}
           target_commitish: ${{ github.sha }}
