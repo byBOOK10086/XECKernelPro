@@ -4,6 +4,16 @@
 
 ---
 
+## v31490 · 2026-12-26 · 打开应用不再自动显示刷新转圈
+
+针对「刚打开应用还是会有刷新」的残留：`HomeViewModel.refresh()` 原来不管谁触发都先把
+`isRefreshing` 置 true —— init、rootReady、probeSettled、首次进入首页、回前台这些
+自动刷新都会让顶栏转圈/下拉刷新条出现。现在只有用户主动下拉或点刷新才 `showIndicator = true`，
+自动刷新一律静默在后台做；`isRefreshing` 在状态更新时保留当前值，不再被 `baseState.copy`
+提前打回 false。
+
+---
+
 ## v31489 · 2026-12-26 · 首页 root 探测合并为一次 shell 往返
 
 继续压缩冷启动首页的等待时间：

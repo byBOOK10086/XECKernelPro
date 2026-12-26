@@ -75,6 +75,7 @@ class HomeViewModel(
     private var teeCheckFresh = false
     private var versionJob: Job? = null
     private var versionCheckPending = false
+    private var indicatorRequested = false
 
     init {
         // 首帧只是"占位"，真正的状态靠这一轮拿到（在 IO 线程上）。
@@ -126,10 +127,18 @@ class HomeViewModel(
     fun refresh(
         forceVersionCheck: Boolean = false,
         forceTee: Boolean = false,
+        showIndicator: Boolean = false,
     ) {
         // 2026-11-09：首页、工具箱、下拉刷新、顶栏刷新会同时打进来；以前每次调用都
         // 新开一个协程，几条探测（root shell / 更新检查）并发跑会互相覆盖状态流。
         // 这里做**重入合并**：已经有一轮在跑就忽略新请求 —— 一轮跑完状态一定比旧的新。
+        //
+        // 2026-12-26：只有用户主动下拉/点刷新才显示转圈。init / rootReady / probeSettled /
+        // 首次进入 / 回前台这些自动刷新都在后台静默进行，否则一打开就满屏「加载中」。
+        if (showIndicator) {
+            indicatorRequested = true
+            _uiState.update { it.copy(isRefreshing = true) }
+        }
         if (forceVersionCheck) versionCheckPending = true
         if (forceTee) {
             teeCheckFresh = true
@@ -140,7 +149,6 @@ class HomeViewModel(
             return
         }
         refreshJob = viewModelScope.launch {
-            _uiState.update { it.copy(isRefreshing = true) }
             try {
                 val baseState = withContext(Dispatchers.IO) { buildState() }
                 // 先落基础状态并立刻收起刷新指示器：TEE 体检（keybox 校验最长 8s + 硬件
@@ -148,7 +156,9 @@ class HomeViewModel(
                 // 旧实现等完全部结果才 update，冷启动会一直卡在「加载中」。
                 _uiState.update { current ->
                     baseState.copy(
-                        isRefreshing = false,
+                        // 用户主动刷新的转圈保持到这一轮结束（finally 里清掉）；
+                        // 自动刷新则始终保持 false。
+                        isRefreshing = current.isRefreshing,
                         // buildState 每次都会重置版本信息；保留当前值，避免更新卡在
                         // 后台复查期间闪没。
                         latestVersionInfo = current.latestVersionInfo,
@@ -166,7 +176,10 @@ class HomeViewModel(
                 refreshJob = null
                 if (refreshPending && isActive) {
                     refreshPending = false
+                    if (indicatorRequested) _uiState.update { it.copy(isRefreshing = true) }
                     refresh()
+                } else {
+                    indicatorRequested = false
                 }
             }
         }
