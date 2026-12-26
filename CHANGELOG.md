@@ -4,6 +4,16 @@
 
 ---
 
+## v31489 · 2026-12-26 · 首页 root 探测合并为一次 shell 往返
+
+继续压缩冷启动首页的等待时间：
+
+- `HomeViewModel.buildState()` 里原本顺序执行 4 条 root shell 命令（守护组件存在性、`susfs version`、`susfs variant`、`getenforce`），每条都要等 shell 队头；现在合并成一个脚本、**一次往返**取回全部事实。
+- `getenforce` 在脚本内加 `timeout 3` 兜底；脚本整体失败时仍回退到逐条探测/Unknown，不会把“读不到”误报成正常。
+- `scripts/test_startup_perf.py` 增加守卫，防止 root 侧探测再被拆回多条 shell 命令。
+
+---
+
 ## v31488 · 2026-12-26 · 移除提权控制台
 
 提权控制台（GhostLock 一键提权 / 手动 profile / Bootloader 解锁卡片）整屏下线：
