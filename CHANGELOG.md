@@ -4,6 +4,19 @@
 
 ---
 
+## v31491 · 2026-12-26 · 修复 v31489 合并 root 探测导致的「守护组件缺失」误报
+
+v31489 把 root 侧 4 条探测合并成一个 shell 脚本，但用了 `ShellUtils.fastCmd`——libsu 的
+该 API **只返回输出的最后一行**，`XDAEMON` / `XSUSFS` / `XVARIANT` 全被丢掉，
+`probeRootDetails()` 返回 null：首页误报「守护组件缺失（/data/adb/xudc）：内置模块不会
+生效，请重新安装完整包并重启」，同时 SUSFS 显示「未检测到」。
+
+- `probeRootDetails()` 改为 `shell.newJob().add(script).to(ArrayList<String>(), null).exec().out`
+  读取完整行列表，再解析四个 `X*=` 标记；恢复 v31489 之前的守护组件 / SUSFS 判定。
+- `scripts/test_startup_perf.py` 增加守卫：root 探测不得再用 `fastCmd(shell, script)`。
+
+---
+
 ## v31490 · 2026-12-26 · 打开应用不再自动显示刷新转圈
 
 针对「刚打开应用还是会有刷新」的残留：`HomeViewModel.refresh()` 原来不管谁触发都先把

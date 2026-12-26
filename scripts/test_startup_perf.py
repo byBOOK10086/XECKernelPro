@@ -50,6 +50,9 @@ class StartupCriticalPathTests(unittest.TestCase):
         probe = source[source.index('private fun probeRootDetails'):]
         for marker in ('XDAEMON', 'XSUSFS', 'XVARIANT', 'XSELINUX', 'timeout 3 getenforce'):
             self.assertIn(marker, probe)
+        # fastCmd 只返回最后一行：多行 root 探测必须读 Job 的完整 out 列表。
+        self.assertNotIn('ShellUtils.fastCmd(shell, script)', probe)
+        self.assertIn('newJob().add(script)', probe)
 
     def test_version_check_has_hard_timeout_and_cache(self):
         source = read('ui/util/Downloader.kt')

@@ -45,6 +45,7 @@ import me.weishu.kernelsu.ui.util.KsuCli
 import me.weishu.kernelsu.ui.util.module.LatestVersionInfo
 import me.weishu.kernelsu.ui.util.resolveDeviceName
 import me.weishu.kernelsu.ui.util.rootAvailable
+import java.util.ArrayList
 
 class HomeViewModel(
     private val settingsRepo: SettingsRepository = SettingsRepositoryImpl()
@@ -419,7 +420,11 @@ class HomeViewModel(
             append("echo \"XVARIANT=${d}VA\"; ")
             append("S=${d}(timeout 3 getenforce 2>/dev/null); [ -z \"${d}S\" ] && S=Unknown; echo \"XSELINUX=${d}S\"")
         }
-        val values = ShellUtils.fastCmd(shell, script).lineSequence()
+        // 不能用 ShellUtils.fastCmd：它只返回**最后一行**（libsu 的契约），会把
+        // 前面的 XDAEMON / XSUSFS / XVARIANT 全丢掉，首页就误报「守护组件缺失」、
+        // SUSFS 未检测到。直接读 Job 的完整 out 行列表。
+        val out = shell.newJob().add(script).to(ArrayList<String>(), null).exec().out
+        val values = out.asSequence()
             .mapNotNull { line ->
                 val idx = line.indexOf('=')
                 if (idx <= 0) null else line.substring(0, idx) to line.substring(idx + 1).trim()
