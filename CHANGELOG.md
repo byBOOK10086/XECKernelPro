@@ -4,6 +4,22 @@
 
 ---
 
+## v31493 · 2026-12-27 · 将 OMK / boot_gate 修复并入普通版更新
+
+`31491-Max特别版` 是按原包改名发布的 v31491，不含 v31492 的修复，且 `versionCode`
+同为 31491，普通版用户收不到更新。本版把 v31492 的三项修复原样并入普通版：
+
+- `boot_gate::capture()` 在属性三元组像 locked 时回退读取原始 `/proc/bootconfig` 与
+  `/proc/cmdline`，只对 `flash.locked=0 + verifiedbootstate=orange|red` 翻案，真锁仍 locked。
+- 管理器自愈不再被旧 `.boot_gate` 的 KeyboxGate UNKNOWN 拦住；实际启动仍由 `xudc` 的
+  Rust boot_gate 把关。
+- `TeeEngineHealth` 读取 target.txt 中的管理器注入状态；未注入时不再把真实 TEE 证明
+  当成 OMK 失败，已注入时仍做完整证明校验。
+
+`versionCode` 31493 高于普通版 31491 与已撤包的 31492，普通版可直接在管理器内收到更新。
+
+---
+
 ## v31492 · 2026-12-27 · 修复解锁设备被误判 locked 导致 OMK 不启动、OMK 误报异常
 
 两处 OMK 可用性问题：
