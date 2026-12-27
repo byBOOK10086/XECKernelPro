@@ -19,6 +19,10 @@
   现在读取 target.txt 里的管理器注入状态：未注入时不再用真实 TEE 证明判定 OMK 失败，
   只按引擎树 / keymint 进程 / keystore2 注入 / keybox / 检测器路由 / OMK 文件一致性判定；
   真被 OMK 注入时仍保留现场证明校验。
+- **管理器自愈不再被更严格的 KeyboxGate 拦住**：`TeeEngineStartup` 去掉了 KeyboxGate
+  的启动前检查（旧版 `.boot_gate` 缺少 raw triple 时 KeyboxGate 会判 UNKNOWN，导致
+  引擎没跑时管理器也不修复）；真正的启动闸门仍由 `xudc builtin start` 的 Rust boot_gate
+  把关，keybox 写入路径继续使用 KeyboxGate。
 
 ---
 
