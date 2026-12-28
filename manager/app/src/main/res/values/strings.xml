@@ -265,6 +265,7 @@ XEC Project Team
     <string name="settings_module_check_update">Check for module updates</string>
     <string name="grant_root_failed">Failed to grant Root!</string>
     <string name="home_daemon_missing">Daemon missing (/data/adb/xudc): built-in modules will not work. Reinstall the full package and reboot</string>
+    <string name="home_daemon_unknown">Could not read daemon status. Root access or the probe may be unavailable. Tap to retry.</string>
     <string name="home_susfs_status">SUSFS</string>
     <string name="home_susfs_unsupported">SUSFS did not respond</string>
     <string name="home_susfs_not_detected">Not detected</string>

@@ -339,6 +339,14 @@ fun HomePagerMiuix(
                     if (state.showDaemonMissingWarning) {
                         WarningCard(stringResource(id = R.string.home_daemon_missing), block = warningBlock)
                     }
+                    if (state.showDaemonUnknownWarning) {
+                        WarningCard(
+                            message = stringResource(R.string.home_daemon_unknown),
+                            level = WarningLevel.Notice,
+                            onClick = actions.onRefresh,
+                            block = warningBlock,
+                        )
+                    }
 
                     if (canvas == null) {
                         // Preserve the built-in layout exactly when no custom draft is active.
@@ -350,7 +358,9 @@ fun HomePagerMiuix(
                             onJailbreak = onJailbreak,
                         )
 
-                        if (state.checkUpdateEnabled) UpdateCard(state = state, actions = actions)
+                        // The preference disables automatic requests. A result from an explicit
+                        // manual refresh remains visible so the switch does not hide user action.
+                        UpdateCard(state = state, actions = actions)
                         DeviceSection(state = state, onRefresh = actions.onRefresh)
 
                         Xc8SectionLabel(text = stringResource(R.string.home8_section_security))
@@ -380,7 +390,7 @@ fun HomePagerMiuix(
                                 onOpenModules = onOpenModules,
                             )
                         }
-                        if (state.checkUpdateEnabled) UpdateCard(state = state, actions = actions)
+                        UpdateCard(state = state, actions = actions)
                         CompositionLocalProvider(LocalXcGlass provides LocalXcGlass.current.copy(surfaceAlpha = 0f)) {
                             HomeCanvasLayout(canvas) { widget, itemModifier ->
                                 key(widget.id) {

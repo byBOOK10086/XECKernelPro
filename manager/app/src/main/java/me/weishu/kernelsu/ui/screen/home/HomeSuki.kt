@@ -16,12 +16,14 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.DeveloperBoard
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.FilterList
 import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Smartphone
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -44,6 +46,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import me.weishu.kernelsu.ui.component.rebootlistpopup.RebootListPopupMiuix
+import me.weishu.kernelsu.ui.component.dialog.rememberConfirmDialog
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.Dispatchers
@@ -133,7 +136,6 @@ fun HomePagerSuki(
         moduleTotal = if (moduleState.hasLoaded) moduleState.modules.size else null,
         moduleEnabled = if (moduleState.hasLoaded) moduleState.modules.count { it.enabled } else null,
     )
-
     SukiPageScaffold(
         bottomPadding = bottomInnerPadding,
         modifier = modifier,
@@ -203,6 +205,22 @@ fun HomePagerSuki(
                             tone = SukiTone.Danger,
                         )
                     }
+                    if (state.showDaemonUnknownWarning) {
+                        SukiWarning(
+                            text = stringResource(R.string.home_daemon_unknown),
+                            tone = SukiTone.Neutral,
+                            onClick = actions.onRefresh,
+                        )
+                    }
+                }
+            }
+
+            if (state.hasUpdate) {
+                item {
+                    SukiUpdateCard(
+                        state = state,
+                        actions = actions,
+                    )
                 }
             }
 
@@ -330,6 +348,53 @@ fun HomePagerSuki(
 
     if (showSelinuxGuard) {
         SelinuxGuardDialog(onDismiss = { showSelinuxGuard = false })
+    }
+}
+
+@Composable
+private fun SukiUpdateCard(
+    state: HomeUiState,
+    actions: HomeActions,
+) {
+    val info = state.latestVersionInfo
+    val changelogTitle = stringResource(R.string.module_changelog)
+    val digestMissing = stringResource(R.string.home_update_sha256_missing)
+    val updateLabel = stringResource(R.string.module_update)
+    var pendingDownloadUrl by remember { mutableStateOf("") }
+    val updateDialog = rememberConfirmDialog(
+        onConfirm = {
+            pendingDownloadUrl.takeIf { it.isNotEmpty() }?.let { actions.onOpenUrl(it) }
+            pendingDownloadUrl = ""
+        },
+        onDismiss = { pendingDownloadUrl = "" },
+    )
+    SukiCard {
+        SukiRow(
+            title = stringResource(R.string.new_version_available, info.versionCode),
+            subtitle = stringResource(R.string.home_update_tap_hint),
+            value = stringResource(R.string.module_update),
+            leading = Icons.Rounded.SystemUpdate,
+            divider = false,
+            onClick = {
+                if (info.downloadUrl.isNotEmpty()) {
+                    pendingDownloadUrl = info.downloadUrl
+                    updateDialog.showConfirm(
+                        title = changelogTitle,
+                        content = info.changelog.ifEmpty { digestMissing },
+                        markdown = true,
+                        confirm = updateLabel,
+                    )
+                }
+            },
+        )
+        if (info.xunleiUrl.isNotEmpty()) {
+            SukiRow(
+                title = stringResource(R.string.home_update_xunlei, info.xunleiCode.ifEmpty { "-" }),
+                leading = Icons.Rounded.Download,
+                divider = false,
+                onClick = { actions.onOpenUrl(info.xunleiUrl) },
+            )
+        }
     }
 }
 

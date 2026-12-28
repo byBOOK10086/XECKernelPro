@@ -24,6 +24,7 @@ import me.weishu.kernelsu.data.repository.SettingsRepository
 import me.weishu.kernelsu.data.repository.SettingsRepositoryImpl
 import me.weishu.kernelsu.getKernelVersion
 import me.weishu.kernelsu.ksuApp
+import me.weishu.kernelsu.ui.screen.home.DaemonProbeStatus
 import me.weishu.kernelsu.ui.screen.home.HomeUiState
 import me.weishu.kernelsu.ui.screen.home.SystemInfo
 import me.weishu.kernelsu.ui.screen.home.XecScore
@@ -74,6 +75,7 @@ class HomeViewModel(
     private var teeCheckFresh = false
     private var versionJob: Job? = null
     private var versionCheckPending = false
+    private var explicitVersionCheckPending = false
     private var indicatorRequested = false
 
     init {
@@ -138,7 +140,10 @@ class HomeViewModel(
             indicatorRequested = true
             _uiState.update { it.copy(isRefreshing = true) }
         }
-        if (forceVersionCheck) versionCheckPending = true
+        if (forceVersionCheck) {
+            versionCheckPending = true
+            explicitVersionCheckPending = true
+        }
         if (forceTee) {
             teeCheckFresh = true
             teeCheckPending = true
@@ -168,7 +173,7 @@ class HomeViewModel(
                 }
                 publishWidgetState(_uiState.value)
                 scheduleTeeAssessment(baseState.isRootAvailable)
-                scheduleVersionCheck(force = versionCheckPending)
+                scheduleVersionCheck()
             } finally {
                 // 失败也要收指示器：宁可让用户看到"没刷出来"，也不要一直转圈。
                 _uiState.update { it.copy(isRefreshing = false) }
@@ -236,20 +241,33 @@ class HomeViewModel(
      * 版本/下载量检查放后台，带单次请求硬超时与 TTL 缓存（见 checkNewVersion）。
      * 刷新期间又来了新的强制检查请求时，当前这轮结束后补跑一轮。
      */
-    private fun scheduleVersionCheck(force: Boolean = false) {
-        if (force) versionCheckPending = true
+    private fun scheduleVersionCheck() {
         if (versionJob?.isActive == true) return
         versionJob = viewModelScope.launch {
             do {
                 val forceNow = versionCheckPending
+                val explicitNow = explicitVersionCheckPending
                 versionCheckPending = false
-                val latestVersionInfo = withContext(Dispatchers.IO) {
-                    runCatching { checkNewVersion(force = forceNow) }.getOrNull()
+                explicitVersionCheckPending = false
+                // The setting gates background checks. A user-triggered refresh remains
+                // an explicit request and is allowed even when automatic checks are off.
+                val latestVersionInfo = if (explicitNow || settingsRepo.checkUpdate) {
+                    withContext(Dispatchers.IO) {
+                        // Re-read the preference immediately before the request so disabling
+                        // the switch while a background job is queued cancels that request.
+                        if (explicitNow || settingsRepo.checkUpdate) {
+                            runCatching { checkNewVersion(force = forceNow) }.getOrNull()
+                        } else {
+                            null
+                        }
+                    }
+                } else {
+                    null
                 }
                 if (latestVersionInfo != null) {
                     _uiState.update { it.copy(latestVersionInfo = latestVersionInfo) }
                 }
-            } while (versionCheckPending)
+            } while (versionCheckPending || explicitVersionCheckPending)
         }
     }
 
@@ -336,7 +354,12 @@ class HomeViewModel(
         // 旧实现是 4 条独立命令（daemon + version + variant + getenforce），冷启动
         // 每条都要等 shell 队头，合计能把首页首次完整状态拖慢数秒。
         val rootDetails = if (deep && isRootAvailable) probeRootDetails() else null
-        val isDaemonPresent = rootDetails?.daemonPresent ?: false
+        val daemonProbeStatus = when {
+            !deep || !isRootAvailable -> DaemonProbeStatus.UNKNOWN
+            rootDetails == null -> DaemonProbeStatus.UNKNOWN
+            rootDetails.daemonPresent -> DaemonProbeStatus.PRESENT
+            else -> DaemonProbeStatus.MISSING
+        }
         val susfsVersion = rootDetails?.susfsVersion
         val susfsVariant = rootDetails?.susfsVariant
         val managerVersion = getManagerVersion(ksuApp)
@@ -367,7 +390,7 @@ class HomeViewModel(
             isSafeMode = Natives.isSafeMode,
             isLateLoadMode = Natives.isLateLoadMode,
             lateLoadSeen = lateLoadSeen,
-            isDaemonPresent = isDaemonPresent,
+            daemonProbeStatus = daemonProbeStatus,
             susfsVersion = susfsVersion,
             susfsVariant = susfsVariant,
             // TEE 健康由 refresh() 在完整探测后填入；buildState 不重复起第二次 shell。

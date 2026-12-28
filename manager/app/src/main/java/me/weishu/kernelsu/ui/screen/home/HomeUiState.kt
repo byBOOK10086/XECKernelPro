@@ -4,6 +4,13 @@ import androidx.compose.runtime.Immutable
 import me.weishu.kernelsu.KernelVersion
 import me.weishu.kernelsu.ui.util.module.LatestVersionInfo
 
+/** Result of the root-side daemon probe. Unknown means the probe could not establish either state. */
+enum class DaemonProbeStatus {
+    PRESENT,
+    MISSING,
+    UNKNOWN,
+}
+
 @Immutable
 data class HomeUiState(
     val kernelVersion: KernelVersion,
@@ -33,7 +40,7 @@ data class HomeUiState(
      * 显示成"未安装内核"。两者结合才能区分「越狱设备等待重新越狱」与「真没装」。
      */
     val lateLoadSeen: Boolean = false,
-    val isDaemonPresent: Boolean,
+    val daemonProbeStatus: DaemonProbeStatus,
     val susfsVersion: String?,
     val susfsVariant: String?,
     /**
@@ -105,7 +112,17 @@ data class HomeUiState(
     // 内核已加载但守护组件不在：内置模块的物化/provision 链条断在第一步，
     // 所有"内置了却没效果"的问题都是这个形态，必须显式暴露而不是静默失败。
     val showDaemonMissingWarning: Boolean
-        get() = ksuVersion != null && rootProbeSettled && !isDaemonPresent
+        get() = ksuVersion != null && isRootAvailable && rootProbeSettled &&
+            daemonProbeStatus == DaemonProbeStatus.MISSING
+
+    /** A failed/unfinished probe must not be presented as a missing installation. */
+    val showDaemonUnknownWarning: Boolean
+        get() = ksuVersion != null && isRootAvailable && rootProbeSettled &&
+            daemonProbeStatus == DaemonProbeStatus.UNKNOWN
+
+    /** Compatibility view for score cards and older callers. Unknown is deliberately not healthy. */
+    val isDaemonPresent: Boolean
+        get() = daemonProbeStatus == DaemonProbeStatus.PRESENT
 
     val showManagerPrBuildWarning: Boolean
         get() = isManager && isManagerPrBuild

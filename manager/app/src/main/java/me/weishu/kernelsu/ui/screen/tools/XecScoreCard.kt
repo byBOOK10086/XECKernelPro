@@ -28,6 +28,7 @@ import me.weishu.kernelsu.ui.design.motion.XcMotion
 import me.weishu.kernelsu.ui.design.panel.Xc8Panel
 import me.weishu.kernelsu.ui.design.token.Xc
 import me.weishu.kernelsu.ui.screen.home.HomeUiState
+import me.weishu.kernelsu.ui.screen.home.DaemonProbeStatus
 import me.weishu.kernelsu.ui.screen.home.XecScore
 import top.yukonga.miuix.kmp.basic.Text
 import kotlin.math.roundToInt
@@ -169,7 +170,11 @@ fun XecScoreCard(
                     )
                     ScoreMetric(
                         label = "守护进程",
-                        value = if (state.isDaemonPresent) "在线" else "离线",
+                        value = when (state.daemonProbeStatus) {
+                            DaemonProbeStatus.PRESENT -> "在线"
+                            DaemonProbeStatus.MISSING -> "离线"
+                            DaemonProbeStatus.UNKNOWN -> "未检测"
+                        },
                     )
                 }
             }

@@ -255,6 +255,7 @@ XEC 项目组
     <string name="settings_module_check_update">检查模块更新</string>
     <string name="grant_root_failed">获取 Root 失败！</string>
     <string name="home_daemon_missing">守护组件缺失（/data/adb/xudc）：内置模块不会生效，请重新安装完整包并重启</string>
+    <string name="home_daemon_unknown">暂时无法读取守护组件状态，可能是 Root 权限或探测超时。点击重试，不要先重装。</string>
     <string name="home_susfs_status">SUSFS</string>
     <string name="home_susfs_unsupported">内核未响应 SUSFS 检测</string>
     <string name="home_susfs_not_detected">未检测到</string>
