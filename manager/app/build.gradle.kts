@@ -248,7 +248,7 @@ base {
 
 dependencies {
     testImplementation("junit:junit:4.13.2")
-    testImplementation("org.robolectric:robolectric:4.16.1")
+    testImplementation("org.robolectric:robolectric:4.18.1")
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.core.splashscreen)
 
@@ -309,7 +309,7 @@ dependencies {
 
     // GhostLock profile pipeline (vendored under com.ghostlock.app.*): HOCON
     // parsing for the bundled kernel_profiles assets.
-    implementation("com.typesafe:config:1.4.3")
+    implementation("com.typesafe:config:1.4.10")
 }
 
 kotlin {
