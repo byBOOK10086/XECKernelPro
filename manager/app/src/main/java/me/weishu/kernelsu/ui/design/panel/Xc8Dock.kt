@@ -6,7 +6,9 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -16,6 +18,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Cottage
 import androidx.compose.material.icons.rounded.Extension
@@ -26,18 +29,21 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import me.weishu.kernelsu.ui.design.glass.xPlateIfTranslucent
 import me.weishu.kernelsu.R
+import me.weishu.kernelsu.ui.design.clear.xClearGlassLayer
 import me.weishu.kernelsu.ui.design.token.Xc
 import me.weishu.kernelsu.ui.design.token.XcEasing
+import me.weishu.kernelsu.ui.design.token.XcRadius
 import top.yukonga.miuix.kmp.basic.Icon
+import top.yukonga.miuix.kmp.blur.LayerBackdrop
 
 /** 一席的直径。 */
-private val DockSlot = 46.dp
+private val DockSlot = 50.dp
 
 /** 席间空隙。滑块位移量 = [DockSlot] + [DockGap]。 */
 private val DockGap = 6.dp
@@ -54,16 +60,12 @@ private val DockGap = 6.dp
  * 这一版三件一起改：
  *  * 填充 → `accent @ 14%`：还是"选中"，但落在纸色上是鼠尾草绿的一层薄雾，
  *    不再是贴上去的一块黑；
- *  * 形状 → 仍然 46dp 圆形（设计稿的圆是这一栏的特征，不改）；
+ *  * 形状 → 50dp 圆形，上下各留 6dp；
  *  * 运动 → 改成**一颗滑块在四席之间移动** + 图标颜色/缩放过渡。上一版是每格
  *    自己闪一下，眼睛看到的是一次跳变；单颗滑块移动才能读出"位置变了"。
  *
- * ## 为什么不做"液体玻璃"
- *
- * 仓库里那套玻璃底栏（`ui/component/FloatingBottomBar.kt`）已经不在这条渲染路径上
- * （`BottomBar()` 零调用），而且它依赖 backdrop 采样链，在没有模糊的设备上会退化成
- * 一坨脏色。这一栏保持"微透明实色 + 1px 描边"，与设计稿的克制方向一致。
- *
+ * 两种模式共用壁纸采样。贴底栏只圆上角，手势区与托盘连续。
+ * 设备不支持或关闭模糊时，保留原有的纸质底色。
  * 页面索引与 [me.weishu.kernelsu.ui.viewmodel.MainPagerConfig] 保持一致：
  * 0 设备 / 1 超级用户 / 2 模块 / 3 设置（检测已降级为二级页面）。
  */
@@ -85,6 +87,13 @@ fun Xc8Dock(
     fullFeatured: Boolean = true,
     /** true = 悬浮药丸；false = 贴底整宽栏（设置里的“悬浮底栏”开关）。 */
     floating: Boolean = true,
+    /**
+     * V3 柔雾托盘：壁纸采样源。`null` = 老样子（微透明实色 + 描边）。
+     *
+     * 只在首页给：底栏在 `MainActivity` 里被调用，拿不到首页那棵子树的 provider，
+     * 所以由调用点显式传入。
+     */
+    backdrop: LayerBackdrop? = null,
 ) {
     val items = listOf(
         DockItem(Icons.Rounded.Cottage, stringResource(R.string.home_section_device), 0),
@@ -95,9 +104,31 @@ fun Xc8Dock(
     val surface = Xc.colors.surface
     val rim = Xc.maskRim
     val accent = Xc.colors.accent
-    // 微透明：底色本身就是页面的纸色，透出一点点让托盘"浮"起来，
-    // 但不做 backdrop 模糊 —— 扁平面板一旦半透明到 70% 以下，文字会开始发虚。
     val trayAlpha = if (Xc.colors.isDark) 0.82f else 0.88f
+    val tray = when {
+        backdrop != null -> {
+            val shape = if (floating) Xc.shapes.pill else RoundedCornerShape(
+                topStart = XcRadius.bar, topEnd = XcRadius.bar,
+            )
+            Modifier.xClearGlassLayer(
+                backdrop = backdrop,
+                shape = shape,
+                tint = surface.copy(alpha = trayAlpha * Xc.surfaceAlpha),
+                blurRadius = 7.dp,
+                refraction = 12.dp,
+                rimColor = Color.White.copy(alpha = if (Xc.colors.isDark) 0.16f else 0.34f),
+                rim = true,
+                glassEnabled = true,
+                adaptive = true,
+                specular = 0.5f,
+            )
+        }
+        floating -> Modifier
+            .clip(Xc.shapes.pill)
+            .background(surface.copy(alpha = trayAlpha), Xc.shapes.pill)
+            .border(0.5.dp, rim.copy(alpha = 0.32f), Xc.shapes.pill)
+        else -> Modifier.background(surface.copy(alpha = trayAlpha))
+    }
 
     // 无 root 时 1/2 会被过滤掉；找不到就落到第一席，不能让它算成 -1
     // 把滑块顶到托盘外。
@@ -110,11 +141,8 @@ fun Xc8Dock(
         Row(
             modifier = modifier
                 .fillMaxWidth()
-                // 贴边底栏：透明档走玻璃板（全宽、只圆上角由调用点决定），不透明档照旧。
-                .xPlateIfTranslucent(androidx.compose.foundation.shape.RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp))
-                .then(
-                    if (Xc.surfaceAlpha < 0.999f) Modifier else Modifier.background(surface.copy(alpha = trayAlpha)),
-                )
+                .selectableGroup()
+                .then(tray)
                 .navigationBarsPadding()
                 .padding(vertical = 4.dp),
             horizontalArrangement = Arrangement.SpaceEvenly,
@@ -149,16 +177,8 @@ fun Xc8Dock(
     ) {
         Box(
             modifier = Modifier
-                .clip(Xc.shapes.pill)
-                .xPlateIfTranslucent(Xc.shapes.pill)
-            .then(
-                if (Xc.surfaceAlpha < 0.999f) {
-                    Modifier
-                } else {
-                    Modifier.background(surface.copy(alpha = trayAlpha), Xc.shapes.pill)
-                },
-            )
-                .border(1.dp, rim.copy(alpha = 0.75f), Xc.shapes.pill)
+                .selectableGroup()
+                .then(tray)
                 .padding(horizontal = 10.dp, vertical = 6.dp),
         ) {
             // 滑块与图标叠在同一个坐标系里：滑块按 pitch 平移，图标行位置固定，
@@ -217,7 +237,7 @@ private fun DockItemCell(
         modifier = Modifier
             .size(DockSlot)
             .clip(CircleShape)
-            .clickable(onClick = onClick),
+            .selectable(selected = selected, role = Role.Tab, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         Icon(

@@ -68,6 +68,7 @@ object XecScore {
         val rootOk = state.isRootAvailable && state.ksuVersion != null
         val selinuxOk = state.systemInfo.selinuxStatus == "Enforcing"
         val susfsOk = state.susfsVersion != null && state.susfsVersion != "unsupport"
+        // These 15 points describe engine health only, never a hardware trust verdict.
         val teeOk = state.teeHealthy == true
         val daemonOk = state.isDaemonPresent
         val lkmOk = state.ksuVersion != null && state.lkmMode == true

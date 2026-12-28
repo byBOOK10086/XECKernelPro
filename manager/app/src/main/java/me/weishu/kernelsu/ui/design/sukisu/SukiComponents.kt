@@ -33,6 +33,20 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.findRootCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import me.weishu.kernelsu.ui.design.clear.clearShaderUsable
+import top.yukonga.miuix.kmp.shader.isRuntimeShaderSupported
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -448,13 +462,24 @@ fun SukiNavBar(
     val backdrop = LocalWallpaperBackdrop.current
     val darkTheme = Suki.colors.bg.luminance() < 0.5f
     val barShape = RoundedCornerShape(Suki.shapes.nav)
-    // 墨色跟着这一层的主题档走（navBg / soft 是为不透明胶囊调的，透明玻璃上换一套）。
-    val ink = if (darkTheme) Color.White else Color(0xFF1C1F24)
-    val inkShadow = if (darkTheme) Color.Black.copy(alpha = 0.45f) else Color.White.copy(alpha = 0.6f)
-    val barTint = if (darkTheme) Color.Black.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.06f)
-    val barRim = if (darkTheme) Color.White.copy(alpha = 0.28f) else Color.White.copy(alpha = 0.62f)
+    val wallpaper = LocalDockWallpaper.current
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val shader = remember { isRuntimeShaderSupported() && clearShaderUsable }
+    var bounds by remember { mutableStateOf<DockBounds?>(null) }
+    val samples = key(wallpaper, bounds, tabs.size) {
+        val area = bounds
+        val colors by produceState<List<Color>>(emptyList()) {
+            if (wallpaper != null && area != null && !area.row.isEmpty) {
+                value = withContext(Dispatchers.Default) { wallpaper.sample(area, tabs.size) }
+            }
+        }
+        colors
+    }
+    val fallbackInk = if (darkTheme) Color.White else Color(0xFF1C1F24)
+    val barTint = if (darkTheme) Color.Black.copy(alpha = 0.26f) else Color.White.copy(alpha = 0.24f)
+    val barRim = Color.White.copy(alpha = if (darkTheme) 0.17f else 0.32f)
     val lensTint = if (darkTheme) Color.White.copy(alpha = 0.12f) else Color.White.copy(alpha = 0.10f)
-    val lensRim = if (darkTheme) Color.White.copy(alpha = 0.55f) else Color.White.copy(alpha = 0.90f)
+    val lensRim = Color.White.copy(alpha = if (darkTheme) 0.29f else 0.48f)
 
     Box(
         modifier = modifier
@@ -475,10 +500,10 @@ fun SukiNavBar(
             shape = barShape,
             tint = barTint,
             blurRadius = 3.dp,
-            refraction = 24.dp,
+            refraction = 12.dp,
             rimColor = barRim,
             adaptive = true,
-            specular = 1f,
+            specular = 0.52f,
         ) {
             BoxWithConstraints(modifier = Modifier.fillMaxSize().padding(6.dp)) {
                 val slotWidth = maxWidth / tabs.size
@@ -496,7 +521,7 @@ fun SukiNavBar(
                     label = "sukiNavIndicator",
                 )
                 // 还在路上就横向拉伸：差得越远越宽，落位时收圆。
-                val stretch = 1f + (abs(selectedIndex - position) * 0.32f).coerceAtMost(0.30f)
+                val stretch = 1f + (abs(selectedIndex - position) * 0.20f).coerceAtMost(0.17f)
                 val lensWidth = (slotWidth - 4.dp) * stretch
                 ClearGlassSurface(
                     backdrop = backdrop,
@@ -513,19 +538,32 @@ fun SukiNavBar(
                     shape = RoundedCornerShape(25.dp),
                     tint = lensTint,
                     blurRadius = 2.dp,
-                    refraction = 30.dp,
+                    refraction = 16.dp,
                     rimColor = lensRim,
                     adaptive = true,
-                    specular = 1.5f,
+                    specular = 0.74f,
                 ) {}
                 Row(
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier.fillMaxSize().onGloballyPositioned { coordinates ->
+                        bounds = DockBounds(coordinates.findRootCoordinates().size, coordinates.boundsInRoot())
+                    },
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    tabs.forEach { tab ->
+                    tabs.forEachIndexed { index, tab ->
                         val active = tab == selected
+                        val sample = samples.getOrNull(if (rtl) tabs.lastIndex - index else index)
+                        val surface = Xc.colors.surface
+                        val ink = remember(sample, active, shader, barTint, lensTint, surface, fallbackInk) {
+                            if (sample == null) {
+                                fallbackInk.copy(alpha = if (active) 1f else 0.70f)
+                            } else {
+                                dockInk(sample, if (active) lensTint else barTint, surface, shader, active)
+                            }
+                        }
+                        val inkShadow = if (ink.luminance() > 0.5f) Color.Black.copy(alpha = 0.45f)
+                            else Color.White.copy(alpha = 0.6f)
                         val tint by animateColorAsState(
-                            targetValue = if (active) ink else ink.copy(alpha = 0.70f),
+                            targetValue = ink,
                             animationSpec = sukiSpec<Color>(SukiDuration.short),
                             label = "sukiNavTint",
                         )

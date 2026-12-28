@@ -21,6 +21,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.runtime.Composable
@@ -39,6 +41,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import me.weishu.kernelsu.ui.design.glass.xGlassBody
 import me.weishu.kernelsu.ui.design.glass.xTranslucentPlate
+import me.weishu.kernelsu.ui.design.clear.LocalWallpaperBackdrop
+import me.weishu.kernelsu.ui.design.clear.LocalFrostPanel
+import me.weishu.kernelsu.ui.design.glass.XGlassSurface
 import me.weishu.kernelsu.ui.design.token.Xc
 import me.weishu.kernelsu.ui.design.token.XcBlockBackground
 import top.yukonga.miuix.kmp.basic.Icon
@@ -46,8 +51,20 @@ import top.yukonga.miuix.kmp.basic.Text
 
 /** MIUI 8 面板族。 */
 
-private val RowPaddingH = 14.dp
+private val RowPaddingH = 16.dp
 private val RowPaddingV = 12.dp
+
+/** 行首裸图标的边长（设计稿 `clamp(18px,5.25cqw,22px)`）。 */
+private val RowIconSize = 20.dp
+
+/** 裸图标与标题之间的间隔（设计稿 `clamp(9px,3.1cqw,14px)`）。 */
+private val RowIconGap = 12.dp
+
+/** 分隔线起点 = 行内边距 + 图标间隔 + 图标宽：图标正下方不画线。 */
+private val RowDividerInset = RowPaddingH + RowIconGap + RowIconSize
+
+/** V3 面板圆角。 */
+private val PanelCorner = 20.dp
 
 /** 分组标题。 */
 @Composable
@@ -59,29 +76,86 @@ fun Xc8SectionLabel(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .padding(start = 3.dp, end = 3.dp, top = 8.dp),
+            .padding(start = 16.dp, end = 16.dp, top = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
             text = text,
-            fontSize = 12.sp,
+            fontSize = 16.sp,
             fontWeight = FontWeight.SemiBold,
-            letterSpacing = 1.2.sp,
-            color = Xc.colors.textMuted,
+            letterSpacing = 0.3.sp,
+            color = Xc.colors.text,
             modifier = Modifier.weight(1f),
         )
         trailing?.invoke()
     }
 }
 
-/** 白色分组面板。 */
+/**
+ * 分组面板。
+ *
+ * 三档外观，按"背后有没有可采样的壁纸"决定，而不是按开关决定：
+ *  * 首页且壁纸采样源可用 → V3 柔雾玻璃（[XGlassSurface]）：低折射、弱边缘、大半透覆色；
+ *  * 其余页面或采样源不可用 → 原来的纸质面板（半透明档走玻璃板，不透明档走实色 + 发丝线）。
+ *
+ * 首页那档由 [LocalFrostPanel] 开闸：只有 `HomeScreen` 的 MIUI 首页子树把它 provide 成
+ * `true` 并同时把根层的 [LocalHomeBackdrop] 接进 [LocalWallpaperBackdrop]。
+ * Suki 层与其它页面的这个开关是 `false`，面板保持原样。
+ */
 @Composable
 fun Xc8Panel(
     modifier: Modifier = Modifier,
     block: XcBlockBackground? = null,
+    /**
+     * 画在面板**内部**顶部的分组标题。
+     *
+     * V3 的分组标题是面板的一部分（设计稿 `.group h2` 在 `.group` 里），不是面板外面的一条小字。
+     * 其它页面传 null 保持原样。
+     */
+    title: String? = null,
+    /** 标题右侧的动作（刷新入口等）。只在 [title] 非空时画。 */
+    titleTrailing: (@Composable () -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val shape = Xc.shapes.lg
+    val shape = RoundedCornerShape(PanelCorner)
+    val home = LocalFrostPanel.current
+    if (home && Xc.surfaceAlpha == 0f) {
+        // 零填充时不绘制局部折射、投影或内高光，保留分组边界和触摸区域。
+        Column(
+            modifier = modifier.fillMaxWidth().clip(shape).border(1.dp, Xc.maskRim, shape),
+            content = {
+                if (title != null) Xc8PanelTitle(title, titleTrailing)
+                content()
+            },
+        )
+        return
+    }
+    val frost = if (home) LocalWallpaperBackdrop.current else null
+    if (frost != null) {
+        // V3 的材料参数刻意不走主题倍率：XcGlass.Default 的 blur/refraction/rim 全是 0
+        // （MIUI 8 就是"没有玻璃"那一档），乘出来会是全透明，等于面板消失。
+        // 但「组件透明 / 背景板透明度」必须继续生效：那两个开关下发的就是 surfaceAlpha，
+        // 拉到 0 时用户要的是"只剩描边与文字"，不能被一层写死的 0.68 白盖回去。
+        val bodyAlpha = (if (Xc.colors.isDark) 0.55f else 0.68f) * Xc.surfaceAlpha
+        XGlassSurface(
+            backdrop = frost,
+            modifier = modifier.fillMaxWidth(),
+            shape = shape,
+            tint = Xc.colors.surface.copy(alpha = bodyAlpha),
+            blurRadius = 7.dp,
+            // 折射半径只给 14dp：V3 的观感来自"大范围柔化 + 极弱边缘"，
+            // 参考稿里没有一条能被指认出来的弯折边。
+            refraction = 14.dp,
+            rimColor = Color.White.copy(alpha = if (Xc.colors.isDark) 0.14f else 0.34f),
+            block = block,
+        ) {
+            Column {
+                if (title != null) Xc8PanelTitle(title, titleTrailing)
+                content()
+            }
+        }
+        return
+    }
     val translucent = Xc.surfaceAlpha < 0.999f
     val container = if (translucent) {
         // 半透明档走「玻璃板」画法（纵向渐变 + 顶内侧高光 + 外投影 + 1dp 亮边）。
@@ -94,7 +168,38 @@ fun Xc8Panel(
             .fillMaxWidth()
             .xGlassBody(backdrop = null, shape = shape, block = block)
     }
-    Column(modifier = container, content = content)
+    Column(modifier = container) {
+        if (title != null) Xc8PanelTitle(title, titleTrailing)
+        content()
+    }
+}
+
+/**
+ * 面板内置标题（V3：标题属于面板）。
+ *
+ * 高度与字号取设计稿的 `--title-height` / `clamp(14.8px,4.25cqw,18px)`。
+ */
+@Composable
+private fun Xc8PanelTitle(text: String, trailing: (@Composable () -> Unit)?) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(38.dp)
+            .padding(horizontal = RowPaddingH),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = text,
+            fontSize = 16.sp,
+            fontWeight = FontWeight.SemiBold,
+            letterSpacing = 0.3.sp,
+            color = Xc.colors.text,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        trailing?.invoke()
+    }
 }
 
 /**
@@ -113,6 +218,8 @@ fun Xc8Row(
     onClick: (() -> Unit)? = null,
     titleColor: Color = Xc.colors.text,
     enabled: Boolean = true,
+    /** 分隔线起点内缩（像素）。默认从图标之后开始；第一行传 0 或用 [divider] = false 关掉。 */
+    divider: Boolean = true,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
@@ -120,7 +227,8 @@ fun Xc8Row(
     val clickable = onClick != null && enabled
     // 半透明档里行不再自己铺底：面板的玻璃板已经提供了体积，行再叠一层同色
     // 半透明只会把行变成比面板更实的一块块色斑（也就是"看着很空又很乱"的来源）。
-    val rowIdle = if (Xc.surfaceAlpha < 0.999f) Color.Transparent else Xc.surface
+    val onFrost = LocalFrostPanel.current && LocalWallpaperBackdrop.current != null
+    val rowIdle = if (onFrost || Xc.surfaceAlpha < 0.999f) Color.Transparent else Xc.surface
     // 板面变实之后，行与行之间需要一条真正看得见的分隔线，否则分组又散了。
     val rowDivider = if (Xc.surfaceAlpha < 0.999f) rim.copy(alpha = 0.55f) else rim
     val background by animateColorAsState(
@@ -144,14 +252,23 @@ fun Xc8Row(
                 scaleY = rowScale
             }
             .background(background)
-            .drawBehind {
-                drawLine(
-                    color = rowDivider,
-                    start = Offset(0f, 0f),
-                    end = Offset(size.width, 0f),
-                    strokeWidth = 1.dp.toPx(),
-                )
-            }
+            .then(
+                if (!divider) {
+                    Modifier
+                } else {
+                    Modifier.drawBehind {
+                        // 设计稿：分隔线从图标后开始（左 16 + gap + icon），右侧留 16。
+                        val hasLeading = leadingContent != null || leading != null
+                        val start = if (hasLeading) RowDividerInset.toPx() else RowPaddingH.toPx()
+                        drawLine(
+                            color = rowDivider,
+                            start = Offset(start, 0f),
+                            end = Offset(size.width - RowPaddingH.toPx(), 0f),
+                            strokeWidth = 1.dp.toPx(),
+                        )
+                    }
+                },
+            )
             .then(
                 if (!clickable) {
                     Modifier
@@ -168,18 +285,16 @@ fun Xc8Row(
     ) {
         if (leadingContent != null) {
             leadingContent()
-            Spacer(Modifier.width(12.dp))
+            Spacer(Modifier.width(RowIconGap))
         } else if (leading != null) {
-            // 26dp 橙色砖里的图标（原型 `.row__icon`）；禁用时砖与图标一起转淡。
-            Xc8IconTile(tint = if (enabled) Xc.colors.accent else Xc.colors.textMuted) {
-                Icon(
-                    imageVector = leading,
-                    contentDescription = null,
-                    tint = if (enabled) Xc.colors.accent else Xc.colors.textMuted,
-                    modifier = Modifier.size(15.dp),
-                )
-            }
-            Spacer(Modifier.width(12.dp))
+            // V3：裸线性图标，没有橙色方块。
+            Icon(
+                imageVector = leading,
+                contentDescription = null,
+                tint = if (enabled) Xc.colors.textSecondary else Xc.colors.textMuted,
+                modifier = Modifier.size(RowIconSize),
+            )
+            Spacer(Modifier.width(RowIconGap))
         }
         Column(modifier = Modifier.weight(1f)) {
             Text(

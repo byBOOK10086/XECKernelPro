@@ -252,4 +252,5 @@ private fun noticeText(notice: StoreNotice): String = when (notice) {
     StoreNotice.DownloadFailed -> stringResource(R.string.store_download_failed)
     StoreNotice.SourceSaved -> stringResource(R.string.store_notice_source_saved)
     StoreNotice.SourceReset -> stringResource(R.string.store_notice_source_reset)
+    StoreNotice.InvalidSourceUrl -> stringResource(R.string.store_notice_source_invalid)
 }

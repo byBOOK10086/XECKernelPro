@@ -55,7 +55,7 @@ private const val COMPACT_SPECULAR_BOOST = 1.35f
  * [me.weishu.kernelsu.ui.design.clear.ClearGlassSurface] 落到毛玻璃/实色降级档。
  * 不联动 [XcGlassKernel]：那是 Lens 移植内核的熔断器，两套着色器互不连坐。
  */
-private val clearShaderUsable: Boolean by lazy {
+internal val clearShaderUsable: Boolean by lazy {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
         false
     } else {

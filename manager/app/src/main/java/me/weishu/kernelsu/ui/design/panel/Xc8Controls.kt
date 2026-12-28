@@ -204,6 +204,7 @@ fun Xc8Seekbar(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
 ) {
+    val changeValue by androidx.compose.runtime.rememberUpdatedState(onValueChange)
     var widthPx by remember { mutableStateOf(0) }
     val density = LocalDensity.current
     val clamped = value.coerceIn(0f, 1f)
@@ -216,12 +217,13 @@ fun Xc8Seekbar(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(24.dp)
+            .height(48.dp)
+            .adjustableFraction(clamped, enabled, onValueChange)
             .onSizeChanged { widthPx = it.width }
             .pointerInput(enabled) {
                 if (!enabled) return@pointerInput
                 detectTapGestures { offset ->
-                    if (widthPx > 0) onValueChange((offset.x / widthPx).coerceIn(0f, 1f))
+                    if (widthPx > 0) changeValue((offset.x / widthPx).coerceIn(0f, 1f))
                 }
             }
             .then(
@@ -231,7 +233,7 @@ fun Xc8Seekbar(
                     Modifier.pointerInput(enabled, widthPx) {
                         detectDragGestures { change, _ ->
                             if (widthPx > 0) {
-                                onValueChange((change.position.x / widthPx).coerceIn(0f, 1f))
+                                changeValue((change.position.x / widthPx).coerceIn(0f, 1f))
                             }
                         }
                     }

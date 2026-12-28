@@ -62,9 +62,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.ProgressBarRangeInfo
-import androidx.compose.ui.semantics.progressBarRangeInfo
-import androidx.compose.ui.semantics.semantics
+import me.weishu.kernelsu.ui.design.panel.adjustableFraction
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -96,7 +94,7 @@ import me.weishu.kernelsu.ui.design.sukisu.sukiAppear
 private const val APPEAR_SLOTS = 10
 
 /** Opacity slider geometry. */
-private val SLIDER_HEIGHT = 32.dp
+private val SLIDER_HEIGHT = 48.dp
 private val SLIDER_TRACK = 6.dp
 private val SLIDER_THUMB = 9.dp
 
@@ -615,7 +613,10 @@ private fun SukiOpacitySlider(
         modifier = modifier
             .fillMaxWidth()
             .height(SLIDER_HEIGHT)
-            .semantics { progressBarRangeInfo = ProgressBarRangeInfo(fraction, 0f..1f) }
+            .adjustableFraction(fraction, enabled = true) {
+                currentOnValueChange(it)
+                currentOnValueChangeFinished()
+            }
             .pointerInput(Unit) {
                 val thumb = SLIDER_THUMB.toPx()
                 fun fractionAt(x: Float): Float {

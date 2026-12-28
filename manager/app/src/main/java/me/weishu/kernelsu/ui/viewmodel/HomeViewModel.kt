@@ -11,6 +11,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
@@ -26,6 +28,10 @@ import me.weishu.kernelsu.getKernelVersion
 import me.weishu.kernelsu.ksuApp
 import me.weishu.kernelsu.ui.screen.home.DaemonProbeStatus
 import me.weishu.kernelsu.ui.screen.home.HomeUiState
+import me.weishu.kernelsu.ui.screen.home.HomeProof
+import me.weishu.kernelsu.ui.screen.home.HomeVersionChecks
+import me.weishu.kernelsu.ui.screen.home.daemonStatus
+import me.weishu.kernelsu.ui.screen.home.homeProof
 import me.weishu.kernelsu.ui.screen.home.SystemInfo
 import me.weishu.kernelsu.ui.screen.home.XecScore
 import me.weishu.kernelsu.ui.screen.home.getManagerVersion
@@ -74,13 +80,18 @@ class HomeViewModel(
     private var teeCheckPending = false
     private var teeCheckFresh = false
     private var versionJob: Job? = null
-    private var versionCheckPending = false
+    private val versionChecks = HomeVersionChecks({ settingsRepo.checkUpdate }, ::checkNewVersion)
+    private var daemonRetryJob: Job? = null
     private var explicitVersionCheckPending = false
     private var indicatorRequested = false
 
     init {
-        // 首帧只是"占位"，真正的状态靠这一轮拿到（在 IO 线程上）。
-        viewModelScope.launch { refresh() }
+        // StateFlow emits an initial pair even when both probes have already settled.
+        viewModelScope.launch {
+            combine(KsuCli.rootReady, KsuCli.probeSettled) { ready, settled -> ready to settled }
+                .distinctUntilChanged()
+                .collect { refresh() }
+        }
         // 开机早期被拉起时首帧算出的是"没有 root"。KsuCli 的后台补探晚一点拿到 root
         // 之后必须让首页重算一次，否则界面会一直停在无 root —— 用户看到的"重启后
         // root 掉了"有一半是这种界面滞留，而不是 root 真的丢。
@@ -88,7 +99,6 @@ class HomeViewModel(
             KsuCli.rootReady
                 .filter { it }
                 .collect {
-                    refresh()
                     // 引擎自修与自动换箱会长时间占用 root shell（builtin start 最长 240s），
                     // 先让首页基础状态落定，再在后台单独跑；不再和首屏刷新串行或抢 shell 队头。
                     viewModelScope.launch {
@@ -116,17 +126,31 @@ class HomeViewModel(
                     }
                 }
         }
-        // 第一次探测落定（成功或失败）也要重算一次：首帧的 isRootAvailable 只是
-        // "还没问到"，探测落定之后才允许出现「获取 Root 失败」这类告警。
-        viewModelScope.launch {
-            KsuCli.probeSettled
-                .filter { it }
-                .collect { refresh() }
+    }
+
+    /** Retry only the failed diagnostic. Never schedule version or maintenance work here. */
+    fun retryDaemonProbe() {
+        val before = _uiState.value
+        if (!before.showDaemonUnknownWarning || daemonRetryJob?.isActive == true) return
+        daemonRetryJob = viewModelScope.launch {
+            val status = withContext(Dispatchers.IO) { probeRootDetails()?.daemonStatus }
+                ?: DaemonProbeStatus.UNKNOWN
+            _uiState.update { state ->
+                if (state.refreshGeneration == before.refreshGeneration && state.showDaemonUnknownWarning) {
+                    state.copy(daemonProbeStatus = status)
+                } else state
+            }
         }
     }
 
+    fun checkForUpdates() {
+        if (_uiState.value.checkingUpdates) return
+        _uiState.update { it.copy(checkingUpdates = true) }
+        explicitVersionCheckPending = true
+        scheduleVersionCheck()
+    }
+
     fun refresh(
-        forceVersionCheck: Boolean = false,
         forceTee: Boolean = false,
         showIndicator: Boolean = false,
     ) {
@@ -139,10 +163,6 @@ class HomeViewModel(
         if (showIndicator) {
             indicatorRequested = true
             _uiState.update { it.copy(isRefreshing = true) }
-        }
-        if (forceVersionCheck) {
-            versionCheckPending = true
-            explicitVersionCheckPending = true
         }
         if (forceTee) {
             teeCheckFresh = true
@@ -162,13 +182,13 @@ class HomeViewModel(
                     baseState.copy(
                         // 用户主动刷新的转圈保持到这一轮结束（finally 里清掉）；
                         // 自动刷新则始终保持 false。
+                        refreshGeneration = current.refreshGeneration + 1,
+                        checkingUpdates = current.checkingUpdates,
                         isRefreshing = current.isRefreshing,
                         // buildState 每次都会重置版本信息；保留当前值，避免更新卡在
                         // 后台复查期间闪没。
                         latestVersionInfo = current.latestVersionInfo,
-                        // root 可用时保留上一次 TEE 结论直至新探针返回；root 不可用时清掉。
-                        teeHealthy = if (baseState.isRootAvailable) current.teeHealthy else null,
-                        teeHealthIssues = if (baseState.isRootAvailable) current.teeHealthIssues else emptyList(),
+                        // TEE 字段不跨代保留：新探针返回前统一显示未知，避免旧证明被误认成当前状态。
                     )
                 }
                 publishWidgetState(_uiState.value)
@@ -189,15 +209,12 @@ class HomeViewModel(
         }
     }
 
-    /**
-     * 完整 TEE 健康：状态指标（keybox 校验 / 路由 / OMK 实际文件）+ 一次现场硬件
-     * 证明挑战（TeeAttestation，90s 进程内缓存）。两者并发探测，任一失败都不报绿；
-     * 探测失败按未知处理，证明缺失/失败会给出明确原因（R-08）。
-     *
-     * 只在后台跑，结果回来后再替换当前状态；同一时刻只允许一轮在飞。
-     */
+    /** Show engine health and proof separately. Neither cached nor skipped proof is a fresh check. */
     private fun scheduleTeeAssessment(rootAvailable: Boolean) {
-        if (!rootAvailable) return
+        if (!rootAvailable) {
+            teeCheckPending = false
+            return
+        }
         if (teeJob?.isActive == true) {
             teeCheckPending = true
             return
@@ -207,7 +224,8 @@ class HomeViewModel(
                 val fresh = teeCheckFresh
                 teeCheckFresh = false
                 teeCheckPending = false
-                val teeAssessment = withContext(Dispatchers.IO) {
+                val generation = _uiState.value.refreshGeneration
+                val sampled = withContext(Dispatchers.IO) {
                     runCatching {
                         val snapshot = TeeDiagnostics.probe(fresh = fresh)
                         // 管理器默认不注入 OMK：自检拿到的是真实 TEE 证明，不能拿
@@ -220,16 +238,30 @@ class HomeViewModel(
                         } else {
                             null
                         }
-                        TeeEngineHealth.assess(snapshot, attestation)
+                        val assessment = TeeEngineHealth.assess(snapshot, attestation)
+                        val proofAt = attestation?.let { TeeAttestation.cacheAgeMs() }
+                            ?.let { System.currentTimeMillis() - it }
+                        EngineReading(
+                            assessment,
+                            homeProof(snapshot.managerRouted, proofAt != null, assessment.proofVerified),
+                            snapshot.sampledAtMs,
+                            proofAt,
+                        )
                     }.getOrNull()
                 }
-                val teeIssues = teeAssessment?.issues?.map { it.localized() }.orEmpty()
+                val teeIssues = sampled?.assessment?.issues?.map { it.localized() }.orEmpty()
                 _uiState.update { state ->
                     // 探测期间 root 已掉：不要把旧探针结果写回；baseState 已清空 TEE 字段。
-                    if (!state.isRootAvailable) {
+                    if (!state.isRootAvailable || state.refreshGeneration != generation) {
                         state
                     } else {
-                        state.copy(teeHealthy = teeAssessment?.ok, teeHealthIssues = teeIssues)
+                        state.copy(
+                            teeHealthy = sampled?.assessment?.ok,
+                            teeHealthIssues = teeIssues,
+                            teeProof = sampled?.proof ?: HomeProof.UNKNOWN,
+                            teeSampledAtMs = sampled?.sampledAtMs,
+                            proofSampledAtMs = sampled?.proofAtMs,
+                        )
                     }
                 }
                 publishWidgetState(_uiState.value)
@@ -237,45 +269,44 @@ class HomeViewModel(
         }
     }
 
-    /**
-     * 版本/下载量检查放后台，带单次请求硬超时与 TTL 缓存（见 checkNewVersion）。
-     * 刷新期间又来了新的强制检查请求时，当前这轮结束后补跑一轮。
-     */
+    private data class EngineReading(
+        val assessment: TeeEngineHealth.Assessment,
+        val proof: HomeProof,
+        val sampledAtMs: Long,
+        val proofAtMs: Long?,
+    )
+
     private fun scheduleVersionCheck() {
         if (versionJob?.isActive == true) return
         versionJob = viewModelScope.launch {
             do {
-                val forceNow = versionCheckPending
-                val explicitNow = explicitVersionCheckPending
-                versionCheckPending = false
+                val explicit = explicitVersionCheckPending
                 explicitVersionCheckPending = false
-                // The setting gates background checks. A user-triggered refresh remains
-                // an explicit request and is allowed even when automatic checks are off.
-                val latestVersionInfo = if (explicitNow || settingsRepo.checkUpdate) {
-                    withContext(Dispatchers.IO) {
-                        // Re-read the preference immediately before the request so disabling
-                        // the switch while a background job is queued cancels that request.
-                        if (explicitNow || settingsRepo.checkUpdate) {
-                            runCatching { checkNewVersion(force = forceNow) }.getOrNull()
-                        } else {
-                            null
-                        }
-                    }
-                } else {
+                val info = try {
+                    versionChecks.run(explicit)
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
                     null
                 }
-                if (latestVersionInfo != null) {
-                    _uiState.update { it.copy(latestVersionInfo = latestVersionInfo) }
+                _uiState.update {
+                    it.copy(
+                        latestVersionInfo = info?.takeIf { result -> result.versionCode > 0 } ?: it.latestVersionInfo,
+                        checkingUpdates = !explicit && it.checkingUpdates,
+                    )
                 }
-            } while (versionCheckPending || explicitVersionCheckPending)
+                if (explicit) {
+                    val message = when {
+                        info == null || info.versionCode <= 0 -> ksuApp.getString(R.string.home_check_failed)
+                        _uiState.value.hasUpdate -> ksuApp.getString(R.string.new_version_available, info.versionCode.toString())
+                        else -> ksuApp.getString(R.string.home_up_to_date)
+                    }
+                    android.widget.Toast.makeText(ksuApp, message, android.widget.Toast.LENGTH_SHORT).show()
+                }
+            } while (explicitVersionCheckPending)
         }
     }
 
-    /**
-     * The widget is a cold-start surface: when the process is dead it cannot
-     * recompute root/SELinux/TEE, so Home writes the last known result here.
-     * The one-tap action itself is token-authenticated elsewhere.
-     */
     private suspend fun publishWidgetState(state: HomeUiState) {
         val score = XecScore.evaluate(state)
         val summary = ksuApp.getString(
@@ -354,12 +385,7 @@ class HomeViewModel(
         // 旧实现是 4 条独立命令（daemon + version + variant + getenforce），冷启动
         // 每条都要等 shell 队头，合计能把首页首次完整状态拖慢数秒。
         val rootDetails = if (deep && isRootAvailable) probeRootDetails() else null
-        val daemonProbeStatus = when {
-            !deep || !isRootAvailable -> DaemonProbeStatus.UNKNOWN
-            rootDetails == null -> DaemonProbeStatus.UNKNOWN
-            rootDetails.daemonPresent -> DaemonProbeStatus.PRESENT
-            else -> DaemonProbeStatus.MISSING
-        }
+        val daemonProbeStatus = rootDetails?.daemonStatus ?: DaemonProbeStatus.UNKNOWN
         val susfsVersion = rootDetails?.susfsVersion
         val susfsVariant = rootDetails?.susfsVariant
         val managerVersion = getManagerVersion(ksuApp)
@@ -421,7 +447,7 @@ class HomeViewModel(
     }
 
     private data class RootDetails(
-        val daemonPresent: Boolean,
+        val daemonStatus: DaemonProbeStatus,
         val susfsVersion: String?,
         val susfsVariant: String?,
         val selinuxStatus: String,
@@ -447,16 +473,17 @@ class HomeViewModel(
         // 不能用 ShellUtils.fastCmd：它只返回**最后一行**（libsu 的契约），会把
         // 前面的 XDAEMON / XSUSFS / XVARIANT 全丢掉，首页就误报「守护组件缺失」、
         // SUSFS 未检测到。直接读 Job 的完整 out 行列表。
-        val out = shell.newJob().add(script).to(ArrayList<String>(), null).exec().out
+        val result = shell.newJob().add(script).to(ArrayList<String>(), null).exec()
+        if (!result.isSuccess) return null
+        val out = result.out
         val values = out.asSequence()
             .mapNotNull { line ->
                 val idx = line.indexOf('=')
                 if (idx <= 0) null else line.substring(0, idx) to line.substring(idx + 1).trim()
             }
             .toMap()
-        if ("XDAEMON" !in values) return null
         RootDetails(
-            daemonPresent = values["XDAEMON"] == "1",
+            daemonStatus = daemonStatus(result.isSuccess, out),
             susfsVersion = values["XSUSFS"]?.takeIf { it.isNotEmpty() },
             susfsVariant = values["XVARIANT"]?.takeIf { it.isNotEmpty() },
             selinuxStatus = values["XSELINUX"]?.takeIf { it in setOf("Enforcing", "Permissive", "Disabled") }

@@ -49,6 +49,7 @@ sealed interface StoreNotice {
     data object DownloadFailed : StoreNotice
     data object SourceSaved : StoreNotice
     data object SourceReset : StoreNotice
+    data object InvalidSourceUrl : StoreNotice
 }
 
 /** 排行榜的三种榜（都基于索引真实字段，没有的字段不出榜）。 */

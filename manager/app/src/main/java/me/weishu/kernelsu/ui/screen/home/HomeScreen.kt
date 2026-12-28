@@ -4,13 +4,13 @@ import android.content.Intent
 import android.widget.Toast
 import me.weishu.kernelsu.ui.theme.isInDarkTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
@@ -31,6 +31,11 @@ import me.weishu.kernelsu.ui.component.bottombar.BottomBarDestination
 import me.weishu.kernelsu.ui.component.dialog.rememberLoadingDialog
 import me.weishu.kernelsu.ui.design.sukisu.UiLayer
 import me.weishu.kernelsu.ui.design.sukisu.UiLayerStore
+import me.weishu.kernelsu.ui.design.clear.LocalHomeBackdrop
+import me.weishu.kernelsu.ui.design.clear.LocalHomePanelAlpha
+import me.weishu.kernelsu.ui.design.token.LocalXcGlass
+import me.weishu.kernelsu.ui.design.clear.LocalFrostPanel
+import me.weishu.kernelsu.ui.design.clear.LocalWallpaperBackdrop
 import me.weishu.kernelsu.ui.navigation3.Navigator
 import me.weishu.kernelsu.ui.navigation3.Route
 import me.weishu.kernelsu.ui.LocalMainPagerState
@@ -52,7 +57,7 @@ fun HomePager(
     val loadingDialog = rememberLoadingDialog()
     val scope = rememberCoroutineScope()
     val latestIsCurrentPage by rememberUpdatedState(isCurrentPage)
-    val initialResumeHandled = rememberSaveable { mutableStateOf(false) }
+    val initialResumeHandled = remember { mutableStateOf(false) }
     var announcement by remember { mutableStateOf<CloudAnnouncementRepository.Announcement?>(null) }
     val customCanvas by remember(context) { HomeCanvasStore.state(context) }.collectAsStateWithLifecycle()
 
@@ -82,12 +87,11 @@ fun HomePager(
         }
     }
 
-    var hasActivated by rememberSaveable { mutableStateOf(false) }
+    // The ViewModel owns the initial load. Refresh on a later return from another tab.
+    var previouslyVisible by remember { mutableStateOf(isCurrentPage) }
     LaunchedEffect(isCurrentPage) {
-        if (isCurrentPage && !hasActivated) {
-            hasActivated = true
-            viewModel.refresh()
-        }
+        if (isCurrentPage && !previouslyVisible) viewModel.refresh()
+        previouslyVisible = isCurrentPage
     }
 
     LifecycleResumeEffect(Unit) {
@@ -118,7 +122,9 @@ fun HomePager(
         // 超级用户不是一个能"返回"的独立页面，它就是底栏那一页。
         onOpenSuperuser = { mainPagerState.animateToPage(1) },
         onOpenSulog = { navigator.push(Route.Sulog) },
-        onRefresh = { viewModel.refresh(forceVersionCheck = true, showIndicator = true) },
+        onRetryDaemon = viewModel::retryDaemonProbe,
+        onCheckUpdates = viewModel::checkForUpdates,
+        onRefresh = { viewModel.refresh(showIndicator = true) },
     )
 
     // 第二 UI 层：只有「没有自定义首页画布」时才走。
@@ -136,13 +142,23 @@ fun HomePager(
             )
         }
     } else {
-        HomePagerMiuix(
-            state = uiState,
-            actions = actions,
-            bottomInnerPadding = bottomInnerPadding,
-            customCanvas = customCanvas,
-            onOpenModules = { mainPagerState.animateToPage(BottomBarDestination.Module.ordinal) },
-        )
+        // 只在这里把壁纸采样源下发给 MIUI 8 首页：面板玻璃的作用域就是这棵子树，
+        // 其它页面拿到的仍是 null（纸质面板）。
+        val glass = LocalXcGlass.current
+        val homeAlpha = LocalHomePanelAlpha.current
+        CompositionLocalProvider(
+            LocalXcGlass provides if (homeAlpha == null) glass else glass.copy(surfaceAlpha = homeAlpha),
+            LocalWallpaperBackdrop provides LocalHomeBackdrop.current,
+            LocalFrostPanel provides (uiLayer == UiLayer.MIUIX),
+        ) {
+            HomePagerMiuix(
+                state = uiState,
+                actions = actions,
+                bottomInnerPadding = bottomInnerPadding,
+                customCanvas = customCanvas,
+                onOpenModules = { mainPagerState.animateToPage(BottomBarDestination.Module.ordinal) },
+            )
+        }
     }
 
     announcement?.let { item ->

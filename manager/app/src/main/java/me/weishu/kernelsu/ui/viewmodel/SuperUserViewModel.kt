@@ -5,11 +5,9 @@ import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -19,7 +17,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
 import me.weishu.kernelsu.Natives
 import me.weishu.kernelsu.data.repository.SettingsRepository
 import me.weishu.kernelsu.data.repository.SettingsRepositoryImpl
@@ -101,22 +98,20 @@ class SuperUserViewModel(
          * 单次应用列表扫描的硬上限。
          *
          * RootService 的 `iface.getPackages(0)` 是**阻塞 binder 调用**，不响应协程取消：
-         * 一旦它卡死，`appListScan` 永远是 active，之后所有 loadApps 都会 await 同一个
+         * 一旦它卡死，a scan 永远是 active，之后所有 loadApps 都会 await 同一个
          * 死掉的 Deferred（pull-to-refresh 还拿不到 refreshMutex）→ 列表永久空白。
          * 超时就丢弃这条 scan、允许下一次调用新建一条。
          */
         private const val APP_LIST_SCAN_TIMEOUT_MS = 30_000L
 
-        private val appsLock = Any()
-        private var cachedApps: List<AppInfo> = emptyList()
-        private var cachedUserIds: List<Int> = emptyList()
-        private var appListScan: Deferred<Result<Pair<List<AppInfo>, List<Int>>>>? = null
-        private val scanScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        private val appScans = ScanCache<Pair<List<AppInfo>, List<Int>>>(
+            CoroutineScope(SupervisorJob() + Dispatchers.IO), APP_LIST_SCAN_TIMEOUT_MS,
+        )
         private val groupedAppsLock = Any()
         private var cachedGroupedApps: List<GroupedApps> = emptyList()
 
         val apps: List<AppInfo>
-            get() = synchronized(appsLock) { cachedApps }
+            get() = appScans.value?.first.orEmpty()
 
         // Callers join a scan in flight instead of starting a parallel one. useCache = false
         // still rescans when none is running, so a fresh screen sees newly installed apps.
@@ -124,26 +119,8 @@ class SuperUserViewModel(
             useCache: Boolean,
             repo: SuperUserRepository = SuperUserRepositoryImpl(),
         ): Result<Pair<List<AppInfo>, List<Int>>> {
-            val scan = synchronized(appsLock) {
-                if (useCache && cachedApps.isNotEmpty()) return Result.success(cachedApps to cachedUserIds)
-                appListScan?.takeIf { it.isActive } ?: scanScope.async {
-                    repo.getAppList()
-                        .onSuccess { (apps, ids) ->
-                            synchronized(appsLock) {
-                                cachedApps = apps
-                                cachedUserIds = ids
-                            }
-                        }
-                        .onFailure { Log.e(TAG, "loadApps failed", it) }
-                }.also { appListScan = it }
-            }
-            val result = withTimeoutOrNull(APP_LIST_SCAN_TIMEOUT_MS) { scan.await() }
-            if (result == null) {
-                synchronized(appsLock) { if (appListScan === scan) appListScan = null }
-                Log.w(TAG, "loadApps scan timed out after ${APP_LIST_SCAN_TIMEOUT_MS}ms")
-                return Result.failure(IllegalStateException("app list scan timed out"))
-            }
-            return result
+            return appScans.load(useCache, { it.first.isNotEmpty() }) { repo.getAppList() }
+                .onFailure { Log.e(TAG, "loadApps failed", it) }
         }
 
         @JvmStatic
@@ -428,12 +405,13 @@ class SuperUserViewModel(
 
     private suspend fun refreshAppList(resort: Boolean = true) {
         refreshMutex.withLock {
-            val currentApps = synchronized(appsLock) { cachedApps }
+            val current = appScans.value ?: return
+            val currentApps = current.first
             if (currentApps.isEmpty()) return
 
             repo.refreshProfiles(currentApps).onSuccess { updatedApps ->
-                // Update cache for static method
-                synchronized(appsLock) { cachedApps = updatedApps }
+                // Do not let a profile refresh replace a newer full list.
+                if (!appScans.replace(current, updatedApps to current.second)) return@onSuccess
 
                 val (cachedGroups, grouped) = withContext(Dispatchers.IO) {
                     val cached = buildCachedGroups(updatedApps)

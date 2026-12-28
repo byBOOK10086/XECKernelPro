@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.onEach
 import me.weishu.kernelsu.ksuApp
 import me.weishu.kernelsu.ui.util.module.LatestVersionInfo
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 
@@ -91,15 +92,29 @@ suspend fun download(
         }
 }
 
+/** No implicit fallback to the former cleartext mirror. */
+internal fun safeUpdateUrl(raw: String): String? {
+    if (raw.any { it.isWhitespace() || it.isISOControl() || it == '\\' }) return null
+    val url = raw.toHttpUrlOrNull() ?: return null
+    return url.takeIf {
+        it.isHttps && it.username.isEmpty() && it.password.isEmpty() && it.fragment == null
+    }?.toString()
+}
+
 /**
- * 我们自己的更新源：官网 OpenList 上的 `version.json`，由 `publish_site.py` 在镜像 APK
- * 时一起写入（`/apk/version.json`）。
- *
- * 之前只有 GitHub 一条路。`api.github.com` 对国内用户经常直接不可达，而失败会被
- * `runCatching` 吞成"没有新版本"，于是首页永远不提示更新——2026-11-05 反馈的
- * "正式版没收到通知"就是这个形态：不是没推送，是检查根本没拿到数据。
+ * The mirror may advertise only an APK below its own `/d/apk/` tree.
+ * Parsing both URLs avoids string-prefix failures caused by host case or a default port.
  */
-private const val SITE_VERSION_URL = "http://42.193.123.248:5244/d/apk/version.json"
+internal fun isAllowedUpdateAssetUrl(base: String, candidate: String): Boolean {
+    val origin = safeUpdateUrl(base)?.toHttpUrlOrNull() ?: return false
+    val asset = safeUpdateUrl(candidate)?.toHttpUrlOrNull() ?: return false
+    if (origin.encodedPath != "/" || origin.host != asset.host || origin.port != asset.port) return false
+    val segments = asset.pathSegments
+    return segments.size >= 3 &&
+        segments[0] == "d" &&
+        segments[1] == "apk" &&
+        segments.drop(2).all { it.isNotEmpty() && it != "." && it != ".." }
+}
 
 /** APK 资产名末尾的版本号；改名的旧包（`.apk.bak`）因此不会被当成可下载版本。 */
 private val APK_VERSION = Regex("_(\\d+)(?:-release|-debug)?\\.apk$")
@@ -129,6 +144,8 @@ private var cachedVersionAt = 0L
  */
 private val versionCheckClient: OkHttpClient by lazy {
     ksuApp.okhttpClient.newBuilder()
+        .followRedirects(false)
+        .followSslRedirects(false)
         .connectTimeout(VERSION_CONNECT_TIMEOUT_SECONDS, TimeUnit.SECONDS)
         .readTimeout(VERSION_READ_TIMEOUT_SECONDS, TimeUnit.SECONDS)
         .callTimeout(VERSION_CALL_TIMEOUT_SECONDS, TimeUnit.SECONDS)
@@ -141,11 +158,15 @@ private fun checkNewVersionFromSite(): LatestVersionInfo {
     // `/d/` 只发 ETag/Last-Modified、**不发 Cache-Control**。这种组合下 OkHttp 会按
     // 启发式新鲜度直接吃本地缓存，读到上一版 version.json —— 表现就是"服务端已经写成
     // 31411，用户还是收不到更新提示"。加一个每次都不同的查询串把缓存按死。
-    val url = "$SITE_VERSION_URL?t=${System.currentTimeMillis()}"
+    val base = me.weishu.kernelsu.BuildConfig.XEC_UPDATE_BASE
+    if (base.isBlank()) return LatestVersionInfo()
+    val url = safeUpdateUrl("$base/d/apk/version.json?t=${System.currentTimeMillis()}") ?: return LatestVersionInfo()
     versionCheckClient.newCall(Request.Builder().url(url).build()).execute()
         .use { response ->
-            if (!response.isSuccessful) return LatestVersionInfo()
-            return parseSiteVersionJson(response.body.string())
+            if (!response.isSuccessful || response.request.url.toString() != url) return LatestVersionInfo()
+            val info = parseSiteVersionJson(response.body.string())
+            if (!isAllowedUpdateAssetUrl(base, info.downloadUrl)) return LatestVersionInfo()
+            return info
         }
 }
 
@@ -157,7 +178,7 @@ private fun checkNewVersionFromSite(): LatestVersionInfo {
 internal fun parseSiteVersionJson(body: String): LatestVersionInfo {
     val json = org.json.JSONObject(body)
     val versionCode = json.optInt("versionCode")
-    val apkUrl = json.optString("apkUrl").trim()
+    val apkUrl = safeUpdateUrl(json.optString("apkUrl")) ?: return LatestVersionInfo()
     if (versionCode <= 0 || apkUrl.isEmpty()) return LatestVersionInfo()
     val xunlei = json.optJSONObject("xunlei")
     return LatestVersionInfo(
@@ -165,7 +186,8 @@ internal fun parseSiteVersionJson(body: String): LatestVersionInfo {
         downloadUrl = apkUrl,
         changelog = json.optString("changelog"),
         sha256 = normalizeSha256(json.optString("sha256")).orEmpty(),
-        xunleiUrl = xunlei?.optString("url")?.trim().orEmpty(),
+        xunleiUrl = xunlei?.optString("url")?.let(::safeUpdateUrl)
+            ?.takeIf { it.toHttpUrlOrNull()?.host == "pan.xunlei.com" }.orEmpty(),
         xunleiCode = xunlei?.optString("code")?.trim().orEmpty(),
     )
 }
@@ -212,8 +234,8 @@ private fun fetchLatestVersion(): LatestVersionInfo {
     val best = when {
         fromSite.versionCode <= 0 -> fromGithub
         fromGithub.versionCode <= 0 -> fromSite
-        // 同版本优先站点：国内直连、下载更快。
-        fromSite.versionCode >= fromGithub.versionCode -> fromSite
+        // Prefer the release asset on a tie. A mirror must not replace its digest.
+        fromSite.versionCode > fromGithub.versionCode -> fromSite
         else -> fromGithub
     }
     // 迅雷云盘是固定分享目录，不随 version.json 源变化：站点/GitHub 任一路径拿到的
@@ -245,7 +267,7 @@ private fun checkNewVersionFromGithub(): LatestVersionInfo {
     runCatching {
         versionCheckClient.newCall(Request.Builder().url(url).build()).execute()
             .use { response ->
-                if (!response.isSuccessful) {
+                if (!response.isSuccessful || response.request.url.toString() != url) {
                     return defaultValue
                 }
                 return pickLatestApk(org.json.JSONArray(response.body.string()))
@@ -290,10 +312,12 @@ internal fun pickLatestApk(releases: org.json.JSONArray): LatestVersionInfo {
             val matchResult = APK_VERSION.find(asset.getString("name")) ?: continue
             val code = matchResult.groupValues[1].toIntOrNull() ?: continue
             if (code <= versionCode) continue
+            val link = safeUpdateUrl(asset.optString("browser_download_url")) ?: continue
+            if (link.toHttpUrlOrNull()?.host != "github.com") continue
             versionCode = code
-            downloadUrl = asset.getString("browser_download_url")
+            downloadUrl = link
             changelog = release.optString("body")
-            sha256 = normalizeSha256(asset.optString("digest")?.removePrefix("sha256:")).orEmpty()
+            sha256 = normalizeSha256(asset.optString("digest").removePrefix("sha256:")).orEmpty()
         }
     }
 

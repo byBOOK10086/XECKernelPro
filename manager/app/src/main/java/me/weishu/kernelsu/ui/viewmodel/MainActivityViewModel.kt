@@ -52,9 +52,11 @@ class MainActivityViewModel(
             enableFloatingBottomBarBlur = settingRepo.enableFloatingBottomBarBlur,
             enableNavigationBadge = settingRepo.enableNavigationBadge,
             componentTransparent = settingRepo.componentTransparent,
-            panelOpacity = settingRepo.panelOpacity,
+            panelOpacity = settingRepo.panelOpacity.takeIf { prefs.contains("panel_opacity") },
             wallpaperLight = settingRepo.wallpaperLight,
             wallpaperDark = settingRepo.wallpaperDark,
+            heroLight = settingRepo.heroLight,
+            heroDark = settingRepo.heroDark,
             wallpaperBlur = settingRepo.wallpaperBlur,
             // 主题：按 id 读一次本地主题包并解析成令牌。ThemeResolver 内部有"同一个 id 不重复
             // 读盘"的缓存，所以这个监听回调（每次外观设置变化都会进来）不会反复做磁盘 IO。
@@ -76,9 +78,12 @@ class MainActivityViewModel(
             // 组件透明：开关一动整树立刻重组，不需要重启。
             "component_transparent",
             "panel_opacity",
-            // 自定义背景：选完图要立刻换掉根层壁纸（内置池的随机抽签结果不受影响）。
+            // 自定义背景：选完图要立刻换掉根层壁纸（没有图时根层就是主题纸色）。
             "wallpaper_light",
             "wallpaper_dark",
+            // 内核卡图：换图要立刻换掉首屏那张卡，同样走设置监听这条线。
+            "hero_light",
+            "hero_dark",
             // 背景模糊拖动条：松手即生效，同样不需要重启。
             "wallpaper_blur",
             // 主题：应用/换掉/恢复默认都要立刻整树刷新。

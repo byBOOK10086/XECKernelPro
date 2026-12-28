@@ -43,30 +43,19 @@ data class HomeUiState(
     val daemonProbeStatus: DaemonProbeStatus,
     val susfsVersion: String?,
     val susfsVariant: String?,
-    /**
-     * 完整 TEE 健康结论：引擎树 + keymint 进程 + keystore2 注入 + keybox 校验
-     * + 检测器路由（见 TeeEngineHealth.assessFull）。只看 maps 注入会误报绿色：
-     * keybox 过期/被吊销或路由关闭时检测器实际拿到真实 TEE，证明与锁定伪装矛盾。
-     * `null` = 探针未落定/无 root，不计为健康；false 时 [teeHealthIssues] 给出原因。
-     */
+    /** Engine health is not a hardware trust verdict. */
+    val teeProof: HomeProof = HomeProof.UNKNOWN,
+    val teeSampledAtMs: Long? = null,
+    val proofSampledAtMs: Long? = null,
     val teeHealthy: Boolean? = null,
     val teeHealthIssues: List<String> = emptyList(),
     val checkUpdateEnabled: Boolean,
     val latestVersionInfo: LatestVersionInfo,
     val currentManagerVersionCode: Long,
-    /**
-     * 与内核 `KERNEL_SU_VERSION` 同口径的基准码（`31000 + 提交数`）。
-     *
-     * 只用于"内置 LKM 是否落后"的比较。[currentManagerVersionCode] 是 APK 的产物号
-     * （为区分 debug/release 乘了十倍），拿它跟内核比会永远不相等。
-     */
+    /** Public code from version.properties, shared with the bundled kernel. */
     val baseVersionCode: Long,
     val systemInfo: SystemInfo,
-    /**
-     * 挂载态下正在跑的 magiskd 版本（`magisk -v`）；其它形态恒为 null。
-     *
-     * 只在挂载态探测（见 `HomeViewModel.refresh()`）：内核态首页一次都不引用 Magisk。
-     */
+    val refreshGeneration: Long = 0,
     /**
      * 是否已经**至少完成过一次** root 探测。
      *
@@ -83,6 +72,7 @@ data class HomeUiState(
      * 定时器假装转圈 —— 那会在探测很慢时提前收起，在探测很快时空转。
      */
     val isRefreshing: Boolean = false,
+    val checkingUpdates: Boolean = false,
 ) {
     val isSELinuxPermissive: Boolean
         get() = systemInfo.selinuxStatus == "Permissive"
@@ -143,11 +133,7 @@ data class HomeActions(
     val onOpenSuperuser: () -> Unit = {},
     /** 授权记录（Sulog）。 */
     val onOpenSulog: () -> Unit = {},
-    /**
-     * 首页顶栏与设备分组的「刷新」。
-     *
-     * 2026-11-09 删掉「常用操作」面板后，首页曾经只剩下拉刷新可触发更新检查；
-     * 设计稿把刷新做成顶栏的一个图标按钮，这条回调就是它的落点。
-     */
+    val onRetryDaemon: () -> Unit,
+    val onCheckUpdates: () -> Unit,
     val onRefresh: () -> Unit = {},
 )

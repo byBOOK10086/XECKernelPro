@@ -81,7 +81,7 @@
     <string name="module_repos_source_save">保存并刷新</string>
     <string name="module_repos_source_current">仓库源：%1$s</string>
     <string name="module_repos_source_fallback">%1$s 不可用 · 已改用 %2$s</string>
-    <string name="module_repos_source_bad_url">请输入 http(s) 地址</string>
+    <string name="module_repos_source_bad_url">请输入不含凭据或片段的 HTTPS 地址</string>
     <string name="module_repos_source_code">源码</string>
     <string name="module_repos_detail_no_readme">这个模块没有提供说明。</string>
     <string name="module_repos_detail_no_release">暂无可下载版本。</string>
@@ -409,6 +409,8 @@ XEC 项目组
     <string name="current_kmi">本设备 KMI 版本：%s</string>
     <string name="current_device_kmi">当前设备的 KMI</string>
     <string name="module_action_success">模块 action 执行成功。</string>
+    <string name="settings_glass_blur">背景模糊</string>
+    <string name="settings_glass_blur_summary">为 MiuiX 首页面板和底栏添加磨砂玻璃效果</string>
     <string name="settings_floating_bottom_bar">悬浮底栏</string>
     <string name="settings_floating_bottom_bar_summary">使用 Apple 风格的悬浮底栏</string>
     <string name="show_only_primary_user_apps">只显示主用户应用</string>
@@ -551,30 +553,37 @@ XEC 项目组
     <!-- 自定义背景：本机私有目录里的浅/深两档壁纸，作为全应用液态玻璃的折射源。 -->
     <string name="settings_wallpaper">自定义背景</string>
     <string name="wallpaper_title">自定义背景</string>
-    <string name="wallpaper_summary_builtin">内置随机池 · 每次冷启动随机抽一张</string>
+    <string name="wallpaper_summary_builtin">未设置背景图</string>
     <string name="wallpaper_summary_light">浅色档 · 已自定义</string>
     <string name="wallpaper_summary_dark">深色档 · 已自定义</string>
     <string name="wallpaper_summary_both">浅色档、深色档 · 均已自定义</string>
     <string name="wallpaper_light_title">浅色档</string>
     <string name="wallpaper_dark_title">深色档</string>
-    <string name="wallpaper_builtin_short">内置</string>
-    <string name="wallpaper_slot_builtin">当前使用内置随机池：每次冷启动随机抽一张。</string>
+    <string name="wallpaper_none_short">无图</string>
+    <string name="wallpaper_slot_builtin">当前档没有背景图。</string>
     <string name="wallpaper_slot_custom">当前使用你选择的图片（仅此档生效）。</string>
     <string name="wallpaper_pick">选择图片</string>
     <string name="wallpaper_replace">更换图片</string>
-    <string name="wallpaper_clear">恢复内置</string>
-    <string name="wallpaper_clear_all">两档都恢复内置随机池</string>
+    <string name="wallpaper_clear">移除图片</string>
+    <string name="wallpaper_clear_all">两档都移除背景图</string>
     <string name="wallpaper_importing">正在处理图片…</string>
     <string name="wallpaper_applied">背景已更新</string>
     <string name="wallpaper_import_failed">图片导入失败：%1$s</string>
     <string name="wallpaper_solid_white">纯白</string>
     <string name="wallpaper_solid_black">纯黑</string>
-    <string name="wallpaper_slot_solid_white">当前使用纯白（固定，不再参与内置随机池轮换）。</string>
-    <string name="wallpaper_slot_solid_black">当前使用纯黑（固定，不再参与内置随机池轮换）。</string>
-    <string name="wallpaper_blur_title">背景模糊</string>
-    <string name="wallpaper_blur_summary">模糊壁纸本身，参照 iOS 桌面壁纸的观感。现在只有壁纸会被模糊，面板已改为扁平实色，不再折射它。</string>
+    <string name="wallpaper_slot_solid_white">当前使用纯白（固定，不使用任何图片）。</string>
+    <string name="wallpaper_slot_solid_black">当前使用纯黑（固定，不使用任何图片）。</string>
+    <string name="wallpaper_blur_title">壁纸模糊</string>
+    <string name="wallpaper_blur_summary">柔化整张壁纸，内核状态卡图片保持清晰</string>
     <string name="wallpaper_note_title">说明</string>
-    <string name="wallpaper_note">图片只写入本机应用私有目录：不申请存储权限、不上传，卸载应用时随应用一起删除。\n浅色、深色两档分别指定——只改一档时，另一档继续用内置随机池。\n图片作为全应用根层壁纸显示；面板已改为扁平实色，不再折射它。\n导入时会按最长边 2560 重编码为 JPEG，相册里的原图不会被改动。</string>
+    <string name="hero_card_section">内核状态卡图片</string>
+    <string name="hero_card_section_note">这张图保持清晰，并拥有独立的浅色、深色槽位；它不会跟随整页壁纸。压暗遮罩按图片亮度自动加浓，亮图上白字也能读。</string>
+    <string name="hero_card_light_title">卡面图片 · 浅色模式</string>
+    <string name="hero_card_dark_title">卡面图片 · 深色模式</string>
+    <string name="hero_card_none">当前档没有卡图，不跟随壁纸。</string>
+    <string name="hero_card_custom">使用独立自定义图片，不跟随壁纸。</string>
+    <string name="hero_card_clear">移除图片</string>
+    <string name="wallpaper_note">图片只写入本机应用私有目录：不申请存储权限、不上传，卸载应用时随应用一起删除。\n浅色、深色两档分别指定——只改一档时，另一档仍然没有图。\n图片作为全应用根层壁纸显示，首页面板与底栏会采样它。\n导入时会按最长边 2560 重编码为 JPEG，相册里的原图不会被改动。</string>
     <!-- TEE 引擎实测看板（验机页）：决定"模拟是否真的生效"的四项事实。 -->
     <!-- 根证书：引擎签链用的是 keybox 里的链，链末证书就是检测方眼里的"根"。
          第三方检测器只拿链末证书的公钥与硬编码的 Google/AOSP/Knox 根公钥比对，对不上就报
@@ -881,7 +890,7 @@ XEC 项目组
     <string name="xec_score_check_root" tools:ignore="MissingTranslation">Root</string>
     <string name="xec_score_check_selinux" tools:ignore="MissingTranslation">SELinux</string>
     <string name="xec_score_check_susfs" tools:ignore="MissingTranslation">SUSFS</string>
-    <string name="xec_score_check_tee" tools:ignore="MissingTranslation">TEE 注入</string>
+    <string name="xec_score_check_tee" tools:ignore="MissingTranslation">仅 TEE 引擎健康</string>
     <string name="xec_score_check_daemon" tools:ignore="MissingTranslation">守护组件</string>
     <string name="xec_score_check_lkm" tools:ignore="MissingTranslation">LKM</string>
     <string name="xec_score_check_compat" tools:ignore="MissingTranslation">接口兼容</string>
@@ -1112,6 +1121,7 @@ XEC 项目组
     <string name="store_source_reset">恢复内置</string>
     <string name="store_notice_source_saved">数据源已保存</string>
     <string name="store_notice_source_reset">已恢复内置数据源</string>
+    <string name="store_notice_source_invalid">请输入不含凭据或片段的 HTTPS 地址</string>
     <string name="store_more">更多</string>
     <string name="store_home_rank">热门榜单</string>
     <string name="store_offline_notice">离线缓存 · 更新于 %1$s</string>
@@ -1252,7 +1262,7 @@ XEC 项目组
     <string name="jailbreak_resume_started">正在重新越狱…</string>
     <string name="home_hero_mount_mode">Magisk 挂载态</string>
     <string name="home_hero_kernel_mode">内核态</string>
-    <string name="home_update_xunlei">迅雷云盘备用下载（提取码 %1$s）</string>
+    <string name="home_update_xunlei">外部迅雷云盘目录（提取码 %1$s）</string>
     <string name="home_update_tap_hint">点按查看更新内容</string>
     <string name="tools_section_tools">工具</string>
     <string name="home_hero_probing">正在获取 Root</string>
@@ -1341,4 +1351,20 @@ XEC 项目组
     <!-- M-4：更新通道完整性（展示发布方摘要；安装前 APK 必须与之一致）。 -->
     <string name="home_update_sha256">SHA-256：%1$s\n\n安装前请确认下载的 APK 与该摘要一致。</string>
     <string name="home_update_sha256_missing">当前更新源未提供 SHA-256 摘要；安装前请到官方发布页核对 APK。</string>
+    <string name="home_check_now">立即检查更新</string>
+    <string name="home_checking">正在检查更新…</string>
+    <string name="home_check_failed">更新检查失败，请稍后重试。</string>
+    <string name="home_up_to_date">当前已是最新版本。</string>
+    <string name="home_update_external">将打开外部网站。应用无法核验浏览器下载的文件。</string>
+    <string name="home_update_open">在浏览器中打开</string>
+    <string name="home_proof_not_run">未执行</string>
+    <string name="home_proof_verified">本地校验通过</string>
+    <string name="home_proof_unverified">未通过校验</string>
+    <string name="home_proof_unknown">暂无结果</string>
+    <string name="tee_sampled_at">采样时间 %1$s</string>
+    <string name="home_proof_time">证明采样时间 %1$s</string>
+    <string name="home_proof_state">硬件证明 · %1$s</string>
+    <string name="tee_previous_sample">上次结果 · 旧证明已失效</string>
+    <string name="tee_refresh_failed">刷新失败，暂无采样结果。</string>
+    <string name="tee_refresh_stale">刷新失败，以下为上次结果。旧证明已失效。</string>
 </resources>

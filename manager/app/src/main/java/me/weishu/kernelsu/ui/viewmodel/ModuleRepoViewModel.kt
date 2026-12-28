@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import me.weishu.kernelsu.R
+import me.weishu.kernelsu.data.network.HttpsUrlPolicy
 import me.weishu.kernelsu.data.repository.ModuleRepoRepository
 import me.weishu.kernelsu.data.repository.ModuleRepoRepositoryImpl
 import me.weishu.kernelsu.data.repository.ModuleRepoSettings
@@ -170,7 +171,9 @@ class ModuleRepoViewModel(
 
     /** 保存仓库源并立即刷新；空串 = 回到默认（自建仓库）。 */
     fun setRepoUrl(url: String) {
-        ModuleRepoSettings.configuredUrl = url.trim()
+        val normalized = url.trim()
+        if (normalized.isNotEmpty() && HttpsUrlPolicy.normalize(normalized) == null) return
+        ModuleRepoSettings.configuredUrl = normalized
         _uiState.update { it.copy(repoUrl = ModuleRepoSettings.primaryUrl) }
         refresh()
     }

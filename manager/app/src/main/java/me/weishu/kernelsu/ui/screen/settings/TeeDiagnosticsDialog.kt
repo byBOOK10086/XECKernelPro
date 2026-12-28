@@ -51,9 +51,22 @@ fun TeeDiagnosticsDialog(
             if (uiState.teeDiagnosticsBusy) {
                 Text(stringResource(R.string.settings_tee_diag_busy))
             }
-            val snapshot = uiState.teeDiagnostics
+            val reading = uiState.reading
+            val snapshot = reading.sample
+            val format = java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT, java.text.DateFormat.MEDIUM)
+            if (reading.failed || (!reading.current && snapshot != null)) {
+                val label = when {
+                    !reading.failed -> R.string.tee_previous_sample
+                    snapshot == null -> R.string.tee_refresh_failed
+                    else -> R.string.tee_refresh_stale
+                }
+                Text(stringResource(label))
+            }
+            snapshot?.let {
+                Text(stringResource(R.string.tee_sampled_at, format.format(java.util.Date(it.sampledAtMs))))
+            }
             if (snapshot == null) {
-                if (!uiState.teeDiagnosticsBusy) {
+                if (!uiState.teeDiagnosticsBusy && !reading.failed) {
                     Text(stringResource(R.string.settings_tee_diag_none))
                 }
             } else {
@@ -100,7 +113,6 @@ fun TeeDiagnosticsDialog(
                     )
                     add("rkp_tool=${snapshot.realRepairTool ?: "-"}")
                     // L-3：把 90s 证明缓存年龄暴露到诊断输出；"重新探测"会先清缓存再 probe(fresh)。
-                    add("attestation_cache_age_ms=${TeeAttestation.cacheAgeMs() ?: "-"}")
                     if (snapshot.errors.isNotEmpty()) {
                         add("errors=${snapshot.errors.joinToString("; ").take(240)}")
                     }
@@ -132,7 +144,10 @@ fun TeeDiagnosticsDialog(
             if (uiState.teeAttestationBusy) {
                 Text(stringResource(R.string.settings_tee_diag_busy))
             }
-            uiState.teeAttestationSummary?.let {
+            reading.proofAtMs?.let {
+                Text(stringResource(R.string.home_proof_time, format.format(java.util.Date(it))))
+            }
+            reading.summary?.let {
                 Text("attestation: $it", fontFamily = FontFamily.Monospace, fontSize = 11.sp)
             }
             if (uiState.teeVendorRepairBusy) {
@@ -149,18 +164,18 @@ fun TeeDiagnosticsDialog(
             )
             TextButton(
                 text = stringResource(R.string.settings_tee_diag_repair),
-                enabled = !repairing,
+                enabled = !repairing && reading.current,
                 onClick = actions.onRunTeeRepair,
             )
             TextButton(
                 text = stringResource(R.string.settings_tee_diag_attestation),
-                enabled = !repairing,
+                enabled = !repairing && reading.current,
                 onClick = actions.onRunTeeAttestation,
             )
             if (uiState.teeVendorRepairAvailable) {
                 TextButton(
                     text = stringResource(R.string.settings_tee_diag_rkp),
-                    enabled = !repairing,
+                    enabled = !repairing && reading.current,
                     onClick = actions.onRunTeeRkpRepair,
                 )
             }

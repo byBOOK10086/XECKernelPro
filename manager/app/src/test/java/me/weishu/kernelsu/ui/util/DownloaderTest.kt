@@ -133,4 +133,63 @@ class DownloaderTest {
         assertFalse(verifyDownloadedApkSha256(null, android.net.Uri.EMPTY, ""))
         assertFalse(verifyDownloadedApkSha256(null, android.net.Uri.EMPTY, "deadbeef"))
     }
+
+    @Test fun unsafeMetadataCannotReplaceTheLastGoodRelease() {
+        for (url in listOf("http://example.invalid/app.apk", "file:///local", "https://u@example.invalid/app.apk")) {
+            val body = org.json.JSONObject().put("versionCode", 123).put("apkUrl", url)
+            assertEquals(0, parseSiteVersionJson(body.toString()).versionCode)
+        }
+        val valid = org.json.JSONObject().put("versionCode", 123).put("apkUrl", "https://example.invalid/app.apk")
+            .put("xunlei", org.json.JSONObject().put("url", "http://pan.xunlei.com/example"))
+        assertEquals("", parseSiteVersionJson(valid.toString()).xunleiUrl)
+    }
+
+    @Test fun mirrorAssetComparisonUsesCanonicalOriginAndEnforcesApkPath() {
+        assertTrue(
+            isAllowedUpdateAssetUrl(
+                "https://CDN.Example.Test:443",
+                "https://cdn.example.test/d/apk/app_31467-release.apk",
+            ),
+        )
+        assertTrue(
+            isAllowedUpdateAssetUrl(
+                "https://cdn.example.test",
+                "https://CDN.EXAMPLE.TEST/d/apk/app.apk?token=ok",
+            ),
+        )
+        assertFalse(
+            isAllowedUpdateAssetUrl(
+                "https://cdn.example.test",
+                "https://cdn.example.test/other/app.apk",
+            ),
+        )
+        assertFalse(
+            isAllowedUpdateAssetUrl(
+                "https://cdn.example.test:8443",
+                "https://cdn.example.test/d/apk/app.apk",
+            ),
+        )
+        assertFalse(
+            isAllowedUpdateAssetUrl(
+                "https://cdn.example.test",
+                "https://cdn.example.test.evil.test/d/apk/app.apk",
+            ),
+        )
+        for (path in listOf(
+            "/d/apk/../outside.apk",
+            "/d/apk/%2e%2e/outside.apk",
+            "/d/apk//outside.apk",
+        )) {
+            assertFalse(
+                "expected traversal to be rejected: $path",
+                isAllowedUpdateAssetUrl("https://cdn.example.test", "https://cdn.example.test$path"),
+            )
+        }
+        assertTrue(
+            isAllowedUpdateAssetUrl(
+                "https://cdn.example.test",
+                "https://cdn.example.test/d/apk/./outside.apk",
+            ),
+        )
+    }
 }

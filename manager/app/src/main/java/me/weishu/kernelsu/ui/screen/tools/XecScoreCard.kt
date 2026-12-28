@@ -169,10 +169,10 @@ fun XecScoreCard(
                         },
                     )
                     ScoreMetric(
-                        label = "守护进程",
+                        label = "守护组件",
                         value = when (state.daemonProbeStatus) {
-                            DaemonProbeStatus.PRESENT -> "在线"
-                            DaemonProbeStatus.MISSING -> "离线"
+                            DaemonProbeStatus.PRESENT -> "存在"
+                            DaemonProbeStatus.MISSING -> "未找到"
                             DaemonProbeStatus.UNKNOWN -> "未检测"
                         },
                     )

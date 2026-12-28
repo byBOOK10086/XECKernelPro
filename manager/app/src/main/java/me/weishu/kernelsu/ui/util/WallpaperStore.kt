@@ -2,7 +2,6 @@ package me.weishu.kernelsu.ui.util
 
 import android.content.Context
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.graphics.ImageDecoder
 import android.net.Uri
 import kotlinx.coroutines.Dispatchers
@@ -36,11 +35,28 @@ object WallpaperStore {
     const val DARK = "dark"
 
     /**
+     * 内核状态卡的浅色档槽位。
+     *
+     * 与 [LIGHT] 分开是 V3 的核心诉求：整页壁纸是柔化的，而状态卡那张图必须**保持清晰**。
+     * 两者共用一张图时，"换壁纸"和"换卡面"绑死，也无法给卡面单独挑一张适合压字的图。
+     */
+    const val HERO_LIGHT = "hero-light"
+
+    /** 内核状态卡的深色档槽位，见 [HERO_LIGHT]。 */
+    const val HERO_DARK = "hero-dark"
+
+    /** 壁纸槽位全集（"移除背景图"只清这两个，不碰内核卡图）。 */
+    private val WALLPAPER_SLOTS = listOf(LIGHT, DARK)
+
+    /** 该槽位是不是内核卡图槽位。 */
+    fun isHeroSlot(slot: String): Boolean = slot == HERO_LIGHT || slot == HERO_DARK
+
+    /**
      * 纯色档的哨兵"文件名"。
      *
      * 用 `@` 前缀是为了和真实文件名（`light-<时间戳>.jpg`）在结构上不可能撞车——这两个档位
      * 不落盘、不解码，只是"这一档固定用某个纯色"的标记。放在同一个设置项里，是为了让
-     * "有没有自定义背景""要不要走内置随机池"这些已有判断一次都不用改。
+     * "有没有自定义背景""这一档有没有图"这些已有判断一次都不用改。
      */
     const val SOLID_WHITE = "@white"
 
@@ -105,40 +121,72 @@ object WallpaperStore {
         return edge.coerceIn(128, DISPLAY_MAX_EDGE)
     }
 
-    /**
-     * 把内置池的 drawable 按最长边 [maxEdge] 解成位图（模糊档专用）。
-     *
-     * 用 [BitmapFactory] 而不是 `ImageDecoder`：这里要的正是"粗糙的降采样"，
-     * `inSampleSize` 的 2 的幂次步进足够，且不必再走一遍 ImageDecoder 的开销。
-     * 解码失败返回 null，调用方回落到原来的 `painterResource` 路径。
-     */
-    fun decodeResource(context: Context, resId: Int, maxEdge: Int): Bitmap? = runCatching {
-        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeResource(context.resources, resId, bounds)
-        val longest = maxOf(bounds.outWidth, bounds.outHeight)
-        if (longest <= 0) return@runCatching null
-        var sample = 1
-        while (longest / (sample * 2) >= maxEdge) sample *= 2
-        BitmapFactory.decodeResource(
-            context.resources,
-            resId,
-            BitmapFactory.Options().apply {
-                inSampleSize = sample
-                inPreferredConfig = Bitmap.Config.ARGB_8888
-            },
-        )
-    }.getOrNull()
-
     /** 名字为空、纯色档标记、或文件已被清掉都算"没有自定义图"，但前两者各自另有渲染路径。 */
     fun exists(context: Context, name: String): Boolean =
         name.isNotEmpty() && (isSolid(name) || fileOf(context, name).isFile)
 
-    /** 解码一张本地壁纸；文件不存在、格式不支持时返回 null（调用方回落到内置池）。 */
-    fun decode(file: File, maxEdge: Int): Bitmap? {
+    /**
+     * 解码一张本地壁纸；文件不存在、格式不支持时返回 null —— 那就是"没有图"，
+     * 调用方按无图处理（卡图槽位与背景槽位各自独立回落，互不影响）。
+     *
+     * [softenRadius] > 0 时在解码结果上再抹一遍盒式模糊（见 [BoxBlur]）：降采样只解决
+     * "分辨率过高"，放大时的双线性插值仍会在强边缘留下可见折线，预柔化把那层折线吃掉。
+     */
+    fun decode(file: File, maxEdge: Int, softenRadius: Int = 0): Bitmap? {
         if (!file.isFile) return null
         return runCatching {
-            decodeSource(ImageDecoder.createSource(file), maxEdge)
+            soften(decodeSource(ImageDecoder.createSource(file), maxEdge), softenRadius)
         }.getOrNull()
+    }
+
+    /**
+     * 预柔化：一次性把模糊烘进位图。
+     *
+     * 像素量超过 [BoxBlur.PIXEL_BUDGET] 直接跳过——那种尺寸下双线性放大已经够糊，
+     * 硬抹一遍只会在拖动模糊滑杆时把 IO 线程占住，换不来可见收益。
+     */
+    private fun soften(bitmap: Bitmap, radius: Int): Bitmap {
+        if (radius <= 0 || bitmap.isRecycled) return bitmap
+        val width = bitmap.width
+        val height = bitmap.height
+        if (width <= 0 || height <= 0) return bitmap
+        if (width.toLong() * height.toLong() > BoxBlur.PIXEL_BUDGET) return bitmap
+        val pixels = IntArray(width * height)
+        bitmap.getPixels(pixels, 0, width, 0, 0, width, height)
+        val blurred = BoxBlur.blurArgb(pixels, width, height, radius)
+        val out = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        out.setPixels(blurred, 0, width, 0, 0, width, height)
+        bitmap.recycle()
+        return out
+    }
+
+    /**
+     * 位图的平均相对亮度，用于"这张图该压多浓的遮罩"。
+     *
+     * 只采中心 [inset] 之内的一小片网格：`ContentScale.Crop` 会裁掉四周，边缘像素根本不会
+     * 出现在卡面上，把它们算进来会把结论往错的方向拉。网格默认 12×12 = 144 次 `getPixel`。
+     */
+    fun averageLuminance(bitmap: Bitmap, grid: Int = 12, inset: Float = 0.15f): Float {
+        if (bitmap.isRecycled) return 0f
+        val width = bitmap.width
+        val height = bitmap.height
+        if (width <= 0 || height <= 0) return 0f
+        val steps = grid.coerceIn(2, 32)
+        val lowX = (width * inset).toInt().coerceIn(0, width - 1)
+        val highX = (width * (1f - inset)).toInt().coerceIn(lowX + 1, width)
+        val lowY = (height * inset).toInt().coerceIn(0, height - 1)
+        val highY = (height * (1f - inset)).toInt().coerceIn(lowY + 1, height)
+        var total = 0.0
+        var samples = 0
+        for (row in 0 until steps) {
+            val y = lowY + ((highY - lowY - 1) * row) / (steps - 1)
+            for (column in 0 until steps) {
+                val x = lowX + ((highX - lowX - 1) * column) / (steps - 1)
+                total += GlassInk.relativeLuminance(bitmap.getPixel(x, y))
+                samples++
+            }
+        }
+        return if (samples == 0) 0f else (total / samples).toFloat()
     }
 
     /**
@@ -188,15 +236,22 @@ object WallpaperStore {
         }
     }
 
-    /** 丢弃一张壁纸（切回内置池或换成纯色档时调用）。纯色档没有文件，直接忽略。 */
+    /** 丢弃一张壁纸（换图或换成纯色档时调用）。纯色档没有文件，直接忽略。 */
     fun discard(context: Context, name: String) {
         if (name.isEmpty() || isSolid(name)) return
         fileOf(context, name).delete()
     }
 
-    /** 清空全部自定义壁纸（"恢复内置随机池"）。 */
-    fun clearAll(context: Context) {
-        dir(context).listFiles()?.forEach { it.delete() }
+    /**
+     * 清空两档自定义壁纸（回到"无图"）。
+     *
+     * 只删壁纸槽位：内核卡图是独立选择，用户点"移除背景图"时不该把它一起丢掉。
+     * 旧实现删目录下一切文件 —— V3 加了 hero- 槽位之后那就是静默数据丢失。
+     */
+    fun clearWallpapers(context: Context) {
+        dir(context).listFiles()?.forEach { file ->
+            if (WALLPAPER_SLOTS.any { file.name.startsWith("$it-") }) file.delete()
+        }
     }
 
     /**

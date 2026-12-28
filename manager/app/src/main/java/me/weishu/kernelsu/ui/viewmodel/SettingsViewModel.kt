@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import me.weishu.kernelsu.Natives
@@ -70,6 +71,8 @@ class SettingsViewModel(
             val enableWebDebugging = repo.enableWebDebugging
             val wallpaperLight = repo.wallpaperLight
             val wallpaperDark = repo.wallpaperDark
+            val heroLight = repo.heroLight
+            val heroDark = repo.heroDark
             val wallpaperBlur = repo.wallpaperBlur
             val colorStyle = repo.colorStyle
             val colorSpec = repo.colorSpec
@@ -121,6 +124,8 @@ class SettingsViewModel(
                     enableWebDebugging = enableWebDebugging,
                     wallpaperLight = wallpaperLight,
                     wallpaperDark = wallpaperDark,
+                    heroLight = heroLight,
+                    heroDark = heroDark,
                     wallpaperBlur = wallpaperBlur,
                     colorStyle = colorStyle,
                     colorSpec = colorSpec,
@@ -142,6 +147,7 @@ class SettingsViewModel(
                     isSusfsEnabled = isSusfsEnabled,
                     isLateLoadMode = isLateLoadMode,
                     isTeeEngineEnabled = isTeeEngineEnabled,
+                    reading = if (it.isTeeEngineEnabled == isTeeEngineEnabled) it.reading else it.reading.invalidate(),
                     uploadAccountConfigured = uploadAccountUser.isNotEmpty(),
                     uploadAccountUser = uploadAccountUser,
                     uploadBaseConfigured = uploadBaseConfigured,
@@ -253,9 +259,9 @@ class SettingsViewModel(
     /**
      * 切到自定义背景（[name] 为 [WallpaperStore] 落盘后的文件名）。
      *
-     * 传空串即"恢复内置随机池"。这里只改设置项，不动文件——文件的生命周期由
+     * 传空串即"移除图片、回到无图"。这里只改设置项，不动文件——文件的生命周期由
      * [WallpaperStore] 负责（导入成功才写设置，清空时先改设置再删文件，任何一步
-     * 中断最坏结果都只是回落到内置池，不会出现"设置指向不存在的图"这种状态）。
+     * 中断最坏结果都只是回到无图，不会出现"设置指向不存在的图"这种状态）。
      */
     fun setWallpaperLight(name: String) {
         repo.wallpaperLight = name
@@ -265,6 +271,17 @@ class SettingsViewModel(
     fun setWallpaperDark(name: String) {
         repo.wallpaperDark = name
         _uiState.update { it.copy(wallpaperDark = name) }
+    }
+
+    /** 切到自定义内核卡图片（[name] 为 `hero-` 槽位落盘后的文件名）。空串 = 跟随壁纸。 */
+    fun setHeroLight(name: String) {
+        repo.heroLight = name
+        _uiState.update { it.copy(heroLight = name) }
+    }
+
+    fun setHeroDark(name: String) {
+        repo.heroDark = name
+        _uiState.update { it.copy(heroDark = name) }
     }
 
     /** 背景模糊强度（百分比 0..100）。拖动结束才落盘，拖动过程只改本地状态。 */
@@ -391,7 +408,7 @@ class SettingsViewModel(
                 }
                 return@launch
             }
-            _uiState.update { it.copy(isTeeEngineEnabled = enabled) }
+            _uiState.update { it.copy(isTeeEngineEnabled = enabled, reading = it.reading.invalidate()) }
             if (!enabled) {
                 // `builtin tee off` 已落盘开关、清掉内置树并压制外部引擎，但已经在
                 // 运行的 keymint/injector 与 keystore2 里的注入要到重启才消失；文案
@@ -427,7 +444,6 @@ class SettingsViewModel(
                 teeDiagnosticsOpen = true,
                 teeRepairSteps = emptyList(),
                 teeRepairMessage = null,
-                teeAttestationSummary = null,
                 teeVendorRepairMessage = null,
             )
         }
@@ -440,13 +456,15 @@ class SettingsViewModel(
 
     fun refreshTeeDiagnostics() {
         if (_uiState.value.teeDiagnosticsBusy) return
-        _uiState.update { it.copy(teeDiagnosticsBusy = true) }
+        val request = _uiState.updateAndGet {
+            it.copy(teeDiagnosticsBusy = true, reading = it.reading.invalidate())
+        }.reading.generation
         viewModelScope.launch(Dispatchers.IO) {
             val snapshot = runCatching { TeeDiagnostics.probe(fresh = true) }.getOrNull()
             val rkpAvailable = runCatching { RkpRepair.probeTool() }.getOrNull() != null
             _uiState.update {
                 it.copy(
-                    teeDiagnostics = snapshot ?: it.teeDiagnostics,
+                    reading = it.reading.complete(request, snapshot),
                     teeDiagnosticsBusy = false,
                     teeVendorRepairAvailable = rkpAvailable,
                 )
@@ -456,12 +474,16 @@ class SettingsViewModel(
 
     /** 一键修复：失败时也带回已执行步骤与原因（不再把失败包装成成功）。 */
     fun runTeeRepair() {
-        if (_uiState.value.teeRepairBusy) return
-        _uiState.update {
-            it.copy(teeRepairBusy = true, teeRepairSteps = emptyList(), teeRepairMessage = null)
-        }
+        val previous = _uiState.value
+        if (previous.teeRepairBusy || !previous.reading.current) return
+        val engineDir = previous.reading.sample?.engineDir
+        val request = _uiState.updateAndGet {
+            it.copy(
+                teeRepairBusy = true, teeRepairSteps = emptyList(), teeRepairMessage = null,
+                reading = it.reading.invalidate(),
+            )
+        }.reading.generation
         viewModelScope.launch(Dispatchers.IO) {
-            val engineDir = _uiState.value.teeDiagnostics?.engineDir
             val result = TeeDiagnostics.oneTapRepair(engineDir)
             val error = result.exceptionOrNull()
             val steps = result.getOrNull()
@@ -472,7 +494,7 @@ class SettingsViewModel(
                     teeRepairBusy = false,
                     teeRepairSteps = steps,
                     teeRepairMessage = error?.message,
-                    teeDiagnostics = snapshot ?: it.teeDiagnostics,
+                    reading = it.reading.complete(request, snapshot),
                 )
             }
         }
@@ -480,23 +502,31 @@ class SettingsViewModel(
 
     /** 现场取一次硬件证明（KeyDescription），确认证明链是否真的由硬件/TEE 签发。 */
     fun runTeeAttestation() {
-        if (_uiState.value.teeAttestationBusy) return
-        _uiState.update { it.copy(teeAttestationBusy = true, teeAttestationSummary = null) }
+        val before = _uiState.value
+        if (before.teeAttestationBusy || !before.reading.current) return
+        _uiState.update {
+            it.copy(teeAttestationBusy = true, reading = it.reading.copy(summary = null, proofAtMs = null))
+        }
         viewModelScope.launch(Dispatchers.IO) {
             val result = runCatching { TeeAttestation.probe() }.getOrNull()
-            val keyboxTrusted = _uiState.value.teeDiagnostics?.keybox?.ok
+            val keyboxTrusted = before.reading.sample?.keybox?.ok
             val summary = result?.let { TeeAttestation.summary(it, keyboxTrusted) }
                 ?: "硬件证明探测异常（无法读取 AndroidKeyStore）"
             _uiState.update {
-                it.copy(teeAttestationBusy = false, teeAttestationSummary = summary)
+                it.copy(
+                    teeAttestationBusy = false,
+                    reading = it.reading.withProof(before.reading.generation, summary, System.currentTimeMillis()),
+                )
             }
         }
     }
 
     /** 厂商 RKP 重签：仅当设备存在可信的 KmInstallKeybox 工具时显示。 */
     fun runTeeRkpRepair() {
-        if (_uiState.value.teeVendorRepairBusy) return
-        _uiState.update { it.copy(teeVendorRepairBusy = true, teeVendorRepairMessage = null) }
+        if (_uiState.value.teeVendorRepairBusy || !_uiState.value.reading.current) return
+        val request = _uiState.updateAndGet {
+            it.copy(teeVendorRepairBusy = true, teeVendorRepairMessage = null, reading = it.reading.invalidate())
+        }.reading.generation
         viewModelScope.launch(Dispatchers.IO) {
             val result = RkpRepair.installLive()
             val message = result.getOrElse { it.message ?: "厂商 RKP 重签失败" }
@@ -505,7 +535,7 @@ class SettingsViewModel(
                 it.copy(
                     teeVendorRepairBusy = false,
                     teeVendorRepairMessage = message,
-                    teeDiagnostics = snapshot ?: it.teeDiagnostics,
+                    reading = it.reading.complete(request, snapshot),
                 )
             }
         }

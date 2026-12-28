@@ -134,7 +134,7 @@ internal fun Modifier.xClearGlassLayer(
     block: XcBlockBackground? = null,
 ): Modifier {
     val surface = Xc.colors.surface
-    val shaderSupported = remember { isRuntimeShaderSupported() }
+    val shaderSupported = remember { isRuntimeShaderSupported() && clearShaderUsable }
     val active = glassEnabled && backdrop != null
 
     // 实测高度决定是不是"薄表面"（收起的顶栏）。用像素阈值而不是 dp：

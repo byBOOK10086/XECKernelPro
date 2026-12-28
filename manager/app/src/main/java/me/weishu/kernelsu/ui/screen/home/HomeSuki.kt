@@ -46,20 +46,17 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import me.weishu.kernelsu.ui.component.rebootlistpopup.RebootListPopupMiuix
-import me.weishu.kernelsu.ui.component.dialog.rememberConfirmDialog
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import me.weishu.kernelsu.R
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.animateIntAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.graphics.graphicsLayer
 import kotlinx.coroutines.delay
 import me.weishu.kernelsu.ui.design.sukisu.SukiDuration
@@ -121,6 +118,7 @@ fun HomePagerSuki(
         initialValue = 0,
         key1 = state.ksuVersion,
         key2 = state.isRootAvailable,
+        key3 = state.refreshGeneration,
     ) {
         value = if (state.ksuVersion == null) {
             0
@@ -149,7 +147,8 @@ fun HomePagerSuki(
         ) {
             item {
                 SukiBrandBarWithActions(
-                    onRefresh = actions.onRefresh,
+                    state = state,
+                    actions = actions,
                     modifier = Modifier.sukiAppear(index = 0, enabled = !appearDone),
                 )
             }
@@ -209,7 +208,7 @@ fun HomePagerSuki(
                         SukiWarning(
                             text = stringResource(R.string.home_daemon_unknown),
                             tone = SukiTone.Neutral,
-                            onClick = actions.onRefresh,
+                            onClick = actions.onRetryDaemon,
                         )
                     }
                 }
@@ -253,6 +252,7 @@ fun HomePagerSuki(
                     // 值必须来自真实探针：无 root / 探针未落定时不能继续报「内置 · OMK」。
                     SukiRow(
                         title = stringResource(R.string.home_tee_engine),
+                        subtitle = proofSummary(state),
                         value = when {
                             !state.isRootAvailable -> stringResource(R.string.home_tee_engine_unknown)
                             state.teeHealthy == true -> stringResource(R.string.home_tee_engine_value)
@@ -357,17 +357,7 @@ private fun SukiUpdateCard(
     actions: HomeActions,
 ) {
     val info = state.latestVersionInfo
-    val changelogTitle = stringResource(R.string.module_changelog)
-    val digestMissing = stringResource(R.string.home_update_sha256_missing)
-    val updateLabel = stringResource(R.string.module_update)
-    var pendingDownloadUrl by remember { mutableStateOf("") }
-    val updateDialog = rememberConfirmDialog(
-        onConfirm = {
-            pendingDownloadUrl.takeIf { it.isNotEmpty() }?.let { actions.onOpenUrl(it) }
-            pendingDownloadUrl = ""
-        },
-        onDismiss = { pendingDownloadUrl = "" },
-    )
+    val showUpdate = rememberUpdatePrompt(info, actions)
     SukiCard {
         SukiRow(
             title = stringResource(R.string.new_version_available, info.versionCode),
@@ -375,61 +365,40 @@ private fun SukiUpdateCard(
             value = stringResource(R.string.module_update),
             leading = Icons.Rounded.SystemUpdate,
             divider = false,
-            onClick = {
-                if (info.downloadUrl.isNotEmpty()) {
-                    pendingDownloadUrl = info.downloadUrl
-                    updateDialog.showConfirm(
-                        title = changelogTitle,
-                        content = info.changelog.ifEmpty { digestMissing },
-                        markdown = true,
-                        confirm = updateLabel,
-                    )
-                }
-            },
+            onClick = { showUpdate(false) },
         )
         if (info.xunleiUrl.isNotEmpty()) {
             SukiRow(
                 title = stringResource(R.string.home_update_xunlei, info.xunleiCode.ifEmpty { "-" }),
                 leading = Icons.Rounded.Download,
                 divider = false,
-                onClick = { actions.onOpenUrl(info.xunleiUrl) },
+                onClick = { showUpdate(true) },
             )
         }
     }
 }
 
-/** 顶栏：品牌 + 电源 + 刷新。刷新图标点一次转一圈。 */
 @Composable
 private fun SukiBrandBarWithActions(
-    onRefresh: () -> Unit,
+    state: HomeUiState,
+    actions: HomeActions,
     modifier: Modifier = Modifier,
 ) {
-    var turns by remember { mutableIntStateOf(0) }
-    val spin by animateFloatAsState(
-        targetValue = turns * 360f,
-        animationSpec = sukiSpec(700, SukiEasing.emphasized),
-        label = "sukiRefreshSpin",
-    )
+    val spin = refreshRotation(state.isRefreshing)
     me.weishu.kernelsu.ui.design.sukisu.SukiBrandBar(
         modifier = modifier,
         trailing = {
-            // 之前这个电源图标被错接成"刷新"（sukiClickable(onClick = onRefresh)），
-            // nova 层根本没地方重启（2026-12-18 bugreport）。现在打开和第一层同一个
-            // 重启菜单（重启 / 重启到 Bootloader / Recovery …）。
+            HomeUpdateButton(state, actions, Suki.colors.secondary)
             RebootListPopupMiuix(iconTint = Suki.colors.secondary)
             Spacer(Modifier.width(6.dp))
-            Icon(
-                imageVector = Icons.Rounded.Refresh,
-                contentDescription = stringResource(R.string.home_refresh),
-                tint = Suki.colors.secondary,
-                modifier = Modifier
-                    .size(22.dp)
-                    .graphicsLayer { rotationZ = spin }
-                    .sukiClickable {
-                        turns += 1
-                        onRefresh()
-                    },
-            )
+            androidx.compose.material3.IconButton(onClick = actions.onRefresh, enabled = !state.isRefreshing) {
+                Icon(
+                    imageVector = Icons.Rounded.Refresh,
+                    contentDescription = stringResource(R.string.home_refresh),
+                    tint = Suki.colors.secondary,
+                    modifier = Modifier.size(22.dp).graphicsLayer { rotationZ = spin },
+                )
+            }
         },
     )
 }
@@ -503,7 +472,7 @@ private fun SukiStatusCard(
             .clip(RoundedCornerShape(Suki.shapes.cardLg))
             .background(cardFill.sukiSurface())
             .sukiClickable(onClick = if (jailbreakPending) onJailbreak else onInstall)
-            .padding(horizontal = 22.dp, vertical = 22.dp),
+            .padding(horizontal = 16.dp, vertical = 16.dp),
     ) {
         SukiTag(text = modeText, fg = toneColor, bg = tagFill)
         Spacer(Modifier.height(14.dp))

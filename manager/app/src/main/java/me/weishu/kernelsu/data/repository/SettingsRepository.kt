@@ -33,14 +33,23 @@ interface SettingsRepository {
     var pageScale: Float
 
     /**
-     * 自定义背景的文件名（空串 = 使用内置随机池）。
+     * 自定义背景的文件名（空串 = 这一档没有背景图）。
      *
      * 存的是 `filesDir/wallpapers/` 下的文件名而不是布尔开关：文件才是唯一事实来源，
-     * 名字对不上（比如被清理、被换过）时读出来就是不存在的文件，调用侧自然回落内置池，
+     * 名字对不上（比如被清理、被换过）时读出来就是不存在的文件，调用侧按"无图"处理，
      * 不需要额外的一致性检查。
      */
     var wallpaperLight: String
     var wallpaperDark: String
+
+    /**
+     * 内核状态卡的图片文件名（空串 = 跟随当前深浅档的壁纸，也就是旧行为）。
+     *
+     * 与 [wallpaperLight] / [wallpaperDark] 同一套落盘规则（`filesDir/wallpapers/`），
+     * 但槽位前缀是 `hero-`：换壁纸不该换掉卡面，换卡面也不该动壁纸。
+     */
+    var heroLight: String
+    var heroDark: String
 
     /**
      * 背景模糊强度，百分比 0..100（0 = 关）。

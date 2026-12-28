@@ -86,6 +86,8 @@ internal object KeyboxPoolRepository {
     private const val CLOUD_SOURCE_NAME = "XECKernel Ultra 密钥箱"
     private const val CLOUD_FEED_NAME = "XECKernel Ultra 云端密钥箱"
     private val client = OkHttpClient.Builder()
+        .followRedirects(false)
+        .followSslRedirects(false)
         .connectTimeout(10, TimeUnit.SECONDS).readTimeout(12, TimeUnit.SECONDS)
         .callTimeout(20, TimeUnit.SECONDS).build()
 
@@ -379,8 +381,10 @@ internal object KeyboxPoolRepository {
     }
 
     private suspend fun fetchOne(source: Source, url: String): SourceResult {
+        check(KeyboxFeedPolicy.check(url) == null) { "HTTPS required" }
         val request = Request.Builder().url(url).build()
         client.newCall(request).execute().use { response ->
+            check(response.request.url == request.url && response.request.url.isHttps) { "Unexpected feed URL" }
             check(response.isSuccessful) { "HTTP ${response.code}" }
             val body = requireNotNull(response.body) { "empty body" }
             check(body.contentLength() <= MAX_BYTES) { "body too large" }

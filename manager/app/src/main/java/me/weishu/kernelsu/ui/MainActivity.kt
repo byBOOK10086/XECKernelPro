@@ -40,7 +40,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.animation.togetherWith
 import androidx.navigation3.ui.NavDisplayTransitionEffects
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.res.painterResource
+import androidx.compose.runtime.key
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -94,6 +94,10 @@ import me.weishu.kernelsu.ui.component.dialog.LocalXDialogHost
 import me.weishu.kernelsu.ui.component.dialog.XDialogHost
 import me.weishu.kernelsu.ui.component.dialog.XDialogHostState
 import me.weishu.kernelsu.ui.design.clear.LocalWallpaperBackdrop
+import me.weishu.kernelsu.ui.design.clear.LocalHomeBackdrop
+import me.weishu.kernelsu.ui.design.clear.LocalHomePanelAlpha
+import me.weishu.kernelsu.ui.design.sukisu.DockWallpaper
+import me.weishu.kernelsu.ui.design.sukisu.LocalDockWallpaper
 import me.weishu.kernelsu.ui.design.liquid.XDropletHost
 import me.weishu.kernelsu.ui.design.panel.Xc8Dock
 import me.weishu.kernelsu.ui.design.token.Xc
@@ -142,7 +146,6 @@ import me.weishu.kernelsu.ui.screen.wallpaper.WallpaperScreen
 import me.weishu.kernelsu.ui.theme.KernelSUTheme
 import me.weishu.kernelsu.ui.theme.isInDarkTheme
 
-import kotlin.random.Random
 import me.weishu.kernelsu.ui.theme.LocalColorMode
 import me.weishu.kernelsu.ui.theme.LocalEnableBlur
 import me.weishu.kernelsu.ui.theme.LocalEnableFloatingBottomBar
@@ -152,6 +155,7 @@ import me.weishu.kernelsu.ui.util.getSuperuserCount
 import me.weishu.kernelsu.ui.util.install
 import me.weishu.kernelsu.ui.util.KsuCli
 import me.weishu.kernelsu.ui.util.rememberBlurBackdrop
+import me.weishu.kernelsu.ui.util.BoxBlur
 import me.weishu.kernelsu.ui.util.rememberContentReady
 import me.weishu.kernelsu.ui.util.WallpaperStore
 import me.weishu.kernelsu.ui.util.GlobalBackgroundStore
@@ -161,28 +165,6 @@ import me.weishu.kernelsu.ui.viewmodel.ModuleViewModel
 import me.weishu.kernelsu.ui.viewmodel.SuperUserViewModel
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.blur.layerBackdrop
-
-/**
- * 壁纸池：亮色原版与深色适配版各四张（`bg_light_1..4` / `bg_dark_1..4`，暗版由
- * 亮版自适应压暗到同一亮度带生成）。每次冷启动随机抽一张，深浅模式只决定取
- * 哪一档调色，不改变抽中的那张。
- */
-private const val WALLPAPER_COUNT = 4
-
-
-private val BG_LIGHT_DRAWABLES = intArrayOf(
-    R.drawable.bg_light_1,
-    R.drawable.bg_light_2,
-    R.drawable.bg_light_3,
-    R.drawable.bg_light_4,
-)
-
-private val BG_DARK_DRAWABLES = intArrayOf(
-    R.drawable.bg_dark_1,
-    R.drawable.bg_dark_2,
-    R.drawable.bg_dark_3,
-    R.drawable.bg_dark_4,
-)
 
 open class MainActivity : ComponentActivity() {
     private var themeTextResources: me.weishu.kernelsu.data.theme.ThemeTextResources? = null
@@ -302,9 +284,7 @@ open class MainActivity : ComponentActivity() {
                 LocalNavigator provides navigator,
                 LocalDensity provides density,
                 LocalColorMode provides appSettings.colorMode.value,
-                // MIUI 8 全盘替换：界面语言从"流体玻璃"改成"白色分组面板 + 1px 分隔线"，
-                // 模糊不再参与渲染。设置里的开关仍然保留（写进状态、读得出来），只是这一层
-                // 不再把它下发给任何玻璃表面 —— 否则用户随手一开，整个界面又回到旧的形态。
+                // 其它页面仍使用纸质面板。首页和底栏通过独立的壁纸源控制。
                 LocalEnableBlur provides false,
                 LocalEnableFloatingBottomBar provides uiState.enableFloatingBottomBar,
                 LocalEnableFloatingBottomBarBlur provides uiState.enableFloatingBottomBarBlur,
@@ -312,27 +292,22 @@ open class MainActivity : ComponentActivity() {
             ) {
                 // XcTheme 必须包在 KernelSUTheme 外面：miuix 主题内部会重新下发
                 // 一次 LocalIndication，圆角高光只有在它之内才覆盖得住。
+                val activeDark = isInDarkTheme()
+                val activeWallpaper = if (activeDark) uiState.wallpaperDark else uiState.wallpaperLight
+                // 「背后有没有图可透」只看用户自己给的图：默认无图、纯色档、文件缺失都算没有。
+                val wallpaperFilePresent = remember(activeWallpaper) {
+                    activeWallpaper.isNotEmpty() &&
+                        !WallpaperStore.isSolid(activeWallpaper) &&
+                        WallpaperStore.fileOf(appContext, activeWallpaper).isFile
+                }
                 XcTheme(
-                    isDark = isInDarkTheme(),
+                    isDark = activeDark,
                     isAmoled = appSettings.colorMode.isAmoled,
                     theme = uiState.theme,
                     accentOverride = dynamicAccent,
-                    // 设置里的「组件透明」：0f = 遮罩档（一层薄纱 + 一圈亮边，壁纸从组件里
-                    // 透出来），1f = 不透明。它乘在主题 `XcGlass.surfaceAlpha` 上面，
-                    // 所以主题自带的不透明度不会被这个开关抹掉。
-                    // 背景板透明度：0..100 的滑杆直接换算成 alpha；老开关仍是 0 档的
-                    // 快捷方式（组件透明 = 遮罩档），两个入口写的是同一个视觉结果。
-                    componentAlpha = if (uiState.componentTransparent) {
-                        0f
-                    } else {
-                        (uiState.panelOpacity.coerceIn(0, 100) / 100f)
-                    },
-                    // 页面背后有没有东西可透：全局背景 / 内置壁纸 / nova 层的壁纸采样源。
-                    // 都没有时遮罩档会把面板降到 34%，整页糊成一片 —— 这里让 XcTheme
-                    // 把下限抬到 0.62，保留透感但板面仍然成立。
-                    backdropPresent = globalBackgroundActive ||
-                        WallpaperStore.solidArgb(uiState.wallpaperDark) == null ||
-                        WallpaperStore.solidArgb(uiState.wallpaperLight) == null,
+                    // 旧主题未写入透明度时沿用原有遮罩。首页另取手动设置的原始值。
+                    componentAlpha = if (uiState.componentTransparent) 0f else (uiState.panelOpacity ?: 0) / 100f,
+                    backdropPresent = globalBackgroundActive || wallpaperFilePresent,
                 ) {
                     // 窗口底色跟"应用解析后的主题"走，不能交给 values / values-night：
                     // 资源里的那套只认系统深浅，而本应用的主题是用户在设置里单独选的。
@@ -352,32 +327,12 @@ open class MainActivity : ComponentActivity() {
                         // MIUI 8 换装后玻璃消费方已全部置 null（`LocalXDialogBackdrop` / `LocalWallpaperBackdrop`），
                         // 再按用户开关建 backdrop 只会白录一层帧。这里直接关掉，省掉每次重绘的录制开销。
                         val dialogBackdrop = rememberBlurBackdrop(false)
-                        // 壁纸：每次冷启动随机抽一张（rememberSaveable 保证转屏/重建
-                        // Activity 不重抽）；深浅模式只决定取这张的亮色原版还是深色
-                        // 适配版——"此次进入用哪张"与"该不该调色"是两个独立决定，
-                        // 会话中途切换模式时壁纸保持同一张、只换调色档。
-                        val wallpaperIndex = rememberSaveable {
-                            mutableIntStateOf(Random.nextInt(WALLPAPER_COUNT))
-                        }
-                        val wallpaperDark = isInDarkTheme()
-                        val wallpaperRes = remember(wallpaperIndex.intValue, wallpaperDark) {
-                            if (wallpaperDark) {
-                                BG_DARK_DRAWABLES[wallpaperIndex.intValue]
-                            } else {
-                                BG_LIGHT_DRAWABLES[wallpaperIndex.intValue]
-                            }
-                        }
-                        // 自定义背景：按当前深浅档取对应槽位，空串表示该档仍然走内置随机池。
-                        // 抽签结果 wallpaperIndex 与"用不用自定义图"是两个独立决定——切深浅模式
-                        // 只换调色档，内置池抽中的那张不变，这一点对自定义图同样成立（两档各一张）。
-                        val customWallpaperName = if (wallpaperDark) {
-                            uiState.wallpaperDark
-                        } else {
-                            uiState.wallpaperLight
-                        }
-                        // 纯色档（纯白 / 纯黑）：不落盘也不解码，直接铺一层纯色。选了纯色就是
-                        // "这一档固定住"——内置池的抽签结果仍然存在，但不再参与绘制，也就是
-                        // 用户要的"不再在背景池里轮换"。
+                        // 背景：**默认安装后没有任何背景图**，只有主题纸色。设计稿里的预览图
+                        // 只是画给开发看的参考画面，不随包下发、也不作为默认外观。
+                        // 只有用户自己导入的图片（`wallpaper_light/dark`）、纯色档或全局背景
+                        // 才参与绘制；这三者与内核状态卡图完全独立。
+                        val customWallpaperName = activeWallpaper
+                        // 纯色档（纯白 / 纯黑）：不落盘也不解码，直接铺一层纯色。
                         val solidWallpaper = remember(customWallpaperName) {
                             WallpaperStore.solidArgb(customWallpaperName)?.let { Color(it) }
                         }
@@ -385,58 +340,78 @@ open class MainActivity : ComponentActivity() {
                         // 刻意不用 Modifier.blur：根层壁纸是全应用玻璃的采样源，RenderEffect
                         // 会让每次采样都重跑全屏模糊，滚动直接掉帧；降采样只在换图/松手时算一次。
                         val wallpaperEdge = WallpaperStore.displayEdgeFor(uiState.wallpaperBlur)
-                        // 解码放在 IO 线程：produceState 的初始值是 null，也就是先显示内置壁纸，
-                        // 解码完成后换成自定义图。冷启动时这一跳被 splash 盖住；页面内换图
-                        // 也只是瞬间切换，不会卡住主线程。
-                        val customWallpaper by produceState<ImageBitmap?>(
-                            initialValue = null,
-                            key1 = customWallpaperName,
-                            key2 = wallpaperEdge,
-                        ) {
-                            value = if (customWallpaperName.isEmpty() || WallpaperStore.isSolid(customWallpaperName)) {
-                                null
-                            } else {
-                                withContext(Dispatchers.IO) {
+                        // 预柔化半径：解码时就把模糊烘进小图，绘制时零成本。
+                        // 低百分比时像素量超过预算会自动跳过（见 WallpaperStore.soften）。
+                        val wallpaperSoften = BoxBlur.softenRadius(uiState.wallpaperBlur)
+                        // 没选图、选了纯色档、文件缺失或解码失败，一律是"无图"：根层只画纸色。
+                        // 换图时先清空上一帧，避免把旧图当成新图；同一张图调柔化强度时保留上一帧，
+                        // 否则拖动滑杆会闪回纸色。
+                        val lastFrame = remember { mutableStateOf<ImageBitmap?>(null) }
+                        val lastFrameName = remember { mutableStateOf("") }
+                        val wallpaperBitmap = if (solidWallpaper != null || customWallpaperName.isEmpty()) {
+                            null
+                        } else {
+                            val decoded by produceState<ImageBitmap?>(
+                                initialValue = if (lastFrameName.value == customWallpaperName) {
+                                    lastFrame.value
+                                } else {
+                                    null
+                                },
+                                customWallpaperName,
+                                wallpaperEdge,
+                                wallpaperSoften,
+                            ) {
+                                val bitmap = withContext(Dispatchers.IO) {
                                     WallpaperStore.decode(
                                         WallpaperStore.fileOf(appContext, customWallpaperName),
                                         wallpaperEdge,
+                                        wallpaperSoften,
                                     )?.asImageBitmap()
                                 }
+                                lastFrameName.value = customWallpaperName
+                                lastFrame.value = bitmap
+                                value = bitmap
                             }
+                            decoded
                         }
-                        // 内置池那张同样按模糊强度降采样解码；不模糊时保持 null，继续走
-                        // painterResource（省掉一张全尺寸位图，行为与改动前一致）。
-                        val builtinWallpaper by produceState<ImageBitmap?>(
-                            initialValue = null,
-                            key1 = wallpaperRes,
-                            key2 = wallpaperEdge,
-                        ) {
-                            value = if (wallpaperEdge >= WallpaperStore.DISPLAY_MAX_EDGE) {
-                                null
-                            } else {
-                                withContext(Dispatchers.IO) {
-                                    WallpaperStore.decodeResource(
-                                        appContext,
-                                        wallpaperRes,
-                                        wallpaperEdge,
-                                    )?.asImageBitmap()
-                                }
-                            }
-                        }
-                        // 第二 UI 层（nova）：它的导航栏是真 clear glass，要采壁纸当折射源。
-                        // 只有 nova 层才建采样源 —— 第一层 MIUI 8 的玻璃消费方仍然全部置 null
-                        // （`LocalXDialogBackdrop` / `LocalWallpaperBackdrop`），省掉录制开销。
-                        // 壁纸的录制子树里只有壁纸，谁采都不会自采样成环。
                         val uiLayer by remember(context) { UiLayerStore.state(context) }
                             .collectAsStateWithLifecycle()
                         val sukiLayer = uiLayer == UiLayer.SUKI
-                        val wallpaperBackdrop = rememberBlurBackdrop(sukiLayer)
+                        val wallpaperBackdrop = rememberBlurBackdrop(sukiLayer || uiState.enableBlur)
+                        val homePanelAlpha = when {
+                            sukiLayer -> null
+                            uiState.componentTransparent -> 0f
+                            else -> uiState.panelOpacity?.let { it / 100f * (uiState.theme?.glass?.surfaceAlpha ?: 1f) }
+                        }
+                        val globalAlpha = globalBackground.opacity / 100f
+                        val veil = Xc.colors.backdrop.copy(alpha = globalBackground.readability / 100f)
+                        // 全局图片沿用原有纸色底和可读性遮罩，录制与显示共用同一份背景。
+                        val globalPaper = globalBackgroundActive && customWallpaperName.isEmpty()
+                        // 底栏采样的底：没图时就是主题纸色本身（默认安装后的常态），不是 null。
+                        val dockBaseSolid = when {
+                            globalPaper -> Xc.colors.backdrop
+                            solidWallpaper != null -> solidWallpaper
+                            wallpaperBitmap != null -> null
+                            else -> Xc.colors.backdrop
+                        }
+                        val dockWallpaper = if (sukiLayer && wallpaperBackdrop != null) {
+                            DockWallpaper(
+                                bitmap = if (globalPaper) null else wallpaperBitmap,
+                                solid = dockBaseSolid,
+                                overlay = activeGlobalBitmap,
+                                overlayAlpha = globalAlpha,
+                                veil = veil,
+                            )
+                        } else null
                         val dialogHostState = remember { XDialogHostState() }
 
                         CompositionLocalProvider(
                             LocalXDialogHost provides dialogHostState,
                             LocalXDialogBackdrop provides null,
                             LocalWallpaperBackdrop provides if (sukiLayer) wallpaperBackdrop else null,
+                            LocalHomeBackdrop provides if (sukiLayer) null else wallpaperBackdrop,
+                            LocalHomePanelAlpha provides homePanelAlpha,
+                            LocalDockWallpaper provides dockWallpaper,
                         ) {
                             XDropletHost {
                                 IntentDispatcher(intentChannel = intentChannel)
@@ -575,94 +550,38 @@ open class MainActivity : ComponentActivity() {
                                             }
                                         ),
                                 ) {
-                                    // 壁纸这一张就是全应用液态玻璃的折射源（下面挂的
-                                    // wallpaperBackdrop 由 LocalWallpaperBackdrop 下发）。
-                                    // 自定义图与内置图只换"画哪张"，采样源、缩放方式、
-                                    // 底的 0.80 半透明叠加全部沿用，玻璃观感不会两套逻辑。
-                                    // 壁纸这一层就是全应用玻璃的采样源；模糊已经在解码阶段做完
-                                    // （解小 + 放大绘制），所以这里不再挂任何 RenderEffect——
-                                    // 采样端每帧拿到的就是"看起来糊掉"的那张图。
-                                    val wallpaperModifier = Modifier
-                                        .fillMaxSize()
-                                        .then(
-                                            if (wallpaperBackdrop != null) {
-                                                Modifier.layerBackdrop(wallpaperBackdrop)
-                                            } else {
-                                                Modifier
-                                            }
-                                        )
-                                    val currentSolid = solidWallpaper
-                                    val customWallpaperBitmap = customWallpaper
-                                    val builtinWallpaperBitmap = builtinWallpaper
-                                    when {
-                                        // 纯色档优先：它就是"这一档的最终答案"，内置池不再参与。
-                                        currentSolid != null -> Box(
-                                            modifier = wallpaperModifier.background(currentSolid)
-                                        )
-
-                                        // 自定义图（用户在壁纸页选过的那张）。
-                                        customWallpaperBitmap != null -> Image(
-                                            bitmap = customWallpaperBitmap,
-                                            contentDescription = null,
-                                            modifier = wallpaperModifier,
-                                            contentScale = ContentScale.Crop,
-                                        )
-
-                                        // 内置壁纸池：**空名字就是"内置"**（壁纸页的缩略图也写着
-                                        // 「内置」），所以槽位没设过、或用户点过"清除"都落到这里。
-                                        // 2026-11-08 曾在这里插过一支平色底把内置池整个顶掉，
-                                        // 结果是壁纸页选"内置"点了没反应 —— 已回退，不再拦。
-                                        builtinWallpaperBitmap != null -> Image(
-                                            bitmap = builtinWallpaperBitmap,
-                                            contentDescription = null,
-                                            modifier = wallpaperModifier,
-                                            contentScale = ContentScale.Crop,
-                                        )
-
-                                        // 内置图还没解码完的那一两帧：直接画资源原图，
-                                        // 不留白底闪一下（也兜住解码失败的情况）。
-                                        else -> Image(
-                                            painter = painterResource(wallpaperRes),
-                                            contentDescription = null,
-                                            modifier = wallpaperModifier,
-                                            contentScale = ContentScale.Crop,
-                                        )
-                                    }
-                                    // 2026-11-17：恢复"自定义背景可见"。整页实色底只在不
-                                    // 使用全局背景、也没有选过浅/深档壁纸时才铺 —— 否则
-                                    // 壁纸层画了也看不见（"选了也白选"）。
-                                    val pageBackground = if (customWallpaperName.isNotEmpty()) {
-                                        Color.Transparent
-                                    } else {
-                                        Xc.colors.backdrop
-                                    }
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxSize()
-                                            .background(pageBackground),
+                                    // 只录制背景，导航和面板始终是兄弟节点，不能被采样进自身。
+                                    val wallpaperModifier = Modifier.fillMaxSize().then(
+                                        if (wallpaperBackdrop != null) Modifier.layerBackdrop(wallpaperBackdrop)
+                                        else Modifier,
                                     )
-                                    // The global layer is independent of legacy wallpaper and card settings.
-                                    // Draw its readability veil once at the root, avoiding accumulated page veils.
-                                    if (activeGlobalBitmap != null) {
-                                        Image(
-                                            bitmap = activeGlobalBitmap,
-                                            contentDescription = null,
-                                            modifier = Modifier.fillMaxSize(),
-                                            contentScale = ContentScale.Crop,
-                                            alpha = globalBackground.opacity / 100f,
-                                        )
-                                        Box(
-                                            Modifier.fillMaxSize().background(
-                                                Xc.colors.backdrop.copy(alpha = globalBackground.readability / 100f)
-                                            )
-                                        )
-                                    }
-                                    Scaffold(
-                                        containerColor = if (globalBackgroundActive) {
-                                            Color.Transparent
+                                    Box(wallpaperModifier) {
+                                        if (globalPaper || wallpaperBitmap == null) {
+                                            Box(Modifier.fillMaxSize().background(solidWallpaper ?: Xc.colors.backdrop))
                                         } else {
-                                            pageBackground
-                                        },
+                                            Image(
+                                                bitmap = wallpaperBitmap,
+                                                contentDescription = null,
+                                                modifier = Modifier.fillMaxSize(),
+                                                contentScale = ContentScale.Crop,
+                                            )
+                                        }
+                                        if (activeGlobalBitmap != null) {
+                                            Image(
+                                                bitmap = activeGlobalBitmap,
+                                                contentDescription = null,
+                                                modifier = Modifier.fillMaxSize(),
+                                                contentScale = ContentScale.Crop,
+                                                alpha = globalAlpha,
+                                            )
+                                            Box(Modifier.fillMaxSize().background(veil))
+                                        }
+                                    }
+                                    // 默认没有任何背景图，根层画的就是主题纸色；只有用户自己给了
+                                    // 图（自定义背景 / 纯色档 / 全局背景）才需要把容器放开成透明。
+                                    val showWallpaper = globalBackgroundActive || customWallpaperName.isNotEmpty()
+                                    Scaffold(
+                                        containerColor = if (showWallpaper) Color.Transparent else Xc.colors.backdrop,
                                     ) {
                                         navDisplay()
                                     }
@@ -860,6 +779,7 @@ fun MainScreen(
                 overscrollEffect = null,
                 userScrollEnabled = userScrollEnabled && !mainPagerState.isGestureLocked,
             ) { page ->
+                Box(Modifier) {
                     val isCurrentPage = page == settledPage
                     when (page) {
                         0 -> if (contentReady || isCurrentPage) HomePager(navController, bottomInnerPadding, isCurrentPage)
@@ -867,6 +787,7 @@ fun MainScreen(
                         2 -> if (contentReady || isCurrentPage) ModulePager(bottomInnerPadding, isCurrentPage)
                         3 -> if (contentReady || isCurrentPage) SettingPager(navController, bottomInnerPadding, isCurrentPage)
                     }
+                }
             }
         }
 
@@ -937,6 +858,9 @@ fun MainScreen(
                             superuserCount = navigationBadge.superuserCount,
                             fullFeatured = isFullFeatured,
                             floating = enableFloatingBottomBar,
+                            // V3 柔雾托盘：MainScreen 是 NavEntry，拿不到合成处那个局部变量，
+                            // 走根层下发的 LocalHomeBackdrop（非 Suki 层才有值）。
+                            backdrop = LocalHomeBackdrop.current,
                             modifier = Modifier
                                 .align(Alignment.BottomCenter)
                                 .onSizeChanged { dockHeightPx = it.height },

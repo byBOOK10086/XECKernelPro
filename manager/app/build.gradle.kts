@@ -1,6 +1,7 @@
 @file:Suppress("UnstableApiUsage")
 
 import com.google.protobuf.gradle.id
+import java.net.URI
 
 plugins {
     alias(libs.plugins.agp.app)
@@ -37,14 +38,33 @@ fun injectedProperty(name: String): String =
     (project.findProperty(name)?.toString() ?: System.getenv(name) ?: "").trim()
 fun quotedBuildConfig(value: String): String =
     "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
+fun requireHttpsOrigin(name: String, value: String) {
+    if (value.isEmpty()) return
+    val uri = runCatching { URI(value) }.getOrElse {
+        throw GradleException("$name must be an HTTPS origin")
+    }
+    val path = uri.rawPath.orEmpty()
+    val valid = uri.scheme.equals("https", ignoreCase = true) &&
+        !uri.host.isNullOrBlank() &&
+        uri.rawUserInfo == null &&
+        uri.rawQuery == null &&
+        uri.rawFragment == null &&
+        (path.isEmpty() || path == "/") &&
+        (uri.port == -1 || uri.port in 1..65535)
+    if (!valid) {
+        throw GradleException("$name must be an HTTPS origin with no credentials, path, query or fragment")
+    }
+}
 val hubBase = injectedProperty("XEC_HUB_BASE")
 val uploadBase = injectedProperty("XEC_UPLOAD_BASE")
+val updateBase = injectedProperty("XEC_UPDATE_BASE")
 // 真的注入非 HTTPS 基址时在构建期就拒绝，避免产出会把口令/token 发往明文的 APK。
 listOf("XEC_HUB_BASE" to hubBase, "XEC_UPLOAD_BASE" to uploadBase).forEach { (name, value) ->
     if (value.isNotEmpty() && !value.startsWith("https://", ignoreCase = true)) {
         throw GradleException("$name must be an https:// URL; refusing to build with a cleartext credential endpoint")
     }
 }
+requireHttpsOrigin("XEC_UPDATE_BASE", updateBase)
 val defaultManagerPackageName = if (isPrBuild) "com.xecpro.kernel.pr" else "com.xecpro.kernel"
 val defaultManagerName = if (isPrBuild) "XECKernel Ultra PR" else "XECKernel Ultra"
 val managerPackageName = project.findProperty("KSU_PACKAGE_NAME")?.toString() ?: defaultManagerPackageName
@@ -174,6 +194,7 @@ android {
         buildConfigField("boolean", "PREVIEW_UNLOCK_ALL", previewUnlockAll.toString())
         buildConfigField("String", "XEC_HUB_BASE", quotedBuildConfig(hubBase))
         buildConfigField("String", "XEC_UPLOAD_BASE", quotedBuildConfig(uploadBase))
+        buildConfigField("String", "XEC_UPDATE_BASE", quotedBuildConfig(updateBase.trimEnd('/')))
         // 内核 KERNEL_SU_VERSION 同口径的基准码：首页用它判断内置 LKM 是否落后。
         // 不能用 versionCode 代替——那是十倍后的产物号，跟内核永远对不上。
         buildConfigField("int", "BASE_VERSION_CODE", managerBaseVersionCode.toString())

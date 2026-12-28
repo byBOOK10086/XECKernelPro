@@ -97,6 +97,10 @@ fun WallpaperScreenMiuix(
     onClearDark: () -> Unit,
     onClearAll: () -> Unit,
     onBlurChange: (Int) -> Unit,
+    onPickHeroLight: () -> Unit = {},
+    onPickHeroDark: () -> Unit = {},
+    onClearHeroLight: () -> Unit = {},
+    onClearHeroDark: () -> Unit = {},
 ) {
     val scrollBehavior = MiuixScrollBehavior()
     val enableBlur = LocalEnableBlur.current
@@ -175,6 +179,25 @@ fun WallpaperScreenMiuix(
                         backdrop = backdrop,
                     )
 
+                    HeroSlotCard(
+                        title = stringResource(R.string.hero_card_light_title),
+                        name = uiState.heroLight,
+                        enabled = !busy,
+                        onPick = onPickHeroLight,
+                        onClear = onClearHeroLight,
+                        backdrop = backdrop,
+                        sectionTitle = stringResource(R.string.hero_card_section),
+                        sectionNote = stringResource(R.string.hero_card_section_note),
+                    )
+                    HeroSlotCard(
+                        title = stringResource(R.string.hero_card_dark_title),
+                        name = uiState.heroDark,
+                        enabled = !busy,
+                        onPick = onPickHeroDark,
+                        onClear = onClearHeroDark,
+                        backdrop = backdrop,
+                    )
+
                     WallpaperBlurCard(
                         percent = uiState.wallpaperBlur,
                         enabled = true,
@@ -236,7 +259,7 @@ fun WallpaperScreenMiuix(
  * 槽位摘要：空闲说"当前用的是哪一档"，处理中就把这句话换成进度提示，避免按钮看起来没反应。
  *
  * 纯色档要单独说清楚"固定"这件事——它和"选了张图"在界面上是同一行文案的位置，
- * 但语义不同：图会被内置池的抽签挤掉吗？不会；纯色同理，而且它就是用户要的"别再轮换"。
+ * 但语义不同：换成"无图"之后这一档就没有任何图片了；纯色同理，而且它就是用户要的"别再轮换"。
  */
 @Composable
 private fun slotSummary(name: String, slotBusy: Boolean): String = when {
@@ -335,24 +358,114 @@ private fun WallpaperSlotCard(
 }
 
 /**
+ * 内核状态卡的一档。
+ *
+ * 这张图和整页壁纸是两件东西：卡面必须保持清晰（V3 的设计前提），所以它不走
+ * [WallpaperStore.displayEdgeFor] 的降采样，也不吃背景模糊。卡面只读取自己的槽位，
+ * 未设置或文件损坏时就是"没有卡图"，绝不借用当前壁纸。
+ */
+@Composable
+private fun HeroSlotCard(
+    title: String,
+    name: String,
+    enabled: Boolean,
+    onPick: () -> Unit,
+    onClear: () -> Unit,
+    backdrop: LayerBackdrop?,
+    sectionTitle: String? = null,
+    sectionNote: String? = null,
+) {
+    if (sectionTitle != null) {
+        Column(modifier = Modifier.padding(start = 3.dp, end = 3.dp, top = 22.dp, bottom = 2.dp)) {
+            Text(
+                text = sectionTitle,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                letterSpacing = 1.2.sp,
+                color = Xc.colors.textMuted,
+            )
+            if (sectionNote != null) {
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = sectionNote,
+                    fontSize = 12.sp,
+                    lineHeight = 17.sp,
+                    color = Xc.colors.textMuted,
+                )
+            }
+        }
+    }
+    Card(cornerRadius = XcRadius.md,
+        modifier = Modifier
+            .padding(top = 12.dp)
+            .fillMaxWidth()
+            .xGlassBody(backdrop = backdrop, shape = Xc.shapes.md),
+        colors = CardDefaults.defaultColors(color = Color.Transparent),
+    ) {
+        Column(modifier = Modifier.padding(14.dp)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                // 没选独立图时就是空槽位，占位块上写"无图"，不做任何内置图兜底。
+                WallpaperThumbnail(name = name)
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = title,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Xc.colors.text,
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = stringResource(
+                            if (name.isEmpty()) R.string.hero_card_none else R.string.hero_card_custom
+                        ),
+                        fontSize = 13.sp,
+                        color = Xc.colors.textSecondary,
+                    )
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TextButton(
+                    text = stringResource(
+                        if (name.isEmpty()) R.string.wallpaper_pick else R.string.wallpaper_replace
+                    ),
+                    onClick = onPick,
+                    enabled = enabled,
+                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                )
+                if (name.isNotEmpty()) {
+                    TextButton(
+                        text = stringResource(R.string.hero_card_clear),
+                        onClick = onClear,
+                        enabled = enabled,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
  * 缩略图：按 [WallpaperStore.PREVIEW_MAX_EDGE] 解码，绝不为一个小方块解整张图。
  *
- * 解码放在 IO 线程并由 `produceState` 承载，重组的瞬间不阻塞主线程；占位文案用的是
- * "内置"两个字，让"这一档还没自定义"这件事在缩略图位置就能读出来。
+ * 解码放在 IO 线程并由 `produceState` 承载，重组的瞬间不阻塞主线程；没有图时占位块上写
+ * "无图"，让"这一档什么都没选"这件事在缩略图位置就能读出来。
  */
 @Composable
 private fun WallpaperThumbnail(name: String) {
     val context = LocalContext.current
     val solidArgb = WallpaperStore.solidArgb(name)
     val bitmap by produceState<ImageBitmap?>(initialValue = null, name) {
-        value = if (name.isEmpty() || solidArgb != null) {
+        value = if (solidArgb != null) {
             null
         } else {
             withContext(Dispatchers.IO) {
-                WallpaperStore.decode(
-                    WallpaperStore.fileOf(context, name),
-                    WallpaperStore.PREVIEW_MAX_EDGE,
-                )?.asImageBitmap()
+                name.takeIf { it.isNotEmpty() }?.let {
+                    WallpaperStore.decode(WallpaperStore.fileOf(context, it), WallpaperStore.PREVIEW_MAX_EDGE)
+                }?.asImageBitmap()
             }
         }
     }
@@ -378,7 +491,7 @@ private fun WallpaperThumbnail(name: String) {
                 )
             } else {
                 Text(
-                    text = stringResource(R.string.wallpaper_builtin_short),
+                    text = stringResource(R.string.wallpaper_none_short),
                     fontSize = 12.sp,
                     color = Xc.colors.textMuted,
                     textAlign = TextAlign.Center,

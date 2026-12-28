@@ -5,6 +5,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import me.weishu.kernelsu.BuildConfig
 import me.weishu.kernelsu.ksuApp
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.Request
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
@@ -67,6 +68,7 @@ internal object CloudAnnouncementRepository {
     }
 
     private fun fetchAndParse(): Announcement? {
+        if (CloudLinks.ANNOUNCEMENT_URL.isEmpty()) return null
         val request = Request.Builder()
             .url(CloudLinks.ANNOUNCEMENT_URL)
             .header("Cache-Control", "no-cache")
@@ -74,7 +76,7 @@ internal object CloudAnnouncementRepository {
             .build()
         ksuApp.okhttpClient.newCall(request).execute().use { response ->
             if (!response.isSuccessful) return null
-            val body = response.body ?: return null
+            val body = response.body
             if (body.contentLength() > MAX_BODY_BYTES) return null
             val bytes = readLimited(body.byteStream())
             val json = runCatching { JSONObject(bytes.toString(Charsets.UTF_8)) }.getOrNull() ?: return null
@@ -97,9 +99,13 @@ internal object CloudAnnouncementRepository {
         val message = pick(json, if (english) "message_en" else "message", "message")
         if (message.isBlank()) return null
         val rawUrl = json.optString("url").trim()
-        val url = rawUrl.takeIf {
-            it.length in 1..MAX_URL && (it.startsWith("https://") || it.startsWith("http://"))
-        }
+        val parsedUrl = rawUrl.takeIf { it.length in 1..MAX_URL }?.toHttpUrlOrNull()
+        val url = parsedUrl?.takeIf {
+            it.isHttps &&
+                it.username.isEmpty() &&
+                it.password.isEmpty() &&
+                it.fragment == null
+        }?.toString()
         return Announcement(
             id = id,
             title = title.take(MAX_TITLE),

@@ -27,12 +27,16 @@ data class SettingsUiState(
     val pageScale: Float = 1.0f,
     val enableWebDebugging: Boolean = false,
 
-    /** 自定义背景文件名，空串 = 使用内置随机池；纯色档是 `WallpaperStore.SOLID_*` 哨兵。 */
+    /** 自定义背景文件名，空串 = 这一档没有背景图；纯色档是 `WallpaperStore.SOLID_*` 哨兵。 */
     val wallpaperLight: String = "",
     val wallpaperDark: String = "",
 
+    /** 内核状态卡图片文件名，空串 = 跟随壁纸。 */
+    val heroLight: String = "",
+    val heroDark: String = "",
+
     /** 背景模糊强度，百分比 0..100（0 = 关）。 */
-    val wallpaperBlur: Int = 0,
+    val wallpaperBlur: Int = 40,
 
     // Su Compat
     val suCompatStatus: String = "",
@@ -70,13 +74,12 @@ data class SettingsUiState(
 
     // TEE 诊断与修复弹窗（S-04）：探测快照、修复步骤、硬件证明与厂商 RKP 重签结果。
     val teeDiagnosticsOpen: Boolean = false,
-    val teeDiagnostics: TeeDiagnostics.Snapshot? = null,
+    val reading: DiagnosticReading<TeeDiagnostics.Snapshot> = DiagnosticReading(),
     val teeDiagnosticsBusy: Boolean = false,
     val teeRepairBusy: Boolean = false,
     val teeRepairSteps: List<TeeDiagnostics.RepairStep> = emptyList(),
     val teeRepairMessage: String? = null,
     val teeAttestationBusy: Boolean = false,
-    val teeAttestationSummary: String? = null,
     val teeVendorRepairAvailable: Boolean = false,
     val teeVendorRepairBusy: Boolean = false,
     val teeVendorRepairMessage: String? = null,

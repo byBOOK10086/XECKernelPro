@@ -34,6 +34,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.MenuOpen
 import androidx.compose.material.icons.rounded.AspectRatio
+import androidx.compose.material.icons.rounded.BlurOn
 import androidx.compose.material.icons.rounded.CallToAction
 import androidx.compose.material.icons.rounded.Colorize
 import androidx.compose.material.icons.rounded.DesignServices
@@ -103,7 +104,6 @@ fun ColorPaletteScreenMiuix(
     val scrollBehavior = MiuixScrollBehavior()
     val enableBlurState = LocalEnableBlur.current
     val backdrop = rememberBlurBackdrop(enableBlurState)
-    val blurActive = backdrop != null
     val barColor = Color.Transparent
     val uiState = state.uiState
     val currentColorMode = state.currentColorMode
@@ -158,7 +158,7 @@ fun ColorPaletteScreenMiuix(
                         isDark = isDark,
                         miuixMonet = uiState.miuixMonet,
                         enableFloatingBottomBar = uiState.enableFloatingBottomBar,
-                        enableFloatingBottomBarBlur = uiState.enableFloatingBottomBarBlur,
+                        enableBlur = uiState.enableBlur,
                         paletteStyle = state.currentPaletteStyle,
                         colorSpec = state.currentColorSpec,
                     )
@@ -261,10 +261,20 @@ fun ColorPaletteScreenMiuix(
                         }
                     }
 
-                    // 悬浮底栏两态：开启是药丸，关闭是贴底整宽栏；导航角标接在
-                    // Xc8Dock 的模块/超级用户徽标上。模糊/液态玻璃仍不展示，
-                    // 因为当前渲染链固定关闭 blur。
+                    // MiuiX 首页和底栏共用玻璃开关，壁纸本身的模糊强度在自定义背景页调整。
                     Xc8Panel(modifier = Modifier.padding(top = 12.dp)) {
+                        Xc8Row(
+                            title = stringResource(R.string.settings_glass_blur),
+                            subtitle = stringResource(R.string.settings_glass_blur_summary),
+                            leading = Icons.Rounded.BlurOn,
+                            onClick = { actions.onSetEnableBlur(!uiState.enableBlur) },
+                            trailing = {
+                                Xc8Switch(
+                                    checked = uiState.enableBlur,
+                                    onCheckedChange = actions.onSetEnableBlur,
+                                )
+                            },
+                        )
                         Xc8Row(
                             title = stringResource(id = R.string.settings_floating_bottom_bar),
                             subtitle = stringResource(id = R.string.settings_floating_bottom_bar_summary),
@@ -383,8 +393,8 @@ private fun ThemePreviewCardMiuix(
     keyColor: Int,
     isDark: Boolean,
     miuixMonet: Boolean,
-    enableFloatingBottomBar: Boolean = false,
-    enableFloatingBottomBarBlur: Boolean = false,
+    enableFloatingBottomBar: Boolean,
+    enableBlur: Boolean,
     paletteStyle: PaletteStyle = PaletteStyle.TonalSpot,
     colorSpec: ColorSpec.SpecVersion = ColorSpec.SpecVersion.SPEC_2021,
 ) {
@@ -412,6 +422,7 @@ private fun ThemePreviewCardMiuix(
     val accentCardColor = xcColorsFor(isDark).successTint
     val cardColor = if (miuixMonet) dynamicCs.surfaceContainerHighest else colorScheme.surfaceVariant
     val navBarColor = if (miuixMonet) dynamicCs.surfaceContainer else colorScheme.surface
+    val bottomBarColor = if (enableBlur) navBarColor.copy(alpha = 0.5f) else navBarColor
     val iconColor = if (miuixMonet) dynamicCs.primary else colorScheme.primary
     val navSelectedColor = colorScheme.onSurfaceContainer
     val navUnselectedColor = colorScheme.onSurfaceContainer.copy(alpha = 0.5f)
@@ -534,10 +545,7 @@ private fun ThemePreviewCardMiuix(
                         modifier = Modifier
                             .height(28.dp)
                             .clip(Xc.shapes.bar)
-                            .background(
-                                if (enableFloatingBottomBarBlur) navBarColor.copy(alpha = 0.5f)
-                                else navBarColor
-                            )
+                            .background(bottomBarColor)
                             .border(0.5.dp, textColor.copy(alpha = 0.1f), Xc.shapes.bar)
                             .padding(horizontal = 12.dp),
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -570,7 +578,7 @@ private fun ThemePreviewCardMiuix(
                             .height(36.dp)
                             .fillMaxWidth()
                             // 底栏示意图：只圆上方两角，避免与内容区交界处出现直角。
-                            .background(navBarColor, RoundedCornerShape(topStart = XcRadius.xs, topEnd = XcRadius.xs))
+                            .background(bottomBarColor, RoundedCornerShape(topStart = XcRadius.xs, topEnd = XcRadius.xs))
                             .padding(top = 2.dp, bottom = 8.dp),
                         horizontalArrangement = Arrangement.SpaceEvenly,
                         verticalAlignment = Alignment.CenterVertically

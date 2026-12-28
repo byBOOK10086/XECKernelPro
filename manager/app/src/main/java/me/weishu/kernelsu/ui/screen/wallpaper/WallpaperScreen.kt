@@ -28,7 +28,7 @@ import me.weishu.kernelsu.ui.viewmodel.SettingsViewModel
  * 也不会把整个相册暴露给应用——拿到的只是一次性的读权限 URI，读完即弃。
  *
  * 导入流程刻意"先落盘、再改设置"：任何一步失败（解码失败、编码失败、进程被杀）最坏结果都是
- * 继续用内置池；反过来先改设置的话，会留下一个指向不存在文件的设置项，表现为"背景没了"。
+ * 回到"无图"；反过来先改设置的话，会留下一个指向不存在文件的设置项，表现为"背景没了"。
  */
 @Composable
 fun WallpaperScreen() {
@@ -42,17 +42,18 @@ fun WallpaperScreen() {
     // 避免用户连点两次、或者在大图解码期间以为没反应。
     var busySlot by remember { mutableStateOf<String?>(null) }
 
-    val importWallpaper: (String, Uri) -> Unit = { slot, uri ->
+    val importImage: (String, Uri) -> Unit = { slot, uri ->
         busySlot = slot
         scope.launch {
             val result = runCatching { WallpaperStore.import(context, uri, slot) }
             busySlot = null
             result
                 .onSuccess { name ->
-                    if (slot == WallpaperStore.LIGHT) {
-                        viewModel.setWallpaperLight(name)
-                    } else {
-                        viewModel.setWallpaperDark(name)
+                    when (slot) {
+                        WallpaperStore.LIGHT -> viewModel.setWallpaperLight(name)
+                        WallpaperStore.DARK -> viewModel.setWallpaperDark(name)
+                        WallpaperStore.HERO_LIGHT -> viewModel.setHeroLight(name)
+                        WallpaperStore.HERO_DARK -> viewModel.setHeroDark(name)
                     }
                     Toast.makeText(context, R.string.wallpaper_applied, Toast.LENGTH_SHORT).show()
                 }
@@ -68,10 +69,16 @@ fun WallpaperScreen() {
     }
 
     val lightPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        if (uri != null) importWallpaper(WallpaperStore.LIGHT, uri)
+        if (uri != null) importImage(WallpaperStore.LIGHT, uri)
     }
     val darkPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        if (uri != null) importWallpaper(WallpaperStore.DARK, uri)
+        if (uri != null) importImage(WallpaperStore.DARK, uri)
+    }
+    val heroLightPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) importImage(WallpaperStore.HERO_LIGHT, uri)
+    }
+    val heroDarkPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) importImage(WallpaperStore.HERO_DARK, uri)
     }
     val imageOnly = remember { PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly) }
 
@@ -108,8 +115,20 @@ fun WallpaperScreen() {
         onClearAll = {
             viewModel.setWallpaperLight("")
             viewModel.setWallpaperDark("")
-            WallpaperStore.clearAll(context)
+            WallpaperStore.clearWallpapers(context)
         },
         onBlurChange = viewModel::setWallpaperBlur,
+        onPickHeroLight = { heroLightPicker.launch(imageOnly) },
+        onPickHeroDark = { heroDarkPicker.launch(imageOnly) },
+        onClearHeroLight = {
+            val previous = uiState.heroLight
+            viewModel.setHeroLight("")
+            WallpaperStore.discard(context, previous)
+        },
+        onClearHeroDark = {
+            val previous = uiState.heroDark
+            viewModel.setHeroDark("")
+            WallpaperStore.discard(context, previous)
+        },
     )
 }

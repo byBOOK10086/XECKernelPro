@@ -14,9 +14,10 @@ data class MainActivityUiState(
     val enableNavigationBadge: Boolean,
     /** 组件透明：交给 `XcTheme(componentAlpha = …)`，全透明时传 0f。 */
     val componentTransparent: Boolean,
-    val panelOpacity: Int,
+    /** null 表示沿用默认遮罩，区别于用户明确选择的 0%。 */
+    val panelOpacity: Int?,
     /**
-     * 自定义背景文件名（空串 = 内置随机池），按当前深浅档取其中之一。
+     * 自定义背景文件名（空串 = 这一档没有背景图），按当前深浅档取其中之一。
      *
      * 放在这里而不是让根层自己读设置：文件名是设置页写进去的，根层必须跟着它重组才会
      * 换图；`MainActivityViewModel` 已经在监听 settings 的 SharedPreferences，搭同一趟车
@@ -24,6 +25,13 @@ data class MainActivityUiState(
      */
     val wallpaperLight: String,
     val wallpaperDark: String,
+    /**
+     * 内核状态卡图片文件名（空串 = 跟随 [wallpaperLight] / [wallpaperDark]）。
+     *
+     * 同样是设置页写进去的，必须跟着它重组才换图；首页那张卡是独立图层，不参与整页柔化。
+     */
+    val heroLight: String,
+    val heroDark: String,
     /**
      * 背景模糊强度，百分比 0..100（0 = 关）。
      *

@@ -17,3 +17,25 @@ import top.yukonga.miuix.kmp.blur.LayerBackdrop
  * `Modifier.layerBackdrop(...)` 挂到壁纸 Image 上。
  */
 val LocalWallpaperBackdrop = staticCompositionLocalOf<LayerBackdrop?> { null }
+
+/**
+ * 首页专用采样源：MIUI 8 层的面板要不要吃玻璃，由这一条单独决定。
+ *
+ * 为什么不直接把 [LocalWallpaperBackdrop] 全局填上：MIUI 8 换装把全应用的玻璃消费方
+ * 都置成了 null（见 `MainActivity` 里 `LocalEnableBlur provides false` 的注释），
+ * 一旦全局下发，安装页、模块页、设置页所有 `Card + xGlassBody` 会同时变成玻璃，
+ * 那是一次全应用换肤，不是"首页 V3"。首页要柔雾，其余页保持纸质面板——两者不冲突。
+ */
+val LocalHomeBackdrop = staticCompositionLocalOf<LayerBackdrop?> { null }
+
+/** 只有 MIUIX 首页消费原始不透明度，其他页面保留主题的遮罩下限。 */
+internal val LocalHomePanelAlpha = staticCompositionLocalOf<Float?> { null }
+
+/**
+ * 「这棵子树里的面板吃 V3 柔雾玻璃」的开关。
+ *
+ * 只有 MIUI 8 首页那一棵子树会 provide `true`。不用 [LocalWallpaperBackdrop] 非空当作判据，
+ * 是因为 Suki 层整棵树都拿得到采样源；那样一改，Suki 层里共用的设置页/安装页面板会跟着变——
+ * 这次只落首页，别把别的页面一起换了皮。
+ */
+val LocalFrostPanel = staticCompositionLocalOf { false }

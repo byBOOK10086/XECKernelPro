@@ -27,6 +27,7 @@ import me.weishu.kernelsu.ui.component.liquid.innerShadow
 import me.weishu.kernelsu.ui.component.liquid.lens
 import me.weishu.kernelsu.ui.component.liquid.vibrancy
 import me.weishu.kernelsu.ui.design.clear.LocalWallpaperBackdrop
+import me.weishu.kernelsu.ui.design.clear.LocalFrostPanel
 import me.weishu.kernelsu.ui.design.clear.xClearGlassLayer
 import me.weishu.kernelsu.ui.design.token.Xc
 import me.weishu.kernelsu.ui.design.token.XcBlockBackground
@@ -191,6 +192,7 @@ private fun Modifier.xGlassLayer(
     val surface = Xc.colors.surface
     val shaderSupported = remember { isRuntimeShaderSupported() }
     val active = glassEnabled && backdrop != null
+    val fallbackAlpha = if (LocalFrostPanel.current) tint.alpha else 0.87f
 
     // 三档降级里，后两档都不能直接用半透明的 tint（会透出窗口黑底，面板塌成黑框），
     // 需要先合成成不透明实色。算一次，两档共用。
@@ -242,7 +244,7 @@ private fun Modifier.xGlassLayer(
                 blurRadius = 25f,
                 colors = BlurColors(
                     blendColors = listOf(
-                        BlendColorEntry(color = solidTint.copy(alpha = 0.87f)),
+                        BlendColorEntry(color = solidTint.copy(alpha = fallbackAlpha)),
                     ),
                 ),
             )

@@ -77,6 +77,7 @@ object TeeDiagnostics {
     )
 
     data class Snapshot(
+        val sampledAtMs: Long = System.currentTimeMillis(),
         val engineDir: String?,
         val engineEnabled: Boolean,
         val enginePid: Int,

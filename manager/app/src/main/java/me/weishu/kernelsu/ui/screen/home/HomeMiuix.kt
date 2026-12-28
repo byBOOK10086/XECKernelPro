@@ -1,6 +1,5 @@
 package me.weishu.kernelsu.ui.screen.home
 
-import android.os.Build
 import android.content.Intent
 import android.widget.Toast
 import androidx.core.content.ContextCompat
@@ -92,7 +91,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Brush
@@ -133,7 +131,6 @@ import me.weishu.kernelsu.R
 import me.weishu.kernelsu.BuildConfig
 import me.weishu.kernelsu.ui.component.DeveloperListDialog
 import me.weishu.kernelsu.ui.component.WarningLevel
-import me.weishu.kernelsu.ui.component.dialog.rememberConfirmDialog
 import com.xecpro.kernel.XecMagicaService
 import me.weishu.kernelsu.privilege.AutoReplayService
 
@@ -155,6 +152,7 @@ import me.weishu.kernelsu.ui.design.token.XcEasing
 import me.weishu.kernelsu.ui.design.token.XcMotionDefault
 import me.weishu.kernelsu.ui.design.token.rememberReducedMotion
 import me.weishu.kernelsu.ui.util.getSuperuserCount
+import me.weishu.kernelsu.ui.util.GlassInk
 import me.weishu.kernelsu.ui.util.WallpaperStore
 import me.weishu.kernelsu.ui.viewmodel.MainActivityUiState
 import me.weishu.kernelsu.ui.viewmodel.MainActivityViewModel
@@ -196,6 +194,7 @@ fun HomePagerMiuix(
         initialValue = 0,
         key1 = state.ksuVersion,
         key2 = state.isRootAvailable,
+        key3 = state.refreshGeneration,
     ) {
         value = if (state.ksuVersion == null) {
             0
@@ -252,7 +251,7 @@ fun HomePagerMiuix(
                 islandLive = null,
                 statusActive = Natives.isFullFeatured() || BuildConfig.PREVIEW_UNLOCK_ALL,
             ) {
-                HomeHeader(isRefreshing = state.isRefreshing, onRefresh = actions.onRefresh)
+                HomeHeader(state, actions)
             }
         },
         popupHost = { },
@@ -283,7 +282,7 @@ fun HomePagerMiuix(
             LazyColumn(
                 modifier = Modifier
                     .fillMaxHeight()
-                    .padding(horizontal = canvas?.horizontalPaddingDp?.dp ?: 22.dp),
+                    .padding(horizontal = canvas?.horizontalPaddingDp?.dp ?: 16.dp),
                 contentPadding = contentPadding,
                 overscrollEffect = null,
             ) {
@@ -343,7 +342,7 @@ fun HomePagerMiuix(
                         WarningCard(
                             message = stringResource(R.string.home_daemon_unknown),
                             level = WarningLevel.Notice,
-                            onClick = actions.onRefresh,
+                            onClick = actions.onRetryDaemon,
                             block = warningBlock,
                         )
                     }
@@ -359,7 +358,7 @@ fun HomePagerMiuix(
                         )
 
                         // The preference disables automatic requests. A result from an explicit
-                        // manual refresh remains visible so the switch does not hide user action.
+                        // update check remains visible so the switch does not hide user action.
                         UpdateCard(state = state, actions = actions)
                         DeviceSection(state = state, onRefresh = actions.onRefresh)
 
@@ -445,15 +444,8 @@ fun HomePagerMiuix(
  * 硬塞副标题要改它的排版规则；这里就是一个 [statusBarsPadding] 包住的 Row，行为可预期。
  */
 @Composable
-private fun HomeHeader(
-    isRefreshing: Boolean,
-    onRefresh: () -> Unit,
-) {
-    // 刷新图标转圈：只在真的刷新时转（设计要求「加载期间显示真实刷新状态」）。
-    // 之前 `HomeHeader` 根本拿不到 isRefreshing —— 状态链是通的，只是没接线，
-    // 所以图标永远是静止的，用户看不出点没点上。
-    val reduced = rememberReducedMotion()
-    val spin = if (isRefreshing && !reduced) {
+internal fun refreshRotation(isRefreshing: Boolean): Float {
+    return if (isRefreshing && !rememberReducedMotion()) {
         val turn = rememberInfiniteTransition(label = "refreshSpin")
         turn.animateFloat(
             initialValue = 0f,
@@ -467,16 +459,24 @@ private fun HomeHeader(
     } else {
         0f
     }
+}
+
+@Composable
+private fun HomeHeader(state: HomeUiState, actions: HomeActions) {
+    val isRefreshing = state.isRefreshing
+    val onRefresh = actions.onRefresh
+    val spin = refreshRotation(isRefreshing)
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .statusBarsPadding()
-            .padding(start = 22.dp, end = 22.dp, top = 10.dp, bottom = 8.dp),
+            .padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         // 2026-11-09：标题下面那行「版本号 · 机型」按用户要求去掉 —— 机型在「设备」表里
         // 仍然有，管理器版本也在表里，顶栏不再重复这两项。
         UltraBrandTitle(modifier = Modifier.weight(1f))
+        HomeUpdateButton(state, actions, Xc.colors.textSecondary)
         RebootListPopupMiuix(iconTint = Xc.colors.text)
         Spacer(Modifier.width(6.dp))
         Box(
@@ -540,20 +540,8 @@ private fun UltraBrandTitle(modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun UltraCometWord(style: TextStyle, reduced: Boolean) {
-    val density = LocalDensity.current
-    val fontSizePx = with(density) { style.fontSize.toPx() }
-    val paint = remember(fontSizePx) {
-        Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            textSize = fontSizePx
-            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-        }
-    }
-    val wordWidth = remember(paint) { paint.measureText("Ultra") }
-    val reservePx = with(density) { 8.dp.toPx() }
-    val heightPx = with(density) { 34.dp.toPx() }
-    val widthDp = with(density) { (wordWidth + reservePx * 2f).toDp() }
-
+private fun ultraMotion(reduced: Boolean): Triple<Float, Float, Float> {
+    if (reduced) return Triple(0.32f, 0f, 0.75f)
     val transition = rememberInfiniteTransition(label = "ultraComet")
     val flow by transition.animateFloat(
         initialValue = 0f,
@@ -573,9 +561,25 @@ private fun UltraCometWord(style: TextStyle, reduced: Boolean) {
         animationSpec = infiniteRepeatable(tween(1200, easing = FastOutSlowInEasing), RepeatMode.Reverse),
         label = "ultraPulse",
     )
-    val phase = if (reduced) 0.32f else flow
-    val trail = if (reduced) 0f else sweep
-    val glow = if (reduced) 0.75f else pulse
+    return Triple(flow, sweep, pulse)
+}
+
+@Composable
+private fun UltraCometWord(style: TextStyle, reduced: Boolean) {
+    val density = LocalDensity.current
+    val fontSizePx = with(density) { style.fontSize.toPx() }
+    val paint = remember(fontSizePx) {
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            textSize = fontSizePx
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        }
+    }
+    val wordWidth = remember(paint) { paint.measureText("Ultra") }
+    val reservePx = with(density) { 8.dp.toPx() }
+    val heightPx = with(density) { 34.dp.toPx() }
+    val widthDp = with(density) { (wordWidth + reservePx * 2f).toDp() }
+
+    val (phase, trail, glow) = ultraMotion(reduced)
     val glowColor = Color(UltraBrandColors[(phase * (UltraBrandColors.size - 1)).toInt().coerceIn(0, UltraBrandColors.size - 1)])
 
     Canvas(
@@ -703,42 +707,46 @@ private fun HomeHeroCard(
 
     val dark = Xc.colors.isDark
     val appUi by viewModel<MainActivityViewModel>().uiState.collectAsStateWithLifecycle()
-    val windowBitmap = rememberHeroWindowBitmap(appUi)
-    val windowSolid = WallpaperStore.solidArgb(if (dark) appUi.wallpaperDark else appUi.wallpaperLight)
-    // 卡片里的窗口比整页壁纸清晰：壁纸层按 wallpaperBlur 全糊，窗口只跟 12% ——
-    // 这样"同一张图、两个模糊档"才成立，窗口不至于和背景糊成一片。
-    val windowBlur = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-        (appUi.wallpaperBlur / 100f * 12f).dp
-    } else {
-        0.dp
-    }
-
+    val hero = rememberHeroImage(appUi)
+    val windowBitmap = hero?.bitmap
+    val heroName = if (dark) appUi.heroDark else appUi.heroLight
+    val windowSolid = WallpaperStore.solidArgb(heroName)
     val shape = RoundedCornerShape(20.dp)
-    // 背景铺满整张卡（用户自定义背景 + 背景模糊），内容直接压在上面。
+    // 默认安装后卡面**没有任何图**，只有主题色渐变；预览图只是设计参考。
+    // 有图（自选图或纯色档）才走"白字 + 按亮度压暗"，没图时用主题自己的文字色，
+    // 既不加遮罩也不写死白字——浅色主题下白字压在浅渐变上会直接读不出。
+    val hasArt = windowBitmap != null || windowSolid != null
+    val artLuminance = hero?.luminance ?: windowSolid?.let(GlassInk::relativeLuminance) ?: 0f
+    val scrim = GlassInk.heroScrim(artLuminance)
+    val onArt = Color.White
+    val onArtMuted = Color.White.copy(alpha = 0.82f)
+    val ink = if (hasArt) onArt else Xc.colors.text
+    val inkMuted = if (hasArt) onArtMuted else Xc.colors.textSecondary
+    val inkFaint = if (hasArt) Color.White.copy(alpha = 0.72f) else Xc.colors.textMuted
+    val inkDivider = if (hasArt) Color.White.copy(alpha = 0.22f) else Xc.colors.glassRim
+    // 清晰图片铺满整张卡，不跟随整页壁纸的模糊强度，内容直接压在上面。
     // 2026-11-14 用户反馈：原来窗口缩在卡内，看着比下面的面板窄；改成整卡铺底后
     // "上面的"这一块与面板同宽，层级也更明确。
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .padding(top = 10.dp)
-            .clip(shape)
-            .xPlateIfTranslucent(Xc.shapes.lg)
-            .then(if (Xc.surfaceAlpha < 0.999f) Modifier else Modifier.background(Xc.surface))
-            .border(1.dp, Xc.colors.glassRim, shape),
+            .then(
+                if (Xc.surfaceAlpha < 0.999f) Modifier.xPlateIfTranslucent(shape)
+                else Modifier.clip(shape).background(Xc.surface).border(1.dp, Xc.colors.glassRim, shape),
+            ),
     ) {
         when {
             windowBitmap != null -> Image(
                 bitmap = windowBitmap,
                 contentDescription = null,
-                modifier = Modifier
-                    .matchParentSize()
-                    .blur(windowBlur),
+                modifier = Modifier.matchParentSize(),
                 contentScale = ContentScale.Crop,
             )
 
             windowSolid != null -> Box(Modifier.matchParentSize().background(Color(windowSolid)))
 
-            // 没有自定义图：主题浅绿 → 浅灰的柔和底，不至于塌成一块白板。
+            // 解码中或所有图源都不可用时，显示主题渐变。
             else -> Box(
                 modifier = Modifier
                     .matchParentSize()
@@ -749,20 +757,36 @@ private fun HomeHeroCard(
                     ),
             )
         }
-        // 竖向压暗：顶部只压一点、底部压重，保证白字与三格数字都过对比度。
-        Box(
-            modifier = Modifier
-                .matchParentSize()
-                .background(
-                    Brush.verticalGradient(
-                        0f to Color.Black.copy(alpha = 0.28f),
-                        0.45f to Color.Black.copy(alpha = 0.44f),
-                        1f to Color.Black.copy(alpha = 0.58f),
+        // 竖向压暗 + 左侧横向压暗：标题与三格都在左半屏，右边留亮才不会把照片压成一块灰。
+        // 只在真的有一张图（自选图 / 纯色档）时才画；没图时主题渐变本身已经够暗。
+        if (hasArt) {
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .background(
+                        Brush.verticalGradient(
+                            0f to Color.Black.copy(alpha = scrim.top),
+                            0.45f to Color.Black.copy(alpha = scrim.middle),
+                            1f to Color.Black.copy(alpha = scrim.bottom),
+                        ),
                     ),
-                ),
-        )
+            )
+            if (scrim.side > 0f) {
+                Box(
+                    modifier = Modifier
+                        .matchParentSize()
+                        .background(
+                            Brush.horizontalGradient(
+                                0f to Color.Black.copy(alpha = scrim.side),
+                                0.62f to Color.Black.copy(alpha = scrim.side * 0.25f),
+                                1f to Color.Transparent,
+                            ),
+                        ),
+                )
+            }
+        }
         Column(
-            modifier = Modifier.padding(start = 18.dp, end = 18.dp, top = 14.dp, bottom = 14.dp),
+            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 14.dp),
         ) {
             // 呼吸点：只有 root 真的可用才呼吸；减少动态效果时静止。无限动画不受
             // durationScale 管辖，所以必须自己判 reduced。
@@ -795,7 +819,7 @@ private fun HomeHeroCard(
                     fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold,
                     letterSpacing = 1.sp,
-                    color = Color.White.copy(alpha = 0.82f),
+                    color = inkMuted,
                 )
             }
             Spacer(Modifier.height(10.dp))
@@ -808,7 +832,7 @@ private fun HomeHeroCard(
                 Text(
                     text = title,
                     style = Xc.typography.display,
-                    color = Color.White,
+                    color = ink,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false),
@@ -819,7 +843,7 @@ private fun HomeHeroCard(
                     Icon(
                         imageVector = Icons.Rounded.CheckCircle,
                         contentDescription = null,
-                        tint = Color.White.copy(alpha = 0.92f),
+                        tint = ink,
                         modifier = Modifier.size(26.dp),
                     )
                 }
@@ -827,7 +851,7 @@ private fun HomeHeroCard(
                 Icon(
                     imageVector = Icons.Rounded.ChevronRight,
                     contentDescription = null,
-                    tint = Color.White.copy(alpha = 0.75f),
+                    tint = inkFaint,
                     modifier = Modifier.size(22.dp),
                 )
             }
@@ -835,43 +859,48 @@ private fun HomeHeroCard(
                 text = subtitle,
                 fontSize = 13.sp,
                 lineHeight = 18.sp,
-                color = Color.White.copy(alpha = 0.82f),
+                color = inkMuted,
                 modifier = Modifier.padding(top = 4.dp),
             )
             Spacer(Modifier.height(14.dp))
             HomeStats(
                 inputs = inputs,
                 onEdit = onEdit,
-                valueColor = Color.White,
-                labelColor = Color.White.copy(alpha = 0.72f),
-                dividerColor = Color.White.copy(alpha = 0.22f),
+                valueColor = ink,
+                labelColor = inkFaint,
+                dividerColor = inkDivider,
             )
         }
     }
 }
 
-/** 窗口里的背景：解码用户选的那张壁纸；没有自定义图时返回 null（调用方回落）。 */
+/** 内核状态卡实际画出来的那张图，连同它的平均亮度。 */
+private data class HeroArt(val bitmap: ImageBitmap, val luminance: Float)
+
+/**
+ * 内核状态卡只读取自己的 `hero_*` 槽位。**默认安装后没有任何卡图**，预览图只是设计参考；
+ * 未设置、文件缺失或解码失败时一律返回 null，调用方只画主题色渐变。
+ * 整页壁纸不参与这条链路，二者的导入、清理与持久化完全独立。
+ */
 @Composable
-private fun rememberHeroWindowBitmap(ui: MainActivityUiState): ImageBitmap? {
+private fun rememberHeroImage(ui: MainActivityUiState): HeroArt? {
     val context = LocalContext.current
     val dark = Xc.colors.isDark
-    val name = if (dark) ui.wallpaperDark else ui.wallpaperLight
-    // API 31 以下没有 RenderEffect：用更小的解码尺寸当"廉价模糊"，否则窗口会是一张
-    // 全分辨率照片，和整页糊掉的壁纸完全对不上。
-    val canBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
-    val edge = if (canBlur) 1024 else 256
-    val bitmap by produceState<ImageBitmap?>(initialValue = null, name, edge) {
-        value = if (name.isEmpty() || WallpaperStore.isSolid(name)) {
-            null
-        } else {
-            withContext(Dispatchers.IO) {
-                runCatching {
-                    WallpaperStore.decode(WallpaperStore.fileOf(context, name), edge)?.asImageBitmap()
-                }.getOrNull()
+    val own = if (dark) ui.heroDark else ui.heroLight
+    // 单独重建状态，避免切换色档时 produceState 在解码完成前保留上一张卡图。
+    return key(context, dark, own) {
+        val art by produceState<HeroArt?>(initialValue = null, own) {
+            value = withContext(Dispatchers.IO) {
+                if (own.isEmpty() || WallpaperStore.isSolid(own)) {
+                    null // 空槽位 = 无图；纯色档由调用方直接铺色。
+                } else {
+                    WallpaperStore.decode(WallpaperStore.fileOf(context, own), 1024)
+                        ?.let { HeroArt(it.asImageBitmap(), WallpaperStore.averageLuminance(it)) }
+                }
             }
         }
+        art
     }
-    return bitmap
 }
 
 /**
@@ -1056,6 +1085,7 @@ private fun DeviceSection(state: HomeUiState, onRefresh: () -> Unit, showLabel: 
         }
         Xc8Row(
             title = stringResource(R.string.home_tee_engine),
+            subtitle = proofSummary(state),
             leading = Icons.Rounded.Security,
             trailing = { Xc8Value(teeText) },
         )
@@ -1077,32 +1107,10 @@ private fun UpdateCard(
     actions: HomeActions,
 ) {
     val newVersion = state.latestVersionInfo
-    val title = stringResource(id = R.string.module_changelog)
-    val updateText = stringResource(id = R.string.module_update)
-    val updateDialog = rememberConfirmDialog(onConfirm = { actions.onOpenUrl(newVersion.downloadUrl) })
-    // M-4：把发布方摘要展示给用户；没有 sha256 的旧 version.json 明确提示未提供。
-    val digestLine = if (newVersion.sha256.isNotEmpty()) {
-        stringResource(id = R.string.home_update_sha256, newVersion.sha256)
-    } else {
-        stringResource(id = R.string.home_update_sha256_missing)
-    }
-    val updateBody = if (newVersion.changelog.isEmpty()) {
-        digestLine
-    } else {
-        newVersion.changelog + "\n\n" + digestLine
-    }
-    // 更新卡是"有新版本"的那一张，用的是更新那一条区块背景；它下面的七处 WarningCard
-    // 才是告警那一条。两者分开，用户才能只给"有更新"这张设背景。
+    val updateText = stringResource(R.string.module_update)
+    val showUpdate = rememberUpdatePrompt(newVersion, actions)
     val updateBlock = rememberXcBlock(XcBlocks.HOME_UPDATE)
-    val click = {
-        // 始终先展示摘要再跳转浏览器下载；旧版 changelog 为空时也如此。
-        updateDialog.showConfirm(
-            title = title,
-            content = updateBody,
-            markdown = true,
-            confirm = updateText,
-        )
-    }
+    val click = { showUpdate(false) }
 
     AnimatedVisibility(
         visible = state.hasUpdate,
@@ -1166,7 +1174,7 @@ private fun UpdateCard(
                     color = Xc.colors.accent,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clickable { actions.onOpenUrl(newVersion.xunleiUrl) }
+                        .clickable { showUpdate(true) }
                         .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 12.dp),
                 )
             }

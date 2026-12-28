@@ -1,7 +1,9 @@
 package me.weishu.kernelsu.data.cloud
 
+import me.weishu.kernelsu.BuildConfig
+
 /**
- * 云端入口（国内 OpenList，http 即可，无需走 GitHub）。
+ * 第一方云端入口。所有地址都由同一个 HTTPS 存储源派生，默认不内置明文回退。
  *
  * 两个链接都不需要重新发版就能改内容：
  *  - [ANNOUNCEMENT_URL]：主页公告 JSON。管理员改这个文件，App 下次启动就弹新公告。
@@ -9,29 +11,37 @@ package me.weishu.kernelsu.data.cloud
  *    拉取、校验并缓存；用户已经在密钥池里应用过云端箱子时，还会自动换到更新的
  *    有效箱子（见 KeyboxAutoUpdater）。
  *
- * 服务器路径对应 OpenList 的 /d/ 公开下载目录；上传脚本见
- * `_scratch/keybox_mirror.py`（密钥箱）和 `_scratch/announcement_upload.py`。
+ * 存储路径对应公开下载目录的 `/d/`。`XEC_UPDATE_BASE` 为空时这些入口为空，调用方必须
+ * 失败关闭，继续使用内置/本机资源或 GitHub 安全兜底。
  */
 object CloudLinks {
+    private val storageOrigin: String
+        get() = BuildConfig.XEC_UPDATE_BASE.trimEnd('/')
+
+    private fun storageUrl(path: String): String =
+        storageOrigin.takeIf { it.isNotEmpty() }?.let { "$it/$path" }.orEmpty()
+
     /** 主页公告（JSON，见 CloudAnnouncementRepository 里的字段说明）。 */
-    const val ANNOUNCEMENT_URL = "http://42.193.123.248:5244/d/announce/announcement.json"
+    val ANNOUNCEMENT_URL: String
+        get() = storageUrl("d/announce/announcement.json")
 
     /** 上游 Yurikey 原箱（镜像保持字节一致，用于自动检测上游新一代）。 */
-    const val YURIKEY_URL = "http://42.193.123.248:5244/d/keybox/yurikey"
+    val YURIKEY_URL: String
+        get() = storageUrl("d/keybox/yurikey")
 
     /** 迅雷云盘镜像（分享目录，提取码固定）。APK 与内核包都会同步上传。 */
     const val XUNLEI_URL = "https://pan.xunlei.com/s/VP9XRrM5aM-E-0NTjNnhuVB2A1"
     const val XUNLEI_CODE = "jcjk"
 
     /** 合并池：当期箱子 + 长期回退箱，运行时优先用它。 */
-    const val MERGED_KEYBOX_URL = "http://42.193.123.248:5244/d/keybox/xec"
+    val MERGED_KEYBOX_URL: String
+        get() = storageUrl("d/keybox/xec")
 
     /**
      * 密钥箱候选地址，按顺序尝试；第一个通过本地校验的地址即作为清单来源。
      *
-     * 这两个是部署在 42.193.123.248:5244 的第一方镜像（只有明文 http）。[KeyboxFeedPolicy]
-     * 对 `TRUSTED_HTTP_ENDPOINTS` 里的 host:port 单独放行（R-09 的其余 http 仍拒绝）；
-     * 下载后的箱子照旧过链/根/有效期/吊销校验。云端签发改走 https 时替换这里即可。
+     * Only a provisioned HTTPS storage origin may contribute feed candidates.
      */
-    val KEYBOX_URLS = listOf(MERGED_KEYBOX_URL, YURIKEY_URL)
+    val KEYBOX_URLS: List<String>
+        get() = listOf(MERGED_KEYBOX_URL, YURIKEY_URL).filter { it.isNotEmpty() }
 }

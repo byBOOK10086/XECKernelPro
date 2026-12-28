@@ -41,15 +41,15 @@ class ReleaseScanTest {
     @Test
     fun picksHighestVersionNoMatterWhereItSitsInTheList() {
         val releases = JSONArray()
-        releases.put(release("v31438-8d7be5c1", true, listOf("x_31438-release.apk" to "u31438")))
-        releases.put(release("v31459-2e209b84", false, listOf("x_31459-release.apk" to "u31459")))
-        releases.put(release("v31460-d19cdd86", false, listOf("x_31460-release.apk" to "u31460")))
-        releases.put(release("v31458-7e045d29", false, listOf("x_31458-release.apk" to "u31458")))
+        releases.put(release("v31438-8d7be5c1", true, listOf("x_31438-release.apk" to "https://github.com/example/app/releases/download/v31438/app.apk")))
+        releases.put(release("v31459-2e209b84", false, listOf("x_31459-release.apk" to "https://github.com/example/app/releases/download/v31459/app.apk")))
+        releases.put(release("v31460-d19cdd86", false, listOf("x_31460-release.apk" to "https://github.com/example/app/releases/download/v31460/app.apk")))
+        releases.put(release("v31458-7e045d29", false, listOf("x_31458-release.apk" to "https://github.com/example/app/releases/download/v31458/app.apk")))
 
         val picked = pickLatestApk(releases)
 
         assertEquals(31460, picked.versionCode)
-        assertEquals("u31460", picked.downloadUrl)
+        assertEquals("https://github.com/example/app/releases/download/v31460/app.apk", picked.downloadUrl)
         assertEquals("body-v31460-d19cdd86", picked.changelog)
         assertEquals(4L, picked.downloadCount)
     }
@@ -57,14 +57,14 @@ class ReleaseScanTest {
     @Test
     fun skipsDraftsAndRenamedAssets() {
         val releases = JSONArray()
-        releases.put(release("v31461", true, listOf("x_31461-release.apk" to "u31461")))
-        releases.put(release("v31459-2e209b84", false, listOf("x_31459-release.apk.bak" to "u31459bak")))
-        releases.put(release("v31455-a1a31b3d", false, listOf("x_31455-release.apk" to "u31455")))
+        releases.put(release("v31461", true, listOf("x_31461-release.apk" to "https://github.com/example/app/releases/download/v31461/app.apk")))
+        releases.put(release("v31459-2e209b84", false, listOf("x_31459-release.apk.bak" to "https://github.com/example/app/releases/download/v31459bak/app.apk")))
+        releases.put(release("v31455-a1a31b3d", false, listOf("x_31455-release.apk" to "https://github.com/example/app/releases/download/v31455/app.apk")))
 
         val picked = pickLatestApk(releases)
 
         assertEquals(31455, picked.versionCode)
-        assertEquals("u31455", picked.downloadUrl)
+        assertEquals("https://github.com/example/app/releases/download/v31455/app.apk", picked.downloadUrl)
     }
 
     @Test

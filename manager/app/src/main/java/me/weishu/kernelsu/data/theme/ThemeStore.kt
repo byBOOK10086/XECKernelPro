@@ -4,6 +4,8 @@ import android.content.Context
 import androidx.core.content.edit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import me.weishu.kernelsu.BuildConfig
+import me.weishu.kernelsu.data.network.HttpsUrlPolicy
 import me.weishu.kernelsu.ksuApp
 import me.weishu.kernelsu.ui.util.isNetworkAvailable
 import me.weishu.kernelsu.ui.util.sha256Of
@@ -114,19 +116,16 @@ object ThemeStoreSettings {
         "https://raw.githubusercontent.com/byBOOK10086/XECKernelPro-Themes/main/themes.json$INDEX_CACHE_TAG"
 
     /**
-     * 国内镜像（2026-11-17 用户要求"主题商店搬到国内，不要放在国外"）。
-     *
-     * 索引与主题包都托管在我们自己的服务器（OpenList `/d/themes/`），索引里的
-     * `downloadUrl`/预览图已经在镜像时重写成国内直链。用内置源时**先试它**：
-     * 国内可达性远好于 jsDelivr，也不依赖境外 CDN 的证书链（真机上 raw 被连接重置、
-     * jsDelivr 被 TLS 中间人打断，商城直接空列表）。
-     *
-     * 镜像里的内容由 `_scratch/theme_mirror.py` 生成；它 404 或超时会照常回落到
-     * jsDelivr / raw，所以"国内镜像还没铺好"不会把商城弄挂。
+     * 第一方 HTTPS 镜像。与公告、keybox 和模块仓库共用 `XEC_UPDATE_BASE`；
+     * 未配置时跳过该候选并回落到 jsDelivr / raw。
      */
-    const val CN_MIRROR_URL = "http://42.193.123.248:5244/d/themes/themes.json$INDEX_CACHE_TAG"
+    val CN_MIRROR_URL: String =
+        BuildConfig.XEC_UPDATE_BASE.trimEnd('/')
+            .takeIf { it.isNotEmpty() }
+            ?.plus("/d/themes/themes.json$INDEX_CACHE_TAG")
+            .orEmpty()
 
-    private fun isDomestic(url: String) = url.contains("42.193.123.248") && url.contains("/themes/")
+    private fun isDomestic(url: String) = CN_MIRROR_URL.isNotEmpty() && url == CN_MIRROR_URL
 
     private const val PREFS = "settings"
     private const val KEY_URL = "theme_store_url"
@@ -134,8 +133,16 @@ object ThemeStoreSettings {
     private fun prefs() = ksuApp.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
     var configuredUrl: String
-        get() = prefs().getString(KEY_URL, "").orEmpty().trim()
-        set(value) = prefs().edit { putString(KEY_URL, value.trim()) }
+        get() {
+            val stored = prefs().getString(KEY_URL, "").orEmpty().trim()
+            return if (stored.isEmpty()) "" else HttpsUrlPolicy.normalize(stored).orEmpty()
+        }
+        set(value) {
+            val normalized = value.trim().let {
+                if (it.isEmpty()) "" else HttpsUrlPolicy.normalize(it) ?: return
+            }
+            prefs().edit { putString(KEY_URL, normalized) }
+        }
 
     val primaryUrl: String get() = configuredUrl.ifEmpty { DEFAULT_URL }
 
@@ -153,7 +160,7 @@ object ThemeStoreSettings {
     fun sources(): List<String> {
         val primary = primaryUrl
         val mirrors = LinkedHashSet<String>()
-        if (builtIn) mirrors += CN_MIRROR_URL
+        if (builtIn && CN_MIRROR_URL.isNotEmpty()) mirrors += CN_MIRROR_URL
         mirrors += StoreMirrors.candidates(primary)
         if (mirrors.isEmpty()) mirrors += primary
         if (builtIn) mirrors += RAW_FALLBACK_URL

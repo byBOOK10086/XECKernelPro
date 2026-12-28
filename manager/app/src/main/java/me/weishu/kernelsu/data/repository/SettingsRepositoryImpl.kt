@@ -134,7 +134,7 @@ class SettingsRepositoryImpl : SettingsRepository {
         set(value) = prefs.edit { putFloat("page_scale", value) }
 
     // 自定义背景：只存文件名，字节放在 filesDir/wallpapers/（见 WallpaperStore）。
-    // 默认空串 = 走内置的 bg_light_1..4 / bg_dark_1..4 随机池，保持原行为不变。
+    // 默认空串 = 这一档没有背景图。包内不随附任何默认背景图，用户装完就是纯纸色。
     override var wallpaperLight: String
         get() = prefs.getString("wallpaper_light", "").orEmpty()
         set(value) = prefs.edit { putString("wallpaper_light", value) }
@@ -143,11 +143,20 @@ class SettingsRepositoryImpl : SettingsRepository {
         get() = prefs.getString("wallpaper_dark", "").orEmpty()
         set(value) = prefs.edit { putString("wallpaper_dark", value) }
 
-    // 背景模糊：百分比 0..100，默认 0（= 不模糊，保持原有观感）。
+    // 内核状态卡图片：空串 = 跟随壁纸（保持原有观感），否则是 hero- 槽位的文件名。
+    override var heroLight: String
+        get() = prefs.getString("hero_light", "").orEmpty()
+        set(value) = prefs.edit { putString("hero_light", value) }
+
+    override var heroDark: String
+        get() = prefs.getString("hero_dark", "").orEmpty()
+        set(value) = prefs.edit { putString("hero_dark", value) }
+
+    // 背景模糊：百分比 0..100。V3 设计稿的默认壁纸已经预柔化，因此未写过该键时取 40。
     // 夹一次范围是必要的：SharedPreferences 里的值可能是旧版本写的、也可能被外部改坏，
     // 而下游会把它换算成 dp 交给 RenderEffect，越界值没有意义。
     override var wallpaperBlur: Int
-        get() = prefs.getInt("wallpaper_blur", 0).coerceIn(0, 100)
+        get() = prefs.getInt("wallpaper_blur", 40).coerceIn(0, 100)
         set(value) = prefs.edit { putInt("wallpaper_blur", value.coerceIn(0, 100)) }
 
     override var enableWebDebugging: Boolean

@@ -77,6 +77,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import me.weishu.kernelsu.R
+import me.weishu.kernelsu.data.network.HttpsUrlPolicy
 import me.weishu.kernelsu.ui.component.ListPopupDefaults
 import me.weishu.kernelsu.ui.component.PagerNavigationSpringSpec
 import me.weishu.kernelsu.ui.component.ScrollToTopOnChange
@@ -207,7 +208,7 @@ fun ModuleRepoScreenMiuix(
             TextButton(
                 text = stringResource(R.string.module_repos_source_save),
                 onClick = {
-                    if (!sourceDraft.startsWith("http")) {
+                    if (HttpsUrlPolicy.normalize(sourceDraft) == null) {
                         Toast.makeText(
                             context,
                             context.getString(R.string.module_repos_source_bad_url),

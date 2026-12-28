@@ -2,6 +2,8 @@ package me.weishu.kernelsu.data.repository
 
 import android.content.Context
 import androidx.core.content.edit
+import me.weishu.kernelsu.BuildConfig
+import me.weishu.kernelsu.data.network.HttpsUrlPolicy
 import me.weishu.kernelsu.ksuApp
 
 /**
@@ -23,13 +25,14 @@ object ModuleRepoSettings {
         "https://cdn.jsdelivr.net/gh/byBOOK10086/XECKernelPro-Modules@main/modules.json"
 
     /**
-     * 国内镜像（2026-11-18 用户要求：模块仓库源搬进自己的服务器）。
-     *
-     * 索引与模块 ZIP 都已镜像到 42.193.123.248 的 `/modrepo/`，索引里的 `downloadUrl`
-     * 也改写成同一台主机；用默认仓库时它排第一，jsDelivr/raw/官方只做兜底。
-     * 用户自己填了仓库地址时不插队——那是他自己的源。
+     * 第一方 HTTPS 镜像。它与公告、keybox 共用构建时注入的 `XEC_UPDATE_BASE`；
+     * 未配置时跳过该候选，直接使用 jsDelivr/raw/官方源。
      */
-    const val CN_MIRROR_URL = "http://42.193.123.248:5244/d/modrepo/modules.json?v=2"
+    val CN_MIRROR_URL: String =
+        BuildConfig.XEC_UPDATE_BASE.trimEnd('/')
+            .takeIf { it.isNotEmpty() }
+            ?.plus("/d/modrepo/modules.json?v=2")
+            .orEmpty()
 
     /** 我们自己仓库的原始地址：jsDelivr 抽风/没清缓存时的第二顺位。 */
     const val RAW_FALLBACK_URL =
@@ -54,8 +57,16 @@ object ModuleRepoSettings {
 
     /** 用户填的地址；空串 = 用默认自建仓库。 */
     var configuredUrl: String
-        get() = prefs().getString(KEY_MODULE_REPO_URL, "").orEmpty().trim()
-        set(value) = prefs().edit { putString(KEY_MODULE_REPO_URL, value.trim()) }
+        get() {
+            val stored = prefs().getString(KEY_MODULE_REPO_URL, "").orEmpty().trim()
+            return if (stored.isEmpty()) "" else HttpsUrlPolicy.normalize(stored).orEmpty()
+        }
+        set(value) {
+            val normalized = value.trim().let {
+                if (it.isEmpty()) "" else HttpsUrlPolicy.normalize(it) ?: return
+            }
+            prefs().edit { putString(KEY_MODULE_REPO_URL, normalized) }
+        }
 
     /** 主源（自建仓库）。 */
     val primaryUrl: String
@@ -71,7 +82,12 @@ object ModuleRepoSettings {
     fun sources(): List<String> {
         val custom = configuredUrl
         return if (custom.isEmpty()) {
-            listOf(CN_MIRROR_URL, DEFAULT_URL, RAW_FALLBACK_URL, OFFICIAL_URL).distinct()
+            listOfNotNull(
+                CN_MIRROR_URL.takeIf { it.isNotEmpty() },
+                DEFAULT_URL,
+                RAW_FALLBACK_URL,
+                OFFICIAL_URL,
+            ).distinct()
         } else {
             listOf(custom, RAW_FALLBACK_URL, OFFICIAL_URL).distinct()
         }
@@ -83,7 +99,8 @@ object ModuleRepoSettings {
 
     /** 给人看的源名字：自家仓库/官方仓库说清楚，其它情况退回主机名。 */
     fun labelOf(url: String): String = when {
-        url.contains("42.193.123.248:5244/d/modrepo") -> "XECKernel Ultra 模块仓库（国内镜像）"
+        CN_MIRROR_URL.isNotEmpty() && url == CN_MIRROR_URL ->
+            "XECKernel Ultra 模块仓库（HTTPS 镜像）"
 
         url.contains("XECKernelPro-Modules") && url.contains("jsdelivr") ->
             "XECKernel Ultra 模块仓库（jsDelivr）"

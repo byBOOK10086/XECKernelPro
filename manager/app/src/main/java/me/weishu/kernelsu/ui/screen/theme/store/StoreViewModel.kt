@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import me.weishu.kernelsu.BuildConfig
+import me.weishu.kernelsu.data.network.HttpsUrlPolicy
 import me.weishu.kernelsu.data.theme.StoreCatalogRepository
 import me.weishu.kernelsu.data.theme.StoreDownloadManager
 import me.weishu.kernelsu.data.theme.StoreDownloadState
@@ -344,16 +345,14 @@ class StoreViewModel : ViewModel() {
     /**
      * 保存自定义数据源（空串 = 回到内置源）。
      *
-     * 只接受 http(s)：索引解析走 OkHttp，`file://` / `content://` 之类既不被支持，
-     * 也不该在这里被顺手放行。换源后必须**清掉磁盘快照**再强制联网，否则界面会拿旧源的
+     * 自定义源必须是合法 HTTPS：索引解析走 OkHttp，明文 HTTP、带凭据地址和带 fragment
+     * 的地址都会在保存前拒绝。换源后必须**清掉磁盘快照**再强制联网，否则界面会拿旧源的
      * 缓存让人误以为"换了源还是那批主题"。
      */
     fun saveSourceUrl(url: String) {
         val trimmed = url.trim()
-        if (trimmed.isNotEmpty() &&
-            !trimmed.startsWith("http://") &&
-            !trimmed.startsWith("https://")
-        ) {
+        if (trimmed.isNotEmpty() && HttpsUrlPolicy.normalize(trimmed) == null) {
+            _state.update { it.copy(notice = StoreNotice.InvalidSourceUrl) }
             return
         }
         ThemeStoreSettings.configuredUrl = trimmed
