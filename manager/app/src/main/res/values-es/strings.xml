@@ -166,8 +166,6 @@
     <string name="reboot_soft">Reinicio en caliente</string>
     <string name="metamodule_uninstall_confirm">¿Seguro que quieres desinstalar el módulo %s? Esta acción afectará a todos los módulos y ciertas funciones que ofrece el metamodule (como el montaje) dejarán de funcionar.</string>
     <string name="jailbreak_mode">Modo jailbreak</string>
-    <string name="home_jailbreak">Jailbreak</string>
-    <string name="jailbreak_timeout">Puede que el jailbreak haya fallado; revisa los registros</string>
     <string name="jailbreak_reboot_warning">Estás en modo jailbreak. Al reiniciar perderás el acceso root y tendrás que volver a hacer jailbreak cuando el dispositivo arranque. ¿Reiniciar de todos modos?</string>
     <string name="safe_mode_module_disabled">La instalación de módulos está desactivada en modo seguro</string>
     <string name="profile_flags">Indicadores</string>

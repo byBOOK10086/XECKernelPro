@@ -110,7 +110,7 @@ remains separately licensed under its original terms.
 | 模块目录 | 上游 | 作者 | 许可证 | 产物来源 |
 |---|---|---|---|---|
 | `tricky_store`（引擎载体；脚本派生自 TEESimulator-RS） | 模块脚本：https://github.com/Enginex0/TEESimulator-RS ；运行期引擎：https://github.com/qwq233/OhMyKeymint | JingMatrix、Enginex0 / James Clef | 脚本 GPL-3.0；OMK 载荷按上游 GLA v4 | OMK：`third_party/OhMyKeymint/module`（原样）；载体：本仓库 `userspace/ksud/builtin/tricky_store/` |
-| `TA_enhanced`（Tricky Addon Enhanced） | https://github.com/Enginex0/tricky-addon-enhanced | Enginex0 | GPL-3.0 | `third_party/tricky-addon-enhanced`（v5.27.0 / commit 1951ba0） |
+| `TA_enhanced`（Tricky Addon Enhanced） | https://github.com/Enginex0/tricky-addon-enhanced | Enginex0 | GPL-3.0 | `third_party/tricky-addon-enhanced`（v5.53.1 / commit 5c5e4975；本地补丁见 `UPSTREAM.md` 与模块 `NOTICE.md`） |
 
 ### 源码合编译（vendored sources, `third_party/`）
 
@@ -125,8 +125,10 @@ remains separately licensed under its original terms.
 - **AOSP libbinder/libutils 头文件子集**（随 TEESimulator-RS 源码 vendored）
   — https://android.googlesource.com/platform/frameworks/native/ （Apache-2.0）。
 - **tricky-addon-enhanced（rust/ 守护进程源码）** — https://github.com/Enginex0/tricky-addon-enhanced
-  （GPL-3.0）tag `v5.27.0`（commit `1951ba023d100b427ba7b321074808a89106889e`）快照；
-  CI 构建产物：`builtin/TA_enhanced/bin/arm64-v8a/ta-enhanced`。
+  （GPL-3.0）tag `v5.53.1`（commit `5c5e49751dd844ea446c7250f09082dc61489f81`）基线及
+  `third_party/tricky-addon-enhanced/UPSTREAM.md` 列明的本地补丁；CI 构建产物：
+  `builtin/TA_enhanced/bin/arm64-v8a/ta-enhanced`。最终 TA 模块 ZIP 另附
+  `LICENSE-GPL-3.0` 完整正文。
 - **resetprop-rs**（随 tricky-addon-enhanced 子模块 vendored）— Enginex0/resetprop-rs
   （https://github.com/Enginex0/resetprop-rs ，**MIT**，Copyright (c) 2026 Enginex0），
   commit `4646d28a2de49c139025abc5f6d0357cd863320d`；CI 构建产物：
@@ -156,8 +158,9 @@ remains separately licensed under its original terms.
   `resetprop` 四级解析阶梯与 `-w` 自实现、属性校验两遍 + 记录实际后端。
 - `tricky_store`：引擎启动前密钥取证（sha/年龄/权限）、出厂 keybox 识别、权限修正。
 
-vendored 源码树（`third_party/`）始终**零修改**：上述修复全部落在模块脚本层，
-上游 Rust/Kotlin 源码未被改动。
+`third_party/tricky-addon-enhanced/` 以 `v5.53.1` 为可追溯基线；相对该基线的 Rust、
+信任锚和适配补丁均在 `UPSTREAM.md` 与 `userspace/ksud/builtin/TA_enhanced/NOTICE.md`
+逐项列明。不能再把该 vendored 树描述为“始终零修改”。
 
 ### 本项目原创代码（无上游来源）
 

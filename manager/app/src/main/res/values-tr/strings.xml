@@ -149,8 +149,6 @@
     <string name="settings_kernel_umount_summary">XECKernel Ultra tarafından kontrol edilen çekirdek seviyesinde bağlantı kesme davranışı.</string>
     <string name="reboot_soft">Soft restart</string>
     <string name="jailbreak_mode">Jailbreak modu</string>
-    <string name="home_jailbreak">Jailbreak</string>
-    <string name="jailbreak_timeout">Jailbreak işlemi başarısız olmuş olabilir, lütfen günlükleri kontrol edin</string>
     <string name="safe_mode_module_disabled">Güvenli modda modül yükleme devre dışı bırakılmıştır</string>
     <string name="module_action_success">Modül işlemi başarıyla gerçekleştirildi.</string>
     <string name="app_profile_affects_following_apps">Aşağıdaki uygulamaları etkiler</string>

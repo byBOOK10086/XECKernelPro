@@ -57,6 +57,8 @@ internal object TeeEngineHealth {
         val issues: List<Issue>,
         /** 现场证明挑战是否满足全部条件；与 [ok] 分开，便于诊断/测试。 */
         val proofVerified: Boolean = false,
+        /** false when the current probe deliberately did not target the manager. */
+        val proofApplicable: Boolean = false,
     ) {
         val reasons: List<Reason> get() = issues.map { it.reason }
     }
@@ -177,6 +179,7 @@ internal object TeeEngineHealth {
             ok = issues.isEmpty(),
             issues = issues,
             proofVerified = managerRouted && proofIssues.isEmpty(),
+            proofApplicable = managerRouted,
         )
     }
 

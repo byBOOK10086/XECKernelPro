@@ -70,8 +70,6 @@
     <string name="send_log">Kirim log</string>
     <string name="safe_mode">Mode aman</string>
     <string name="jailbreak_mode">Mode jailbreak</string>
-    <string name="home_jailbreak">Jailbreak</string>
-    <string name="jailbreak_timeout">Proses jailbreak mungkin gagal, harap periksa log</string>
     <string name="jailbreak_reboot_warning">Anda sedang dalam mode jailbreak. Memulai ulang penuh akan menghilangkan akses Root, dan Anda harus melakukan jailbreak lagi setelah perangkat menyala. Tetap ingin mulai ulang?</string>
     <string name="safe_mode_module_disabled">Pemasangan modul dinonaktifkan pada mode aman</string>
     <string name="reboot_to_apply">Mulai ulang untuk menerapkan</string>

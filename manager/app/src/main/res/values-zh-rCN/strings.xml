@@ -18,6 +18,10 @@
     <string name="home_tee_engine_inactive">内置 · OMK（未注入）</string>
     <string name="home_tee_engine_unhealthy">内置 · OMK（异常：%1$s）</string>
     <string name="home_tee_engine_unknown">未检测到</string>
+    <string name="home_tee_proof">现场硬件证明</string>
+    <string name="home_tee_proof_verified">已验证</string>
+    <string name="home_tee_proof_failed">未通过</string>
+    <string name="home_tee_proof_unknown">未测量</string>
     <string name="home_kernel">内核版本</string>
     <string name="home_manager_version">管理器版本</string>
     <string name="home_download_count">下载量</string>
@@ -119,9 +123,6 @@
     <string name="send_log">发送日志</string>
     <string name="safe_mode">安全模式</string>
     <string name="jailbreak_mode">越狱模式</string>
-    <string name="home_jailbreak">越狱</string>
-    <string name="home_jailbreak_entry_summary">使用 Magica 在当前开机重新获取 Root</string>
-    <string name="jailbreak_timeout">越狱可能失败，请检查日志</string>
     <string name="jailbreak_reboot_warning">当前处于越狱模式，重启后将失去 Root 权限，开机后需要重新越狱。确定要重启吗？</string>
     <string name="safe_mode_module_disabled">处于安全模式下，禁止安装模块</string>
     <string name="reboot_to_apply">重启生效</string>
@@ -580,7 +581,6 @@ XEC 项目组
          "未知根证书"——而链照样签得出来，于是界面会同时出现"已锁定 + 未知根证书"。
          产品决策（M-1）：管理器自身不注入（走真实 TEE 自检），也不再随包内置验机 APK
          （wu.keyChain.test 已从 baseline 移除）。 -->
-    <!-- 提权（GhostLock）控制台 -->
 
     <!-- KernelPatch 路线（5.10 以下内核） -->
     <string name="kernel_patch_install">内核补丁（5.10 以下的内核）</string>
@@ -842,7 +842,6 @@ XEC 项目组
     <string name="theme_editor_block_home_update">首页 · 更新卡</string>
     <string name="theme_editor_block_home_warning">首页 · 告警卡</string>
     <string name="theme_editor_block_home_status">首页 · 状态卡</string>
-    <string name="theme_editor_block_home_privilege">首页 · 提权入口卡</string>
     <string name="theme_editor_block_home_info">首页 · 设备信息卡</string>
     <string name="theme_editor_block_home_support">首页 · 支持链接卡</string>
     <string name="theme_editor_block_color_clear">不要颜色</string>
@@ -881,6 +880,8 @@ XEC 项目组
     <string name="xec_score_check_selinux" tools:ignore="MissingTranslation">SELinux</string>
     <string name="xec_score_check_susfs" tools:ignore="MissingTranslation">SUSFS</string>
     <string name="xec_score_check_tee" tools:ignore="MissingTranslation">TEE 注入</string>
+    <string name="xec_score_check_tee_proof" tools:ignore="MissingTranslation">硬件证明</string>
+    <string name="nav_badge_has_items">有新内容</string>
     <string name="xec_score_check_daemon" tools:ignore="MissingTranslation">守护组件</string>
     <string name="xec_score_check_lkm" tools:ignore="MissingTranslation">LKM</string>
     <string name="xec_score_check_compat" tools:ignore="MissingTranslation">接口兼容</string>
@@ -930,10 +931,6 @@ XEC 项目组
     <string name="auto_replay_failed">自动提权失败：</string>
     <string name="auto_replay_profile_stale">内核已更新（OTA？），profile 不再匹配，自动提权已停止。</string>
 
-    <!-- Bootloader 情报 -->
-
-    <!-- 一键永久（BL 已解锁闸门） -->
-
     <!-- 受限授权（exec 白名单） -->
     <string name="exec_policy_title">受限 Root</string>
     <string name="exec_policy_summary">此应用只能以白名单命令取 root（su -c），其余一律拒绝</string>
@@ -956,13 +953,9 @@ XEC 项目组
     <string name="settings_unload_summary">恢复系统调用钩子、停止守护进程、移除内核模块（至下次开机）</string>
     <string name="settings_unload_confirm">将立即卸载 KernelSU：钩子恢复、守护停止、内核模块移除，期间 Android 服务会重启一次。重启设备（或重新提权）前 root 不再存在。继续？</string>
 
-    <!-- GhostLock profile 自动更新器 -->
-
     <!-- APatch 式超级密钥 -->
     <string name="superkey_settings_title">安全锁</string>
     <string name="superkey_settings_summary">开启后，改动任何应用的 Root 权限都要先输入锁密码，防止恶意软件偷改权限</string>
-    <!-- 工具箱：终端 / 安全锁 / 隐身入口 的统一菜单 -->
-    <string name="tools_title">工具箱</string>
     <string name="hma_oss_summary">通过 HMA-OSS 管理应用列表隐私</string>
     <string name="hma_oss_app">管理应用</string>
     <string name="hma_oss_module">HMA-OSS 模块</string>
@@ -978,9 +971,6 @@ XEC 项目组
     <string name="hma_oss_update_pending">安装或更新将在重启后生效</string>
     <string name="hma_oss_remove_pending">卸载将在重启后生效</string>
     <string name="hma_oss_app_open_failed">无法打开 HMA-OSS</string>
-    <string name="tools_summary">密钥池、引擎 WebUI 与隐身入口</string>
-    <string name="tools_terminal_title">终端</string>
-    <string name="tools_terminal_summary">带文件管理的命令行终端</string>
     <!-- 模式牌（root 方式显示）自定义：关键词系统生成不可改，可改前后缀/底图/字体/颜色 -->
     <string name="mode_badge_section_title">模式牌（root 方式显示）</string>
     <string name="mode_badge_section_hint">中间的 LKM / GKI 等模式词由系统生成，不能修改；可以自定义它前后的话、底图和字体，例如「无敌GKI环境」</string>
@@ -1132,9 +1122,6 @@ XEC 项目组
     <string name="flash_boot_txn_cleared">引导事务已清除</string>
     <string name="flash_boot_txn_clear_failed">清除引导事务失败</string>
 
-    <!-- 扩展模块（工具箱 -> 扩展模块） -->
-    <string name="tools_external_modules_title">扩展模块</string>
-    <string name="tools_external_modules_summary">可选扩展：TEE 引擎、TA 增强，以及 Zygisk 跳转入口</string>
     <string name="ext_modules_title">扩展模块</string>
     <string name="ext_modules_intro">可选扩展。本项目的模块从我们自己的 Releases 下载并由管理器安装；第三方条目只提供跳转链接，本应用不内置、不编译、也不转发它的代码。</string>
     <string name="ext_modules_section_own">本项目提供</string>
@@ -1245,15 +1232,11 @@ XEC 项目组
     <string name="home_hero_running">内核正常运行</string>
     <string name="home_hero_mount">挂载态运行中</string>
     <string name="home_hero_inactive">内核未运行</string>
-    <string name="home_hero_jailbreak_status">需要越狱</string>
-    <string name="home_hero_jailbreak_title">越狱未激活</string>
-    <string name="home_hero_jailbreak_subtitle">这一轮开机内核模块没有被加载。点这里立刻重新越狱，或在设置里打开「自动越狱」。</string>
-    <string name="jailbreak_resume_started">正在重新越狱…</string>
+    <string name="home_module_not_loaded">本次未加载内核模块</string>
     <string name="home_hero_mount_mode">Magisk 挂载态</string>
     <string name="home_hero_kernel_mode">内核态</string>
     <string name="home_update_xunlei">迅雷云盘备用下载（提取码 %1$s）</string>
     <string name="home_update_tap_hint">点按查看更新内容</string>
-    <string name="tools_section_tools">工具</string>
     <string name="home_hero_probing">正在获取 Root</string>
     <string name="home_hero_ready_install">已准备就绪，可以直接安装</string>
     <string name="home_hero_ready_title">已准备就绪</string>

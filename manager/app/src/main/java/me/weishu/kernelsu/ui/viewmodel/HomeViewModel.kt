@@ -164,6 +164,7 @@ class HomeViewModel(
                         // root 可用时保留上一次 TEE 结论直至新探针返回；root 不可用时清掉。
                         teeHealthy = if (baseState.isRootAvailable) current.teeHealthy else null,
                         teeHealthIssues = if (baseState.isRootAvailable) current.teeHealthIssues else emptyList(),
+                        teeProofVerified = if (baseState.isRootAvailable) current.teeProofVerified else null,
                     )
                 }
                 publishWidgetState(_uiState.value)
@@ -224,7 +225,11 @@ class HomeViewModel(
                     if (!state.isRootAvailable) {
                         state
                     } else {
-                        state.copy(teeHealthy = teeAssessment?.ok, teeHealthIssues = teeIssues)
+                         state.copy(
+                             teeHealthy = teeAssessment?.ok,
+                             teeHealthIssues = teeIssues,
+                             teeProofVerified = teeAssessment?.takeIf { it.proofApplicable }?.proofVerified,
+                         )
                     }
                 }
                 publishWidgetState(_uiState.value)
@@ -237,12 +242,19 @@ class HomeViewModel(
      * 刷新期间又来了新的强制检查请求时，当前这轮结束后补跑一轮。
      */
     private fun scheduleVersionCheck(force: Boolean = false) {
+        // The setting controls automatic checks. An explicit pull-to-refresh passes
+        // force=true and remains an intentional one-shot network request.
+        if (!force && !settingsRepo.checkUpdate) {
+            versionCheckPending = false
+            return
+        }
         if (force) versionCheckPending = true
         if (versionJob?.isActive == true) return
         versionJob = viewModelScope.launch {
             do {
                 val forceNow = versionCheckPending
                 versionCheckPending = false
+                if (!forceNow && !settingsRepo.checkUpdate) continue
                 val latestVersionInfo = withContext(Dispatchers.IO) {
                     runCatching { checkNewVersion(force = forceNow) }.getOrNull()
                 }
@@ -336,7 +348,10 @@ class HomeViewModel(
         // 旧实现是 4 条独立命令（daemon + version + variant + getenforce），冷启动
         // 每条都要等 shell 队头，合计能把首页首次完整状态拖慢数秒。
         val rootDetails = if (deep && isRootAvailable) probeRootDetails() else null
-        val isDaemonPresent = rootDetails?.daemonPresent ?: false
+        val isDaemonPresent = when {
+            !deep || !isRootAvailable -> null
+            else -> rootDetails?.daemonPresent
+        }
         val susfsVersion = rootDetails?.susfsVersion
         val susfsVariant = rootDetails?.susfsVariant
         val managerVersion = getManagerVersion(ksuApp)

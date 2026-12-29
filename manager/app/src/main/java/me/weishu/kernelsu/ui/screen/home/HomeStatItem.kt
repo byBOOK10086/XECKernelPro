@@ -150,6 +150,18 @@ fun HomeStatItem.value(inputs: HomeStatInputs): HomeStatValue = when (this) {
     )
 }
 
+/** 首页、画布和工具箱共用当前模式，不把历史加载记录当作运行中的模块。 */
+@Composable
+internal fun HomeUiState.modeLabel(): String = when {
+    externalKernelSu -> "KernelSU"
+    isLateLoadMode -> stringResource(R.string.jailbreak_mode)
+    lkmMode == true -> "LKM"
+    ksuVersion != null -> stringResource(R.string.home_hero_kernel_mode)
+    !rootProbeSettled -> HOME_STAT_PLACEHOLDER
+    lateLoadSeen -> stringResource(R.string.home_module_not_loaded)
+    else -> stringResource(R.string.home_not_installed)
+}
+
 /** SELinux 四态文案。抽出来是为了让设备表/安全面板/数据面板共用同一份，避免三处漂移。 */
 @Composable
 fun selinuxLabel(status: String): String = when (status) {

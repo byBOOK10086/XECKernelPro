@@ -199,8 +199,6 @@
     <string name="module_preinit_bootloop">preinit desativado após falhas repetidas de inicialização</string>
     <string name="module_preinit_unsupported">preinit ignorado: não suportado pelo kernel atual</string>
     <string name="jailbreak_mode">Modo Jailbreak</string>
-    <string name="home_jailbreak">Jailbreak</string>
-    <string name="jailbreak_timeout">O Jailbreak pode ter falhado, verifique os registros</string>
     <string name="jailbreak_reboot_warning">Você está no modo Jailbreak. Reiniciar fará você perder o acesso root, e será necessário refazer o jailbreak após o dispositivo iniciar. Reiniciar mesmo assim?</string>
     <string name="safe_mode_module_disabled">A instalação de módulos está desativada no modo de segurança</string>
     <string name="home_gki_warning">A partir da v3.0.0, o modo de operação GKI será usado apenas em ambientes de teste. Não recomendamos o uso diário, e os arquivos de imagem não serão mais fornecidos.</string>

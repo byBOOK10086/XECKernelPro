@@ -16,12 +16,14 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.DeveloperBoard
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.FilterList
 import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Smartphone
+import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -29,7 +31,6 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -50,14 +51,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import me.weishu.kernelsu.R
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.animateIntAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.ui.graphics.graphicsLayer
 import kotlinx.coroutines.delay
 import me.weishu.kernelsu.ui.design.sukisu.SukiDuration
 import me.weishu.kernelsu.ui.design.sukisu.SukiEasing
@@ -88,7 +86,7 @@ import me.weishu.kernelsu.ui.viewmodel.ModuleViewModel
  * 设备卡（内核 / TEE 引擎 / 型号）、安全卡（SELinux / SUSFS / Seccomp / 启动状态）。
  *
  * 与 [HomePagerMiuix] 的关系：**同一份数据、同一组回调**，只是换一套呈现。
- * 这里的任何取值都不新造 —— 状态卡文案沿用 [HomeStatItem.kt] 与 hero 那套 when，
+ * 这里的任何取值都不新造 —— 状态卡与第一层共用 [HomeStatusPresentation]，
  * 设备/安全两卡直接读 [HomeUiState] 的既有字段。
  *
  * 已知边界：
@@ -147,6 +145,7 @@ fun HomePagerSuki(
         ) {
             item {
                 SukiBrandBarWithActions(
+                    isRefreshing = state.isRefreshing,
                     onRefresh = actions.onRefresh,
                     modifier = Modifier.sukiAppear(index = 0, enabled = !appearDone),
                 )
@@ -211,9 +210,23 @@ fun HomePagerSuki(
                     state = state,
                     inputs = statInputs,
                     onInstall = actions.onInstallClick,
-                    onJailbreak = actions.onJailbreakClick,
                     modifier = Modifier.sukiAppear(index = 2, enabled = !appearDone),
                 )
+            }
+
+            if (state.checkUpdateEnabled && state.hasUpdate) {
+                item {
+                    val version = state.latestVersionInfo
+                    SukiCard {
+                        SukiRow(
+                            title = stringResource(R.string.new_version_available, version.versionCode.toString()),
+                            subtitle = stringResource(R.string.home_update_tap_hint),
+                            leading = Icons.Rounded.Download,
+                            divider = false,
+                            onClick = rememberHomeUpdateClick(version, actions),
+                        )
+                    }
+                }
             }
 
             item {
@@ -233,8 +246,8 @@ fun HomePagerSuki(
                         divider = false,
                     )
                     // 值必须来自真实探针：无 root / 探针未落定时不能继续报「内置 · OMK」。
-                    SukiRow(
-                        title = stringResource(R.string.home_tee_engine),
+                     SukiRow(
+                         title = stringResource(R.string.home_tee_engine),
                         value = when {
                             !state.isRootAvailable -> stringResource(R.string.home_tee_engine_unknown)
                             state.teeHealthy == true -> stringResource(R.string.home_tee_engine_value)
@@ -245,9 +258,18 @@ fun HomePagerSuki(
                             }
                             else -> stringResource(R.string.home_tee_engine_unknown)
                         },
-                        leading = Icons.Rounded.Security,
-                    )
-                    SukiRow(
+                         leading = Icons.Rounded.Security,
+                     )
+                     SukiRow(
+                         title = stringResource(R.string.home_tee_proof),
+                         value = when (state.teeProofVerified) {
+                             true -> stringResource(R.string.home_tee_proof_verified)
+                             false -> stringResource(R.string.home_tee_proof_failed)
+                             null -> stringResource(R.string.home_tee_proof_unknown)
+                         },
+                         leading = Icons.Rounded.VerifiedUser,
+                     )
+                     SukiRow(
                         title = stringResource(R.string.home_device_model),
                         value = state.systemInfo.deviceModel,
                         leading = Icons.Rounded.Smartphone,
@@ -333,18 +355,13 @@ fun HomePagerSuki(
     }
 }
 
-/** 顶栏：品牌 + 电源 + 刷新。刷新图标点一次转一圈。 */
+/** 顶栏：品牌 + 电源 + 刷新。 */
 @Composable
 private fun SukiBrandBarWithActions(
+    isRefreshing: Boolean,
     onRefresh: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var turns by remember { mutableIntStateOf(0) }
-    val spin by animateFloatAsState(
-        targetValue = turns * 360f,
-        animationSpec = sukiSpec(700, SukiEasing.emphasized),
-        label = "sukiRefreshSpin",
-    )
     me.weishu.kernelsu.ui.design.sukisu.SukiBrandBar(
         modifier = modifier,
         trailing = {
@@ -356,14 +373,11 @@ private fun SukiBrandBarWithActions(
             Icon(
                 imageVector = Icons.Rounded.Refresh,
                 contentDescription = stringResource(R.string.home_refresh),
-                tint = Suki.colors.secondary,
+                tint = if (isRefreshing) Suki.colors.accentInk else Suki.colors.secondary,
                 modifier = Modifier
                     .size(22.dp)
-                    .graphicsLayer { rotationZ = spin }
-                    .sukiClickable {
-                        turns += 1
-                        onRefresh()
-                    },
+                    .sukiClickable(enabled = !isRefreshing, onClick = onRefresh)
+                    .homeRefreshRotation(isRefreshing),
             )
         },
     )
@@ -380,37 +394,17 @@ private fun SukiStatusCard(
     state: HomeUiState,
     inputs: HomeStatInputs,
     onInstall: () -> Unit,
-    onJailbreak: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = Suki.colors
-    val running = state.ksuVersion != null
-    val jailbreakPending = state.lateLoadSeen && !state.isLateLoadMode && !running
-    val canInstall = !running && state.isRootAvailable && state.rootProbeSettled
+    val status = state.statusPresentation
 
     val tone = when {
-        running || jailbreakPending -> SukiTone.Success
-        !state.rootProbeSettled -> SukiTone.Neutral
+        status.active -> SukiTone.Success
+        status.probing -> SukiTone.Neutral
         else -> SukiTone.Danger
     }
-    val statusLabel = when {
-        jailbreakPending -> stringResource(R.string.home_hero_jailbreak_status)
-        running -> stringResource(R.string.home_hero_ready)
-        !state.rootProbeSettled -> stringResource(R.string.home_hero_probing)
-        else -> stringResource(R.string.home_hero_idle)
-    }
-    val title = when {
-        jailbreakPending -> stringResource(R.string.home_hero_jailbreak_title)
-        running -> stringResource(R.string.home_hero_running)
-        canInstall -> stringResource(R.string.home_hero_ready_title)
-        else -> stringResource(R.string.home_hero_inactive)
-    }
-    val modeText = when {
-        state.isLateLoadMode || state.lateLoadSeen -> stringResource(R.string.jailbreak_mode)
-        state.lkmMode == true -> "LKM"
-        running -> stringResource(R.string.home_hero_kernel_mode)
-        else -> stringResource(R.string.home_not_installed)
-    }
+    val modeText = state.modeLabel()
 
     val cardFill = when (tone) {
         SukiTone.Success -> colors.successTint
@@ -437,7 +431,7 @@ private fun SukiStatusCard(
             .fillMaxWidth()
             .clip(RoundedCornerShape(Suki.shapes.cardLg))
             .background(cardFill.sukiSurface())
-            .sukiClickable(onClick = if (jailbreakPending) onJailbreak else onInstall)
+            .sukiClickable(onClick = onInstall)
             .padding(horizontal = 22.dp, vertical = 22.dp),
     ) {
         SukiTag(text = modeText, fg = toneColor, bg = tagFill)
@@ -445,7 +439,7 @@ private fun SukiStatusCard(
         // 状态文案会变（探测中 → 已就绪 → 运行中），换字时走一次交叉淡变，
         // 不让两行字在同一位置硬切。
         AnimatedContent(
-            targetState = title,
+            targetState = stringResource(status.titleRes),
             transitionSpec = { fadeIn(textEnter) togetherWith fadeOut(textExit) },
             label = "sukiHeroTitle",
         ) { shown ->
@@ -454,13 +448,13 @@ private fun SukiStatusCard(
                 fontSize = 26.sp,
                 fontWeight = FontWeight.Bold,
                 color = colors.ink,
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
         }
         Spacer(Modifier.height(6.dp))
         AnimatedContent(
-            targetState = statusLabel,
+            targetState = stringResource(status.statusRes),
             transitionSpec = { fadeIn(textEnter) togetherWith fadeOut(textExit) },
             label = "sukiHeroStatus",
         ) { shown ->
@@ -470,6 +464,10 @@ private fun SukiStatusCard(
                 fontWeight = FontWeight.SemiBold,
                 color = toneColor,
             )
+        }
+        status.subtitleRes?.let { subtitle ->
+            Spacer(Modifier.height(6.dp))
+            Text(text = stringResource(subtitle), fontSize = 13.sp, color = colors.secondary)
         }
         Spacer(Modifier.height(18.dp))
         Box(

@@ -9,6 +9,7 @@ tests/*/target
 .cargo/config.toml
 __pycache__
 /dist
+/artifacts/release-apk/*.apk
 /repack-config.json
 /userspace/ksud/.lkm_image_bootstrap.o
 

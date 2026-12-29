@@ -10,6 +10,7 @@ import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
@@ -50,6 +51,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -68,6 +70,7 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -112,7 +115,9 @@ fun HomeCanvasEditorScreen(onDismissRequest: () -> Unit) {
     val scope = rememberCoroutineScope()
     val savedDraft = remember(context) { HomeCanvasStore.lastSaved(context) }
     val hasAppliedCanvas = remember(context) { HomeCanvasStore.read(context) != null }
-    var draft by rememberSaveable(stateSaver = draftSaver) { mutableStateOf(HomeCanvasDraft()) }
+    // 续编最近的存档（包括已恢复内置首页的情况）；重建时优先恢复未应用的编辑。
+    var draft by rememberSaveable(stateSaver = draftSaver) { mutableStateOf(savedDraft ?: HomeCanvasDraft()) }
+    var viewportWidthPx by remember { mutableIntStateOf(0) }
     var selectedId by rememberSaveable { mutableStateOf<String?>(null) }
     var appearanceId by remember { mutableStateOf<String?>(null) }
     var showCatalogue by remember { mutableStateOf(false) }
@@ -250,7 +255,8 @@ fun HomeCanvasEditorScreen(onDismissRequest: () -> Unit) {
     BackHandler(enabled = saving) {}
     Column(
         Modifier.fillMaxSize().background(Xc.colors.backdrop)
-            .windowInsetsPadding(WindowInsets.safeDrawing),
+            .windowInsetsPadding(WindowInsets.safeDrawing)
+            .onSizeChanged { viewportWidthPx = it.width },
     ) {
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
@@ -297,7 +303,7 @@ fun HomeCanvasEditorScreen(onDismissRequest: () -> Unit) {
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    CanvasPhonePreview(draft, compact = true)
+                    CanvasPhonePreview(draft, viewportWidthPx, compact = true)
                     if (draft.widgets.isEmpty()) {
                         Text(stringResource(R.string.home_canvas_empty_title), color = Xc.colors.text, fontWeight = FontWeight.SemiBold)
                         Text(
@@ -390,7 +396,7 @@ fun HomeCanvasEditorScreen(onDismissRequest: () -> Unit) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     CanvasTextButton(
                         stringResource(R.string.home_canvas_load_saved),
-                        enabled = savedDraft != null && !saving,
+                        enabled = savedDraft != null && draft != savedDraft && !saving,
                     ) {
                         if (draft.widgets.isEmpty()) {
                             draft = savedDraft ?: draft
@@ -456,7 +462,7 @@ fun HomeCanvasEditorScreen(onDismissRequest: () -> Unit) {
     }
 
     draft.widgets.firstOrNull { it.id == appearanceId }?.let { widget ->
-        AppearanceSheet(widget, draft.columns, onDismiss = { appearanceId = null }) { appearance ->
+        AppearanceSheet(widget, draft, onDismiss = { appearanceId = null }) { appearance ->
             updateWidgets(draft.widgets.map { if (it.id == widget.id) it.copy(appearance = appearance) else it })
         }
     }
@@ -474,7 +480,7 @@ fun HomeCanvasEditorScreen(onDismissRequest: () -> Unit) {
                         color = Xc.colors.textSecondary,
                         fontSize = 13.sp,
                     )
-                    CanvasPhonePreview(draft, compact = false)
+                    CanvasPhonePreview(draft, viewportWidthPx, compact = false)
                     if (saveFailed) SaveError()
                 }
             },
@@ -579,23 +585,24 @@ private fun CanvasWidgetRow(
 }
 
 @Composable
-private fun CanvasPhonePreview(draft: HomeCanvasDraft, compact: Boolean) {
+private fun CanvasPhonePreview(draft: HomeCanvasDraft, viewportWidthPx: Int, compact: Boolean) {
     val shape = RoundedCornerShape(20.dp)
     val density = LocalDensity.current
-    Box(
+    BoxWithConstraints(
         Modifier.widthIn(max = if (compact) 124.dp else 224.dp)
             .heightIn(max = if (compact) 240.dp else 344.dp)
             .aspectRatio(9f / 17f, matchHeightConstraintsFirst = true)
             .border(3.dp, Xc.colors.textSecondary, shape).clip(shape).background(Xc.colors.backdrop).padding(6.dp),
     ) {
+        // 缩略图与确认框都模拟编辑器所在窗口的实际宽度，不能用两个固定倍率决定是否折行。
+        val scale = constraints.maxWidth.toFloat() / viewportWidthPx.coerceAtLeast(1)
         Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
             Box(Modifier.padding(vertical = 4.dp).size(28.dp, 3.dp).background(Xc.colors.textMuted, RoundedCornerShape(50)))
             if (draft.widgets.isEmpty()) {
                 Box(Modifier.weight(1f).fillMaxWidth().padding(10.dp), contentAlignment = Alignment.Center) {
                     Icon(Icons.Rounded.Add, stringResource(R.string.home_canvas_preview_empty), tint = Xc.colors.accent, modifier = Modifier.size(32.dp))
                 }
-            } else {
-                val scale = if (compact) 0.34f else 0.59f
+            } else if (viewportWidthPx > 0 && scale > 0f) {
                 CompositionLocalProvider(LocalDensity provides Density(density.density * scale, density.fontScale)) {
                     LazyColumn(
                         modifier = Modifier.weight(1f).fillMaxWidth(),
@@ -620,7 +627,7 @@ private fun CanvasPhonePreview(draft: HomeCanvasDraft, compact: Boolean) {
 @Composable
 private fun AppearanceSheet(
     widget: HomeCanvasWidget,
-    columns: Int,
+    draft: HomeCanvasDraft,
     onDismiss: () -> Unit,
     onDone: (HomeCanvasAppearance) -> Unit,
 ) {
@@ -631,7 +638,11 @@ private fun AppearanceSheet(
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             item { CanvasDialogTitle(stringResource(R.string.home_canvas_style_title)) }
-            item { HomeCanvasSampleCard(widget.copy(appearance = style)) }
+            item {
+                HomeCanvasLayout(draft.copy(widgets = listOf(widget.copy(appearance = style)))) { sample, modifier ->
+                    HomeCanvasSampleCard(sample, modifier)
+                }
+            }
             item {
                 val options = listOf(
                     R.string.home_canvas_theme_default to null,
@@ -662,7 +673,7 @@ private fun AppearanceSheet(
             item {
                 DpChoices(R.string.home_canvas_padding, listOf(12, 16, 20), style.paddingDp) { style = style.copy(paddingDp = it) }
             }
-            if (columns > 1) {
+            if (draft.columns > 1) {
                 item {
                     ChoiceGroup(
                         title = stringResource(R.string.home_canvas_span),

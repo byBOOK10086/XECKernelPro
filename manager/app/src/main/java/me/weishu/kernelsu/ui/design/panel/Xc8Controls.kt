@@ -52,6 +52,10 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.setProgress
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -216,8 +220,16 @@ fun Xc8Seekbar(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(24.dp)
+            // Keep a 48dp semantic/touch target even though the painted track is thin.
+            .height(48.dp)
             .onSizeChanged { widthPx = it.width }
+            .semantics {
+                progressBarRangeInfo = ProgressBarRangeInfo(clamped, 0f..1f)
+                setProgress { target ->
+                    onValueChange(target.coerceIn(0f, 1f))
+                    true
+                }
+            }
             .pointerInput(enabled) {
                 if (!enabled) return@pointerInput
                 detectTapGestures { offset ->
@@ -239,7 +251,7 @@ fun Xc8Seekbar(
             ),
         contentAlignment = Alignment.CenterStart,
     ) {
-        Canvas(modifier = Modifier.fillMaxWidth().height(24.dp)) {
+        Canvas(modifier = Modifier.fillMaxWidth().height(48.dp)) {
             val centerY = size.height / 2f
             drawLine(
                 color = trackColor,

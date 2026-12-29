@@ -505,6 +505,7 @@ fun SettingPagerSuki(
                 SukiCard(modifier = Modifier.sukiAppear(index = APPEAR_SLOTS, enabled = !appearDone)) {
                     SukiRow(
                         title = stringResource(id = R.string.tools_title),
+                        subtitle = stringResource(id = R.string.tools_summary),
                         leading = Icons.Rounded.Handyman,
                         onClick = actions.onOpenTools,
                     )

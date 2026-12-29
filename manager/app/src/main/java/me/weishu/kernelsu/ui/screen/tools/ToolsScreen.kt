@@ -1,26 +1,8 @@
 package me.weishu.kernelsu.ui.screen.tools
 
-/*
- * 工具箱：评分 / 收集密钥池 / 引擎 WebUI / 隐身入口 / 指纹自检。
- *
- * 2026-11-18（Ultra 精简，用户明确要求删除）：
- *   - 终端：整块功能下线（路由与实现文件一起删除），不是藏起来；
- *   - 安全锁（内核 superkey 的管理器侧）：入口与弹窗一起删除，避免"能开不能关"
- *     的死锁；内核里那套守卫逻辑保留，但管理器不再提供武装入口；
- *   - 内核版本：点开即闪退，直接下线（连同 KernelVersionDialog.kt）；
- *   - TEE 修复：与内置引擎自愈逻辑重复，下线（连同 TeeRepairDialog.kt）；
- *   - 扩展模块：TEE 引擎 / TA 增强改由安装流程与内置引擎自动处理，不再单列入口；
- *   - 提权：提权控制台已下线，安装页与设置页都不再提供入口。
- *
- * 2026-11-09（扁平方案 A）：入口收进**一张面板**，行与行之间只有 1px 发丝线，
- * 不再一组一张卡；评分卡从雷达改成"大数字 + 九格"。
- */
 import android.content.Intent
 import android.widget.Toast
-import androidx.compose.runtime.rememberCoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
+import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
@@ -35,16 +17,20 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBars
-import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.Key
+import androidx.compose.material.icons.rounded.Security
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -54,10 +40,15 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import me.weishu.kernelsu.R
 import me.weishu.kernelsu.privilege.StealthEntrance
 import me.weishu.kernelsu.ui.component.dialog.rememberConfirmDialog
@@ -151,7 +142,7 @@ fun ToolsScreen() {
                                 if (layoutDirection == LayoutDirection.Rtl) scaleX = -1f
                             },
                             imageVector = MiuixIcons.Back,
-                            contentDescription = null,
+                            contentDescription = stringResource(R.string.tools_back),
                         )
                     }
                 },
@@ -162,94 +153,87 @@ fun ToolsScreen() {
         contentWindowInsets = WindowInsets.systemBars.add(WindowInsets.displayCutout)
             .only(WindowInsetsSides.Horizontal),
     ) { innerPadding ->
-        LazyColumn(
+        // 目录只有固定的几组。滚出屏幕时保留文件选择器、未完成的操作和评分状态。
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .scrollEndHaptic()
                 .overScrollVertical()
                 .nestedScroll(scrollBehavior.nestedScrollConnection)
-                .padding(horizontal = 22.dp),
-            contentPadding = PaddingValues(
-                top = innerPadding.calculateTopPadding(),
-                start = innerPadding.calculateStartPadding(LocalLayoutDirection.current),
-                end = innerPadding.calculateEndPadding(LocalLayoutDirection.current),
-                bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 12.dp,
-            ),
-            overscrollEffect = null,
+                .verticalScroll(rememberScrollState(), overscrollEffect = null)
+                .padding(horizontal = 22.dp)
+                .padding(
+                    PaddingValues(
+                        top = innerPadding.calculateTopPadding() + 4.dp,
+                        start = innerPadding.calculateStartPadding(LocalLayoutDirection.current),
+                        end = innerPadding.calculateEndPadding(LocalLayoutDirection.current),
+                        bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 24.dp,
+                    ),
+                ),
         ) {
-            item {
-                Column(
-                    modifier = Modifier.padding(top = 4.dp, bottom = 16.dp),
-                ) {
-                    // 结论先于工具：评分是"该修哪一项"的诊断入口，点它直接去检测页看九项明细。
-                    // 检测页已降级为二级页面：点评分卡直接压栈进入，不再切主 pager。
-                    XecScoreCard(state = homeState) {
-                        navigator.push(Route.Detect)
-                    }
-
-                    Xc8SectionLabel(
-                        text = stringResource(R.string.tools_section_tools),
-                        modifier = Modifier.padding(top = 22.dp),
-                    )
-                    Xc8Panel {
-                        Xc8Row(
-                            title = stringResource(R.string.vendor_keys_title),
-                            subtitle = stringResource(R.string.vendor_keys_summary),
-                            leading = Icons.Rounded.Key,
-                            onClick = { showVendorKeys = true },
-                            trailing = { Xc8Chevron() },
-                        )
-                        Xc8Row(
-                            title = "收集密钥池",
-                            subtitle = "获取上游密钥、查看时间并选择应用",
-                            leading = Icons.Rounded.Key,
-                            onClick = { showKeyboxPool = true },
-                            trailing = { Xc8Chevron() },
-                        )
-                        // HMA-OSS 是模块侧工具，归工具箱；设置页不再重复放一份。
-                        Xc8Row(
-                            title = stringResource(R.string.hma_oss_title),
-                            subtitle = stringResource(R.string.hma_oss_summary),
-                            leading = Icons.Rounded.Apps,
-                            onClick = { navigator.push(Route.HmaOss) },
-                            trailing = { Xc8Chevron() },
-                        )
-                        Xc8Row(
-                            title = stringResource(R.string.omy_webui_title),
-                            subtitle = stringResource(R.string.omy_webui_summary),
-                            leading = Icons.Rounded.Key,
-                            onClick = {
-                                context.startActivity(
-                                    Intent(context, OmyWebUIActivity::class.java),
-                                )
-                            },
-                            trailing = { Xc8Chevron() },
-                        )
-                        Xc8Row(
-                            title = stringResource(id = R.string.stealth_title),
-                            subtitle = stringResource(id = R.string.stealth_summary),
-                            leading = Icons.Rounded.VisibilityOff,
-                            onClick = { onToggleStealth(!stealthOn) },
-                            trailing = {
-                                Xc8Switch(
-                                    checked = stealthOn,
-                                    onCheckedChange = onToggleStealth,
-                                )
-                            },
-                        )
-                    }
-
-                    // 指纹这块是"出问题时自己排查"的工具，不是日常设置项，所以归到工具箱。
-                    Xc8SectionLabel(
-                        text = "指纹（自检）",
-                        modifier = Modifier.padding(top = 22.dp),
-                    )
-                    PifSection(modifier = Modifier.padding(top = 12.dp))
-                }
+            ToolHeading(R.string.tools_section_diagnostics)
+            XecScoreCard(state = homeState, onClick = { navigator.push(Route.Detect) })
+            Xc8Panel(modifier = Modifier.padding(top = 8.dp)) {
+                Xc8Row(
+                    title = stringResource(R.string.vendor_keys_title),
+                    subtitle = stringResource(R.string.vendor_keys_summary),
+                    leading = Icons.Rounded.Security,
+                    onClick = { showVendorKeys = true },
+                    trailing = { Xc8Chevron() },
+                )
             }
+
+            ToolHeading(R.string.tools_section_engine)
+            Xc8Panel {
+                Xc8Row(
+                    title = stringResource(R.string.keybox_pool_title),
+                    subtitle = stringResource(R.string.keybox_pool_summary),
+                    leading = Icons.Rounded.Key,
+                    onClick = { showKeyboxPool = true },
+                    trailing = { Xc8Chevron() },
+                )
+                Xc8Row(
+                    title = stringResource(R.string.omy_webui_title),
+                    subtitle = stringResource(R.string.omy_webui_summary),
+                    leading = Icons.Rounded.Tune,
+                    onClick = { context.startActivity(Intent(context, OmyWebUIActivity::class.java)) },
+                    trailing = { Xc8Chevron() },
+                )
+            }
+
+            ToolHeading(R.string.tools_section_system)
+            Xc8Panel {
+                Xc8Row(
+                    title = stringResource(R.string.hma_oss_title),
+                    subtitle = stringResource(R.string.hma_oss_summary),
+                    leading = Icons.Rounded.Apps,
+                    onClick = { navigator.push(Route.HmaOss) },
+                    trailing = { Xc8Chevron() },
+                )
+                Xc8Row(
+                    title = stringResource(R.string.stealth_title),
+                    subtitle = stringResource(R.string.stealth_summary),
+                    leading = Icons.Rounded.VisibilityOff,
+                    onClick = { onToggleStealth(!stealthOn) },
+                    trailing = {
+                        Xc8Switch(checked = stealthOn, onCheckedChange = onToggleStealth)
+                    },
+                )
+            }
+
+            ToolHeading(R.string.tools_section_fingerprint)
+            PifSection()
         }
     }
 
     if (showVendorKeys) VendorKeyDialog(onDismiss = { showVendorKeys = false })
     if (showKeyboxPool) KeyboxPoolDialog(onDismiss = { showKeyboxPool = false })
+}
+
+@Composable
+private fun ToolHeading(@StringRes title: Int) {
+    Xc8SectionLabel(
+        text = stringResource(title),
+        modifier = Modifier.padding(vertical = 8.dp).semantics { heading() },
+    )
 }

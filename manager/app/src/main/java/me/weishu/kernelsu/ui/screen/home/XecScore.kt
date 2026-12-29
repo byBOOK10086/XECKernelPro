@@ -69,7 +69,7 @@ object XecScore {
         val selinuxOk = state.systemInfo.selinuxStatus == "Enforcing"
         val susfsOk = state.susfsVersion != null && state.susfsVersion != "unsupport"
         val teeOk = state.teeHealthy == true
-        val daemonOk = state.isDaemonPresent
+        val daemonOk = state.isDaemonPresent == true
         val lkmOk = state.ksuVersion != null && state.lkmMode == true
         val compatOk = state.ksuVersion != null &&
             !state.requiresNewKernel &&

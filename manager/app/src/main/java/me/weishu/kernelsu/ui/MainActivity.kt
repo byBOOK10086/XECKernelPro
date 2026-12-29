@@ -161,6 +161,7 @@ import me.weishu.kernelsu.ui.viewmodel.ModuleViewModel
 import me.weishu.kernelsu.ui.viewmodel.SuperUserViewModel
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.blur.layerBackdrop
+import top.yukonga.miuix.kmp.blur.LayerBackdrop
 
 /**
  * 壁纸池：亮色原版与深色适配版各四张（`bg_light_1..4` / `bg_dark_1..4`，暗版由
@@ -436,7 +437,10 @@ open class MainActivity : ComponentActivity() {
                         CompositionLocalProvider(
                             LocalXDialogHost provides dialogHostState,
                             LocalXDialogBackdrop provides null,
-                            LocalWallpaperBackdrop provides if (sukiLayer) wallpaperBackdrop else null,
+                            // The clear-glass source is owned by the Nova dock only. Keeping it
+                            // out of the app-wide CompositionLocal prevents MIUIX cards and
+                            // secondary pages from silently sampling the Nova wallpaper layer.
+                            LocalWallpaperBackdrop provides null,
                         ) {
                             XDropletHost {
                                 IntentDispatcher(intentChannel = intentChannel)
@@ -445,6 +449,7 @@ open class MainActivity : ComponentActivity() {
                                     MainScreen(
                                         initialPage = selectedMainPage,
                                         onPageChanged = viewModel::setSelectedMainPage,
+                                        sukiBackdrop = wallpaperBackdrop,
                                     )
                                 }
                                 // 主分页继续透出壁纸；独立子页面只铺一层轻遮罩。
@@ -736,6 +741,7 @@ val LocalMainPagerState = staticCompositionLocalOf<MainPagerState> { error("Loca
 fun MainScreen(
     initialPage: Int = 0,
     onPageChanged: (Int) -> Unit = {},
+    sukiBackdrop: LayerBackdrop? = null,
 ) {
     val navController = LocalNavigator.current
     val context = LocalContext.current
@@ -898,7 +904,8 @@ fun MainScreen(
                 if (uiLayer == UiLayer.SUKI) {
                     SukiTheme(isDark = isInDarkTheme()) {
                         SukiNavBar(
-                            selected = when (currentPage) {
+                             backdrop = sukiBackdrop,
+                             selected = when (currentPage) {
                                 1 -> SukiTab.SuperUser
                                 2 -> SukiTab.Module
                                 3 -> SukiTab.Settings

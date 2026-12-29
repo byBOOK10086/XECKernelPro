@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tools_title">Toolbox</string>
+    <string name="tools_summary">Device checks, keys and system tools</string>
+    <string name="tools_back">Back</string>
+    <string name="tools_section_diagnostics">Device diagnostics</string>
+    <string name="tools_section_engine">Keys and engine</string>
+    <string name="tools_section_system">System tools</string>
+    <string name="tools_section_fingerprint">Build fingerprint</string>
+    <string name="tools_score_pending">Checking device status…</string>
+    <string name="tools_score_details">View check results</string>
+    <string name="tools_mode">Mode</string>
+    <string name="tools_available">Available</string>
+    <string name="tools_unavailable">Unavailable</string>
+    <string name="tools_present">Present</string>
+    <string name="tools_missing">Not found</string>
+</resources>

@@ -4,13 +4,14 @@
 
 - 上游：https://github.com/Enginex0/tricky-addon-enhanced
 - 作者：Enginex0（目标列表相关组件见 https://github.com/KOWX712/Tricky-Addon-Update-Target-List ）
-- 许可证：GPL-3.0（与本仓库根 LICENSE 同许可证）
+- 许可证：GPL-3.0（全文随最终 TA 模块 ZIP 以 `LICENSE-GPL-3.0` 提供；源码副本见
+  `third_party/tricky-addon-enhanced/LICENSE`）
 
 ## 源码合编译声明
 
 本目录**不包含任何 GPL 预编译二进制**。以下产物由 CI 从本仓库
-`third_party/tricky-addon-enhanced/`（上游 `v5.27.0`，commit `1951ba023d100b427ba7b321074808a89106889e`
-的原样快照）源码构建：
+`third_party/tricky-addon-enhanced/`（上游基线 `v5.53.1`，commit
+`5c5e49751dd844ea446c7250f09082dc61489f81`，并包含本文件下方列明的本地补丁）源码构建：
 
 - `bin/arm64-v8a/ta-enhanced` —— `third_party/tricky-addon-enhanced/rust/`
 - `bin/arm64-v8a/resetprop-rs` —— `third_party/tricky-addon-enhanced/external/resetprop-rs/`
@@ -166,7 +167,8 @@ vbhash 提取功能由源码构建的 ta-enhanced 守护进程（`rust/src/vbhas
 许可证不由本项目改变：本模块整体仍按 **GPL-3.0** 分发，对应源码（含上述修改）随本仓库
 一同提供；完整对应源码获取方式见根目录 `THIRD_PARTY_NOTICES.md`。
 
-版权归原作者所有；许可证全文见上游仓库与 `third_party/tricky-addon-enhanced/LICENSE`。
+版权归原作者所有；许可证全文见随包 `LICENSE-GPL-3.0`，源码许可证副本见
+`third_party/tricky-addon-enhanced/LICENSE`。
 本项目按 GPL-3.0 分发本模块，未改变其许可条款；如你是权利人且不希望被分发，请提交 issue，我们会立即处理。
 
 ## 2026-11-13：移除本项目的 keybox 守护与 TEE 自检胶水

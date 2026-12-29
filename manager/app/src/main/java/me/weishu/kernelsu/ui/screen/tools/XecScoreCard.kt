@@ -1,9 +1,6 @@
 package me.weishu.kernelsu.ui.screen.tools
 
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.animateIntAsState
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -16,21 +13,20 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import me.weishu.kernelsu.ui.design.motion.XcMotion
+import me.weishu.kernelsu.R
 import me.weishu.kernelsu.ui.design.panel.Xc8Panel
 import me.weishu.kernelsu.ui.design.token.Xc
 import me.weishu.kernelsu.ui.screen.home.HomeUiState
 import me.weishu.kernelsu.ui.screen.home.XecScore
+import me.weishu.kernelsu.ui.screen.home.modeLabel
 import top.yukonga.miuix.kmp.basic.Text
-import kotlin.math.roundToInt
 
 /**
  * XEC SCORE 卡（扁平方案 A，2026-11-09）。
@@ -46,73 +42,54 @@ fun XecScoreCard(
     state: HomeUiState,
     onClick: () -> Unit,
 ) {
-    val result = XecScore.evaluate(state)
-    // 整块仪表加入场动画：数字从 0 数上去、九格逐格点亮。
-    val reveal = remember { Animatable(0f) }
-    // Xc.colors 是 @Composable，只能在这里读一次；LaunchedEffect 的 lambda 不是
-    // composable 上下文，在里面读会直接编译失败（2026-11-09 CI 抓到过一次）。
-    val dark = Xc.colors.isDark
-    LaunchedEffect(result.total) {
-        reveal.snapTo(0f)
-        reveal.animateTo(1f, XcMotion.reveal(dark))
-    }
-    val shownScore by animateIntAsState(
-        targetValue = (result.total * reveal.value).roundToInt(),
-        animationSpec = XcMotion.trace(),
-        label = "score-count",
-    )
-    val passed = result.passed
-    val total = result.items.size
-    val healthy = result.isHealthy
-
     Xc8Panel {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clickable(onClick = onClick)
+                .clickable(onClickLabel = stringResource(R.string.tools_score_details), onClick = onClick)
                 .padding(horizontal = 18.dp, vertical = 17.dp),
         ) {
+            // 首帧尚未探测，不能把默认值显示成 0 分、D 级或离线。
+            if (!state.rootProbeSettled) {
+                Text(stringResource(R.string.tools_score_pending), color = Xc.colors.textSecondary)
+                return@Column
+            }
+            val result = remember(state) { XecScore.evaluate(state) }
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = "XEC SCORE",
+                    text = stringResource(R.string.xec_share_score_title),
                     style = Xc.typography.micro,
                     color = Xc.colors.textMuted,
                     modifier = Modifier.weight(1f),
                 )
-                RankBadge(rank = result.rank.name, healthy = healthy)
+                RankBadge(rank = result.rank.name, healthy = result.isHealthy)
             }
             Row(
                 modifier = Modifier.padding(top = 12.dp),
-                verticalAlignment = Alignment.Bottom,
+                verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = shownScore.toString(),
+                    text = result.total.toString(),
                     fontSize = 32.sp,
-                    lineHeight = 62.sp,
+                    lineHeight = 38.sp,
                     fontWeight = FontWeight.Bold,
-                    letterSpacing = (-3).sp,
                     color = Xc.colors.text,
+                    modifier = Modifier.alignByBaseline(),
                 )
                 Spacer(Modifier.width(6.dp))
                 Text(
-                    text = "/ 100",
+                    text = "/ ${result.max}",
                     fontSize = 15.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = Xc.colors.textMuted,
-                    modifier = Modifier.padding(bottom = 9.dp),
+                    modifier = Modifier.alignByBaseline(),
                 )
             }
             Text(
-                // 审计 P1（2026-11-09）：原来 `healthy` 只要 ≥75 就写成"九项全部通过"，
-                // 而且分母错用项数（显示成 100 / 9）。改成按实际通过项说话。
-                text = if (total > 0 && passed == total) {
-                    "全部 $total 项通过"
-                } else {
-                    "$passed / $total 项通过，点开看明细"
-                },
+                text = stringResource(R.string.xec_score_passed, result.passed, result.items.size),
                 fontSize = 13.sp,
                 color = Xc.colors.textSecondary,
                 modifier = Modifier.padding(top = 9.dp),
@@ -137,17 +114,10 @@ fun XecScoreCard(
                             repeat(3) { col ->
                                 val index = row * 3 + col
                                 val item = result.items.getOrNull(index)
-                                val ok = item != null && item.max > 0 && item.earned >= item.max
                                 Box(
                                     modifier = Modifier
                                         .size(11.dp)
-                                        .background(
-                                            color = when {
-                                                item == null -> Xc.colors.glassRim
-                                                ok -> Xc.colors.text
-                                                else -> Xc.colors.glassRim
-                                            },
-                                        ),
+                                        .background(if (item?.ok == true) Xc.colors.text else Xc.colors.glassRim),
                                 )
                             }
                         }
@@ -156,20 +126,29 @@ fun XecScoreCard(
                 Spacer(Modifier.width(18.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     ScoreMetric(
-                        label = "Root",
-                        value = if (state.isRootAvailable) "可用" else "未启用",
+                        label = stringResource(R.string.xec_score_check_root),
+                        value = stringResource(if (state.isRootAvailable) R.string.tools_available else R.string.tools_unavailable),
                     )
                     ScoreMetric(
-                        label = "运行模式",
+                        label = stringResource(R.string.tools_mode),
+                        value = state.modeLabel(),
+                    )
+                    ScoreMetric(
+                        label = stringResource(R.string.xec_score_check_daemon),
                         value = when {
-                            state.lkmMode == true -> "LKM"
-                            state.ksuVersion != null -> "内核态"
-                            else -> "未安装"
+                            state.isDaemonPresent == true -> stringResource(R.string.tools_present)
+                            state.isDaemonPresent == null -> stringResource(R.string.keybox_pool_unknown)
+                            !state.isRootAvailable -> stringResource(R.string.keybox_pool_unknown)
+                            else -> stringResource(R.string.tools_missing)
                         },
                     )
                     ScoreMetric(
-                        label = "守护进程",
-                        value = if (state.isDaemonPresent) "在线" else "离线",
+                        label = stringResource(R.string.xec_score_check_tee_proof),
+                        value = when (state.teeProofVerified) {
+                            true -> stringResource(R.string.home_tee_proof_verified)
+                            false -> stringResource(R.string.home_tee_proof_failed)
+                            null -> stringResource(R.string.home_tee_proof_unknown)
+                        },
                     )
                 }
             }
@@ -182,11 +161,11 @@ private fun RankBadge(rank: String, healthy: Boolean) {
     val tint = if (healthy) Xc.colors.success else Xc.colors.warning
     Box(
         modifier = Modifier
-            .border(1.dp, tint, Xc.shapes.pill)
+            .background(tint.copy(alpha = 0.12f), Xc.shapes.pill)
             .padding(horizontal = 9.dp, vertical = 3.dp),
     ) {
         Text(
-            text = "$rank 级",
+            text = stringResource(R.string.xec_score_rank, rank),
             fontSize = 12.sp,
             fontWeight = FontWeight.Bold,
             letterSpacing = 0.5.sp,

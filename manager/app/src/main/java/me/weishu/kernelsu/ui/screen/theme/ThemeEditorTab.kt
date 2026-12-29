@@ -132,7 +132,6 @@ private fun blockLabelRes(id: String): Int? = when (id) {
     XcBlocks.HOME_UPDATE -> R.string.theme_editor_block_home_update
     XcBlocks.HOME_WARNING -> R.string.theme_editor_block_home_warning
     XcBlocks.HOME_STATUS -> R.string.theme_editor_block_home_status
-    XcBlocks.HOME_PRIVILEGE -> R.string.theme_editor_block_home_privilege
     XcBlocks.HOME_INFO -> R.string.theme_editor_block_home_info
     XcBlocks.HOME_SUPPORT -> R.string.theme_editor_block_home_support
     else -> null

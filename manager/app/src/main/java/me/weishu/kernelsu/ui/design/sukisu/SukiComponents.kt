@@ -66,6 +66,7 @@ import me.weishu.kernelsu.ui.design.clear.ClearGlassSurface
 import me.weishu.kernelsu.ui.design.clear.LocalWallpaperBackdrop
 import me.weishu.kernelsu.ui.design.token.Xc
 import me.weishu.kernelsu.ui.design.token.LocalXcReducedMotion
+import top.yukonga.miuix.kmp.blur.LayerBackdrop
 
 /**
  * 第二 UI 层的组件族。
@@ -146,13 +147,17 @@ fun SukiRow(
     value: String? = null,
     subtitle: String? = null,
     leading: ImageVector? = null,
-    trailing: SukiTrailing = SukiTrailing.Chevron,
+    trailing: SukiTrailing? = null,
     divider: Boolean = true,
     onClick: (() -> Unit)? = null,
     enabled: Boolean = true,
 ) {
     val colors = Suki.colors
     val clickable = onClick != null && enabled
+    // A non-clickable row must not look navigable. Callers can still request a
+    // status dot, toggle or chevron explicitly; the default is derived from
+    // the actual interaction contract instead of always drawing a fake arrow.
+    val effectiveTrailing = trailing ?: if (clickable) SukiTrailing.Chevron else SukiTrailing.None
     // 分割线：遮罩档用第一层的亮边（不跟着淡掉），不透明档照旧。
     val dividerColor = colors.divider.sukiRim()
     Row(
@@ -214,10 +219,10 @@ fun SukiRow(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 // 有开关时把文字让到开关左边，否则会被盖住（设计稿踩过的坑）。
-                modifier = Modifier.padding(end = if (trailing is SukiTrailing.Toggle) 10.dp else 4.dp),
+                modifier = Modifier.padding(end = if (effectiveTrailing is SukiTrailing.Toggle) 10.dp else 4.dp),
             )
         }
-        when (trailing) {
+        when (effectiveTrailing) {
             SukiTrailing.None -> Unit
             SukiTrailing.Chevron -> Icon(
                 imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
@@ -227,8 +232,8 @@ fun SukiRow(
             )
             SukiTrailing.Dot -> StatusDot(colors.success)
             SukiTrailing.DotOff -> StatusDot(colors.mutedInk)
-            is SukiTrailing.Toggle -> SukiSwitch(checked = trailing.checked)
-            is SukiTrailing.Radio -> SukiRadio(checked = trailing.checked)
+            is SukiTrailing.Toggle -> SukiSwitch(checked = effectiveTrailing.checked)
+            is SukiTrailing.Radio -> SukiRadio(checked = effectiveTrailing.checked)
         }
     }
 }
@@ -444,8 +449,8 @@ fun SukiNavBar(
     onSelect: (SukiTab) -> Unit,
     modifier: Modifier = Modifier,
     tabs: List<SukiTab> = SukiTab.entries,
+    backdrop: LayerBackdrop? = LocalWallpaperBackdrop.current,
 ) {
-    val backdrop = LocalWallpaperBackdrop.current
     val darkTheme = Suki.colors.bg.luminance() < 0.5f
     val barShape = RoundedCornerShape(Suki.shapes.nav)
     // 墨色跟着这一层的主题档走（navBg / soft 是为不透明胶囊调的，透明玻璃上换一套）。

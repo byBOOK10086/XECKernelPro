@@ -29,6 +29,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import me.weishu.kernelsu.ui.design.glass.xPlateIfTranslucent
 import me.weishu.kernelsu.R
@@ -37,7 +42,7 @@ import me.weishu.kernelsu.ui.design.token.XcEasing
 import top.yukonga.miuix.kmp.basic.Icon
 
 /** 一席的直径。 */
-private val DockSlot = 46.dp
+private val DockSlot = 48.dp
 
 /** 席间空隙。滑块位移量 = [DockSlot] + [DockGap]。 */
 private val DockGap = 6.dp
@@ -203,6 +208,7 @@ private fun DockItemCell(
     showBadge: Boolean,
     onClick: () -> Unit,
 ) {
+    val badgeDescription = if (showBadge) stringResource(R.string.nav_badge_has_items) else null
     val tint by animateColorAsState(
         targetValue = if (selected) Xc.colors.accent else Xc.colors.textMuted,
         animationSpec = tween(Xc.motion.state, easing = XcEasing.standard),
@@ -217,6 +223,11 @@ private fun DockItemCell(
         modifier = Modifier
             .size(DockSlot)
             .clip(CircleShape)
+            .semantics {
+                this.selected = selected
+                role = Role.Tab
+                badgeDescription?.let { stateDescription = it }
+            }
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {

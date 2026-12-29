@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tools_title">工具箱</string>
+    <string name="tools_summary">设备诊断、密钥管理与系统工具</string>
+    <string name="tools_back">返回</string>
+    <string name="tools_section_diagnostics">设备诊断</string>
+    <string name="tools_section_engine">密钥与引擎</string>
+    <string name="tools_section_system">系统工具</string>
+    <string name="tools_section_fingerprint">构建指纹</string>
+    <string name="tools_score_pending">正在检测设备状态…</string>
+    <string name="tools_score_details">查看检测明细</string>
+    <string name="tools_mode">运行模式</string>
+    <string name="tools_available">可用</string>
+    <string name="tools_unavailable">不可用</string>
+    <string name="tools_present">已检测到</string>
+    <string name="tools_missing">未检测到</string>
+</resources>

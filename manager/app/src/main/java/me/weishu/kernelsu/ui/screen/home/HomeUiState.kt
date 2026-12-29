@@ -26,14 +26,13 @@ data class HomeUiState(
     val isRootAvailable: Boolean,
     val isSafeMode: Boolean,
     val isLateLoadMode: Boolean,
-    /**
-     * 这台设备曾经在越狱（late-load）形态下跑过（持久化标记）。
-     *
-     * 重启后 [isLateLoadMode] 必然是 false（内核模块还没注入），只看它会把越狱设备
-     * 显示成"未安装内核"。两者结合才能区分「越狱设备等待重新越狱」与「真没装」。
-     */
+    /** 历史加载记录只用于区分本次未加载与从未安装，不改变状态卡的点击行为。 */
     val lateLoadSeen: Boolean = false,
-    val isDaemonPresent: Boolean,
+    /**
+     * Built-in daemon probe: true = explicitly present, false = explicitly missing,
+     * null = root/probe transport was unavailable and the state is unknown.
+     */
+    val isDaemonPresent: Boolean?,
     val susfsVersion: String?,
     val susfsVariant: String?,
     /**
@@ -44,6 +43,8 @@ data class HomeUiState(
      */
     val teeHealthy: Boolean? = null,
     val teeHealthIssues: List<String> = emptyList(),
+    /** A separate on-device hardware-proof result; null means pending/not applicable. */
+    val teeProofVerified: Boolean? = null,
     val checkUpdateEnabled: Boolean,
     val latestVersionInfo: LatestVersionInfo,
     val currentManagerVersionCode: Long,
@@ -77,6 +78,13 @@ data class HomeUiState(
      */
     val isRefreshing: Boolean = false,
 ) {
+    internal val statusPresentation = HomeStatusPresentation(
+        ksuVersion = ksuVersion,
+        externalKernelSu = externalKernelSu,
+        isRootAvailable = isRootAvailable,
+        rootProbeSettled = rootProbeSettled,
+    )
+
     val isSELinuxPermissive: Boolean
         get() = systemInfo.selinuxStatus == "Permissive"
 
@@ -105,7 +113,7 @@ data class HomeUiState(
     // 内核已加载但守护组件不在：内置模块的物化/provision 链条断在第一步，
     // 所有"内置了却没效果"的问题都是这个形态，必须显式暴露而不是静默失败。
     val showDaemonMissingWarning: Boolean
-        get() = ksuVersion != null && rootProbeSettled && !isDaemonPresent
+        get() = ksuVersion != null && rootProbeSettled && isDaemonPresent == false
 
     val showManagerPrBuildWarning: Boolean
         get() = isManager && isManagerPrBuild
@@ -121,7 +129,6 @@ data class HomeUiState(
 data class HomeActions(
     val onInstallClick: () -> Unit,
     val onOpenUrl: (String) -> Unit,
-    val onJailbreakClick: () -> Unit = {},
     /** 底栏第一页 → 第二页（超级用户）。 */
     val onOpenSuperuser: () -> Unit = {},
     /** 授权记录（Sulog）。 */

@@ -18,6 +18,10 @@
     <string name="home_tee_engine_inactive">Built-in · OMK (not injected)</string>
     <string name="home_tee_engine_unhealthy">Built-in · OMK (needs attention: %1$s)</string>
     <string name="home_tee_engine_unknown">Not detected</string>
+    <string name="home_tee_proof">On-device hardware proof</string>
+    <string name="home_tee_proof_verified">Verified</string>
+    <string name="home_tee_proof_failed">Failed</string>
+    <string name="home_tee_proof_unknown">Not measured</string>
     <string name="home_kernel">Kernel version</string>
     <string name="home_manager_version">Manager version</string>
     <string name="home_download_count">Downloads</string>
@@ -130,9 +134,6 @@ Aborted — the device was NOT rebooted.</string>
     <string name="send_log">Send logs</string>
     <string name="safe_mode">Safe mode</string>
     <string name="jailbreak_mode">Jailbreak mode</string>
-    <string name="home_jailbreak">Jailbreak</string>
-    <string name="home_jailbreak_entry_summary">Use Magica to regain root on this boot</string>
-    <string name="jailbreak_timeout">Jailbreak may have failed, please check logs</string>
     <string name="jailbreak_reboot_warning">You are in Jailbreak mode. Rebooting will lose root access, and you will have to jailbreak again after the device starts up. Reboot anyway?</string>
     <string name="safe_mode_module_disabled">Module installation is disabled in safe mode</string>
     <string name="reboot_to_apply">Reboot to take effect</string>
@@ -578,7 +579,6 @@ See the log below for details.</string>
          so "bootloader locked" and "unknown root certificate" show up together.
          Product decision (M-1): the manager itself is NOT injected (real TEE self-check)
          and no bundled verifier APK (wu.keyChain.test) ships anymore. -->
-    <!-- Privilege (GhostLock elevate) console -->
 
     <!-- KernelPatch route (<5.10 kernels) -->
     <string name="kernel_patch_install">Kernel patch (kernels below 5.10)</string>
@@ -841,7 +841,6 @@ See the log below for details.</string>
     <string name="theme_editor_block_home_update">Home · update card</string>
     <string name="theme_editor_block_home_warning">Home · warning cards</string>
     <string name="theme_editor_block_home_status">Home · status card</string>
-    <string name="theme_editor_block_home_privilege">Home · privilege card</string>
     <string name="theme_editor_block_home_info">Home · device info card</string>
     <string name="theme_editor_block_home_support">Home · support links card</string>
     <string name="theme_editor_block_color_clear">No colour</string>
@@ -880,6 +879,8 @@ See the log below for details.</string>
     <string name="xec_score_check_selinux" tools:ignore="MissingTranslation">SELinux</string>
     <string name="xec_score_check_susfs" tools:ignore="MissingTranslation">SUSFS</string>
     <string name="xec_score_check_tee" tools:ignore="MissingTranslation">TEE inject</string>
+    <string name="xec_score_check_tee_proof" tools:ignore="MissingTranslation">Hardware proof</string>
+    <string name="nav_badge_has_items">Has updates</string>
     <string name="xec_score_check_daemon" tools:ignore="MissingTranslation">Daemon</string>
     <string name="xec_score_check_lkm" tools:ignore="MissingTranslation">LKM</string>
     <string name="xec_score_check_compat" tools:ignore="MissingTranslation">UAPI</string>
@@ -929,10 +930,6 @@ See the log below for details.</string>
     <string name="auto_replay_failed">Auto elevate failed:</string>
     <string name="auto_replay_profile_stale">Kernel changed (OTA?). The profile no longer matches — automatic privilege replay stopped.</string>
 
-    <!-- Bootloader intel -->
-
-    <!-- One-tap permanent root (BL-unlocked gate) -->
-
     <!-- Capability-restricted su (exec whitelist) -->
     <string name="exec_policy_title">Restricted root</string>
     <string name="exec_policy_summary">This app may only run whitelisted commands as root (su -c); everything else is denied</string>
@@ -955,13 +952,9 @@ See the log below for details.</string>
     <string name="settings_unload_summary">Restore syscall hooks, stop the daemon, remove the kernel module until next boot</string>
     <string name="settings_unload_confirm">This unloads KernelSU right now: hooks are restored, the daemon stops and the kernel module is removed; Android services restart once during the process. Root is gone until the next reboot (or a re-elevate). Continue?</string>
 
-    <!-- GhostLock profile auto-updater -->
-
     <!-- APatch-style superkey guard -->
     <string name="superkey_settings_title">Security lock</string>
     <string name="superkey_settings_summary">Once on, changing any app\'s Root permissions requires the lock password — malware cannot silently change them</string>
-    <!-- Toolbox: terminal / security lock / stealth entrance -->
-    <string name="tools_title">Toolbox</string>
     <string name="hma_oss_title" translatable="false">HMA-OSS</string>
     <string name="hma_oss_summary">Manage app list privacy with HMA-OSS</string>
     <string name="hma_oss_app">Management app</string>
@@ -978,9 +971,6 @@ See the log below for details.</string>
     <string name="hma_oss_update_pending">Installation or update pending reboot</string>
     <string name="hma_oss_remove_pending">Removal pending reboot</string>
     <string name="hma_oss_app_open_failed">HMA-OSS could not be opened</string>
-    <string name="tools_summary">Key pool, engine WebUI and stealth entrance</string>
-    <string name="tools_terminal_title">Terminal</string>
-    <string name="tools_terminal_summary">Command-line terminal with a file manager</string>
     <!-- Mode badge (root mode display): keyword is system-generated, only prefix/suffix/image/font/color are editable -->
     <string name="mode_badge_section_title">Mode badge (root mode display)</string>
     <string name="mode_badge_section_hint">The LKM / GKI keyword itself is generated by the system and cannot be changed; customize the words around it, its background image and font, e.g. \"Ultra GKI Setup\"</string>
@@ -1132,9 +1122,6 @@ See the log below for details.</string>
     <string name="flash_boot_txn_cleared">Boot transaction cleared</string>
     <string name="flash_boot_txn_clear_failed">Failed to clear the boot transaction</string>
 
-    <!-- External modules (Toolbox -> External modules) -->
-    <string name="tools_external_modules_title">External modules</string>
-    <string name="tools_external_modules_summary">Optional add-ons: TEE engine, TA enhancements and a Zygisk link-out</string>
     <string name="ext_modules_title">External modules</string>
     <string name="ext_modules_intro">Optional add-ons. Our modules are downloaded from our own release page and installed by the manager. The third-party entry is a link-out only: nothing from it is bundled, compiled or redistributed in this app.</string>
     <string name="ext_modules_section_own">From this project</string>
@@ -1245,15 +1232,11 @@ See the log below for details.</string>
     <string name="home_hero_running">Kernel running</string>
     <string name="home_hero_mount">Running in mount mode</string>
     <string name="home_hero_inactive">Kernel not running</string>
-    <string name="home_hero_jailbreak_status">JAILBREAK NEEDED</string>
-    <string name="home_hero_jailbreak_title">Waiting for jailbreak</string>
-    <string name="home_hero_jailbreak_subtitle">The kernel module is not loaded after this boot. Tap here to jailbreak again, or enable automatic jailbreak in Settings.</string>
-    <string name="jailbreak_resume_started">Starting jailbreak…</string>
+    <string name="home_module_not_loaded">Module not loaded</string>
     <string name="home_hero_mount_mode">Magisk mount mode</string>
     <string name="home_hero_kernel_mode">Kernel mode</string>
     <string name="home_update_xunlei">Xunlei drive mirror (code %1$s)</string>
     <string name="home_update_tap_hint">Tap to view the changelog</string>
-    <string name="tools_section_tools">Tools</string>
     <string name="home_hero_probing">Getting root</string>
     <string name="home_hero_ready_install">Ready to install</string>
     <string name="home_hero_ready_title">Ready to go</string>

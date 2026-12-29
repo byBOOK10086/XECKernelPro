@@ -125,8 +125,7 @@ sealed interface Route : NavKey, Parcelable {
     data object RemoteAssistant : Route
 
     /**
-     * 工具箱：评分 / 收集密钥池 / 引擎 WebUI / 隐身入口 / 指纹自检
-     * （从设置页进入；终端、安全锁、扩展模块、提权已在 Ultra 精简中下线）。
+     * 工具箱：诊断、密钥与引擎、系统工具（从设置页进入）。
      */
     @Parcelize
     @Serializable

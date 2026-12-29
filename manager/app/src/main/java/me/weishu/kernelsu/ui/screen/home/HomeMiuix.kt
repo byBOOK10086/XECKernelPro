@@ -1,9 +1,6 @@
 package me.weishu.kernelsu.ui.screen.home
 
 import android.os.Build
-import android.content.Intent
-import android.widget.Toast
-import androidx.core.content.ContextCompat
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.LinearEasing
@@ -69,6 +66,7 @@ import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Smartphone
 import androidx.compose.material.icons.rounded.Tag
 import androidx.compose.material.icons.rounded.VolunteerActivism
+import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.runtime.Composable
@@ -94,7 +92,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
@@ -134,8 +131,6 @@ import me.weishu.kernelsu.BuildConfig
 import me.weishu.kernelsu.ui.component.DeveloperListDialog
 import me.weishu.kernelsu.ui.component.WarningLevel
 import me.weishu.kernelsu.ui.component.dialog.rememberConfirmDialog
-import com.xecpro.kernel.XecMagicaService
-import me.weishu.kernelsu.privilege.AutoReplayService
 
 import me.weishu.kernelsu.ui.component.miuix.WarningCard
 import me.weishu.kernelsu.ui.component.rebootlistpopup.RebootListPopupMiuix
@@ -216,15 +211,6 @@ fun HomePagerMiuix(
     val statInputs = HomeStatInputs(state, rootGrantCount, moduleTotal, moduleEnabled)
     val canvas = remember(customCanvas) { customCanvas?.let(HomeCanvasStore::normalize) }
 
-    val heroContext = LocalContext.current.applicationContext
-    val onJailbreak: () -> Unit = {
-        // Keep the same recovery services as BootCompletedReceiver.
-        runCatching { heroContext.startService(Intent(heroContext, XecMagicaService::class.java)) }
-        runCatching {
-            ContextCompat.startForegroundService(heroContext, Intent(heroContext, AutoReplayService::class.java))
-        }
-        Toast.makeText(heroContext, R.string.jailbreak_resume_started, Toast.LENGTH_SHORT).show()
-    }
     var showStatEditor by remember { mutableStateOf(false) }
     val layoutDirection = LocalLayoutDirection.current
     val onEditStats = { showStatEditor = true }
@@ -347,7 +333,6 @@ fun HomePagerMiuix(
                             inputs = statInputs,
                             onInstall = actions.onInstallClick,
                             onEdit = onEditStats,
-                            onJailbreak = onJailbreak,
                         )
 
                         if (state.checkUpdateEnabled) UpdateCard(state = state, actions = actions)
@@ -373,7 +358,6 @@ fun HomePagerMiuix(
                                 actions = actions,
                                 statInputs = statInputs,
                                 onEditStats = onEditStats,
-                                onJailbreak = onJailbreak,
                                 onSelinuxClick = onSelinuxClick,
                                 moduleTotal = moduleTotal,
                                 moduleEnabled = moduleEnabled,
@@ -395,7 +379,6 @@ fun HomePagerMiuix(
                                                 actions = actions,
                                                 statInputs = statInputs,
                                                 onEditStats = onEditStats,
-                                                onJailbreak = onJailbreak,
                                                 onSelinuxClick = onSelinuxClick,
                                                 moduleTotal = moduleTotal,
                                                 moduleEnabled = moduleEnabled,
@@ -428,6 +411,23 @@ fun HomePagerMiuix(
     }
 }
 
+/** 两套顶栏只在刷新期间旋转，减少动态效果时保留颜色和禁用反馈。 */
+@Composable
+internal fun Modifier.homeRefreshRotation(isRefreshing: Boolean): Modifier {
+    if (!isRefreshing || rememberReducedMotion()) return this
+    val turn = rememberInfiniteTransition(label = "refreshSpin")
+    val angle by turn.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(XcMotionDefault.refreshTurn, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart,
+        ),
+        label = "refreshAngle",
+    )
+    return graphicsLayer { rotationZ = angle }
+}
+
 /**
  * 顶栏：应用名 + 一行机器可读的元信息（版本号 · 机型），右侧两个图标按钮。
  *
@@ -439,24 +439,6 @@ private fun HomeHeader(
     isRefreshing: Boolean,
     onRefresh: () -> Unit,
 ) {
-    // 刷新图标转圈：只在真的刷新时转（设计要求「加载期间显示真实刷新状态」）。
-    // 之前 `HomeHeader` 根本拿不到 isRefreshing —— 状态链是通的，只是没接线，
-    // 所以图标永远是静止的，用户看不出点没点上。
-    val reduced = rememberReducedMotion()
-    val spin = if (isRefreshing && !reduced) {
-        val turn = rememberInfiniteTransition(label = "refreshSpin")
-        turn.animateFloat(
-            initialValue = 0f,
-            targetValue = 360f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(XcMotionDefault.refreshTurn, easing = LinearEasing),
-                repeatMode = RepeatMode.Restart,
-            ),
-            label = "refreshAngle",
-        ).value
-    } else {
-        0f
-    }
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -485,7 +467,7 @@ private fun HomeHeader(
                 tint = if (isRefreshing) Xc.colors.accent else Xc.colors.textSecondary,
                 modifier = Modifier
                     .size(18.dp)
-                    .rotate(spin),
+                    .homeRefreshRotation(isRefreshing),
             )
         }
     }
@@ -635,61 +617,15 @@ private fun HomeHeroCard(
     inputs: HomeStatInputs,
     onInstall: () -> Unit,
     onEdit: () -> Unit,
-    onJailbreak: () -> Unit,
 ) {
-    val external = state.externalKernelSu
-    // 外部内核（上游 KernelSU）里内核确实在跑，只是本包不是它认的管理器：
-    // 这时 root 可用、内核在跑，不能把状态说成"未运行"。
-    val running = state.ksuVersion != null || external
-    // 审计 P1（2026-11-09）：之前只看"驱动有没有应答"，驱动在但 su 被拒时仍显示
-    // ROOT READY。就绪判据改成实际的 root 可用性。
-    val active = state.isRootAvailable
-    // 2026-11-09 用户要求：管理器已经拿到 root、但内核模块还没装/没跑起来时，
-    // 不再说"内核未运行"，而是明确告诉用户"可以直接装"，并且这块本身就是入口。
-    val canInstall = !running && state.isRootAvailable
-    // 冷启动/刚重启那段，root 探测还没落定：灰点 + 「正在获取 Root」，不画红点。
-    val probing = !state.rootProbeSettled
-    // 越狱设备重启后：内核模块还没注入、root 也没起来，但**这台机器本来就是越狱形态**。
-    // 以前这里落到「未安装内核」，让用户以为要重刷；现在单独给一个"等待重新越狱"状态，
-    // 整块就是入口（点一下重新走 late-load）。
-    val jailbreakPending = state.lateLoadSeen && !state.isLateLoadMode && !running && !active && !probing
-    val statusLabel = when {
-        external -> R.string.home_hero_external_status
-        jailbreakPending -> R.string.home_hero_jailbreak_status
-        active -> R.string.home_hero_ready
-        probing -> R.string.home_hero_probing
-        else -> R.string.home_hero_idle
-    }
+    val status = state.statusPresentation
     val statusColor = when {
-        external -> Xc.colors.success
-        jailbreakPending -> Xc.colors.success
-        active -> Xc.colors.success
-        probing -> Xc.colors.textMuted
+        status.active -> Xc.colors.success
+        status.probing -> Xc.colors.textMuted
         else -> Xc.colors.danger
     }
-    val title = when {
-        external -> stringResource(R.string.home_hero_external_title)
-        jailbreakPending -> stringResource(R.string.home_hero_jailbreak_title)
-        running -> stringResource(R.string.home_hero_running)
-        canInstall -> stringResource(R.string.home_hero_ready_title)
-        else -> stringResource(R.string.home_hero_inactive)
-    }
-    val modeText = when {
-        external -> "KernelSU"
-        state.isLateLoadMode || state.lateLoadSeen -> stringResource(R.string.jailbreak_mode)
-        state.lkmMode == true -> "LKM"
-        running -> stringResource(R.string.home_hero_kernel_mode)
-        else -> stringResource(R.string.home_not_installed)
-    }
-    // 文案统一走 HomeStatItem.kt 里的 selinuxLabel()：设备表 / 安全面板 / 数据面板
-    // 三处曾经各抄一份 when，删一处就会漏一处。
-    val selinuxText = selinuxLabel(state.systemInfo.selinuxStatus)
-    val subtitle = when {
-        external -> stringResource(R.string.home_hero_external_subtitle)
-        jailbreakPending -> stringResource(R.string.home_hero_jailbreak_subtitle)
-        canInstall -> stringResource(R.string.home_hero_ready_subtitle)
-        else -> "$modeText · SELinux $selinuxText"
-    }
+    val subtitle = status.subtitleRes?.let { stringResource(it) }
+        ?: "${state.modeLabel()} · SELinux ${selinuxLabel(state.systemInfo.selinuxStatus)}"
 
     val dark = Xc.colors.isDark
     val appUi by viewModel<MainActivityViewModel>().uiState.collectAsStateWithLifecycle()
@@ -757,7 +693,7 @@ private fun HomeHeroCard(
             // 呼吸点：只有 root 真的可用才呼吸；减少动态效果时静止。无限动画不受
             // durationScale 管辖，所以必须自己判 reduced。
             val reduced = rememberReducedMotion()
-            val dotAlpha = if (active && !reduced) {
+            val dotAlpha = if (status.active && !reduced) {
                 val breath = rememberInfiniteTransition(label = "heroBreath")
                 breath.animateFloat(
                     initialValue = 1f,
@@ -781,7 +717,7 @@ private fun HomeHeroCard(
                 )
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    text = stringResource(statusLabel),
+                    text = stringResource(status.statusRes),
                     fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold,
                     letterSpacing = 1.sp,
@@ -789,14 +725,12 @@ private fun HomeHeroCard(
                 )
             }
             Spacer(Modifier.height(10.dp))
-            // 标题行：整行可点 = 进刷入页（沿用 2026-11-09 的定案）。
-            // 越狱待激活时这一下改成"重新越狱"——那才是用户此刻真正需要的动作。
             Row(
-                modifier = Modifier.clickable(onClick = if (jailbreakPending) onJailbreak else onInstall),
+                modifier = Modifier.clickable(onClick = onInstall),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = title,
+                    text = stringResource(status.titleRes),
                     style = Xc.typography.display,
                     color = Color.White,
                     maxLines = 1,
@@ -804,7 +738,7 @@ private fun HomeHeroCard(
                     modifier = Modifier.weight(1f, fill = false),
                 )
                 // 2026-11-09：和 KernelSU 同款的"已运行"对勾，只在内核真的在跑时出现。
-                if (running) {
+                if (status.running) {
                     Spacer(Modifier.width(10.dp))
                     Icon(
                         imageVector = Icons.Rounded.CheckCircle,
@@ -1050,6 +984,19 @@ private fun DeviceSection(state: HomeUiState, onRefresh: () -> Unit, showLabel: 
             trailing = { Xc8Value(teeText) },
         )
         Xc8Row(
+            title = stringResource(R.string.home_tee_proof),
+            leading = Icons.Rounded.VerifiedUser,
+            trailing = {
+                Xc8Value(
+                    when (state.teeProofVerified) {
+                        true -> stringResource(R.string.home_tee_proof_verified)
+                        false -> stringResource(R.string.home_tee_proof_failed)
+                        null -> stringResource(R.string.home_tee_proof_unknown)
+                    },
+                )
+            },
+        )
+        Xc8Row(
             title = stringResource(R.string.home_device_model),
             leading = Icons.Rounded.Smartphone,
             trailing = { Xc8Value(state.systemInfo.deviceModel) },
@@ -1061,12 +1008,12 @@ private fun DeviceSection(state: HomeUiState, onRefresh: () -> Unit, showLabel: 
     }
 }
 
+/** 同一套更新确认流程，避免任一首页绕过摘要提示直接打开下载链接。 */
 @Composable
-private fun UpdateCard(
-    state: HomeUiState,
+internal fun rememberHomeUpdateClick(
+    newVersion: LatestVersionInfo,
     actions: HomeActions,
-) {
-    val newVersion = state.latestVersionInfo
+): () -> Unit {
     val title = stringResource(id = R.string.module_changelog)
     val updateText = stringResource(id = R.string.module_update)
     val updateDialog = rememberConfirmDialog(onConfirm = { actions.onOpenUrl(newVersion.downloadUrl) })
@@ -1081,10 +1028,7 @@ private fun UpdateCard(
     } else {
         newVersion.changelog + "\n\n" + digestLine
     }
-    // 更新卡是"有新版本"的那一张，用的是更新那一条区块背景；它下面的七处 WarningCard
-    // 才是告警那一条。两者分开，用户才能只给"有更新"这张设背景。
-    val updateBlock = rememberXcBlock(XcBlocks.HOME_UPDATE)
-    val click = {
+    return {
         // 始终先展示摘要再跳转浏览器下载；旧版 changelog 为空时也如此。
         updateDialog.showConfirm(
             title = title,
@@ -1093,6 +1037,19 @@ private fun UpdateCard(
             confirm = updateText,
         )
     }
+}
+
+@Composable
+private fun UpdateCard(
+    state: HomeUiState,
+    actions: HomeActions,
+) {
+    val newVersion = state.latestVersionInfo
+    val click = rememberHomeUpdateClick(newVersion, actions)
+    val updateText = stringResource(id = R.string.module_update)
+    // 更新卡是"有新版本"的那一张，用的是更新那一条区块背景；它下面的七处 WarningCard
+    // 才是告警那一条。两者分开，用户才能只给"有更新"这张设背景。
+    val updateBlock = rememberXcBlock(XcBlocks.HOME_UPDATE)
 
     AnimatedVisibility(
         visible = state.hasUpdate,
@@ -1345,7 +1302,7 @@ private fun SupportPanel(
  * 画布删掉状态组件之后，是否仍然必须补一张状态/安装入口。
  *
  * 判据取"用户此刻需要动手"的那几种形态：探测未落定、root 不可用、需要换内核/管理器、
- * 内置 LKM 有更新、安全模式、越狱设备等待重新注入。全部不成立时允许画布没有状态卡。
+ * 内置 LKM 有更新、安全模式。全部不成立时允许画布没有状态卡。
  */
 private fun needsInstallEntry(state: HomeUiState): Boolean =
     !state.rootProbeSettled ||
@@ -1353,8 +1310,7 @@ private fun needsInstallEntry(state: HomeUiState): Boolean =
         state.requiresNewKernel ||
         state.requiresNewManager ||
         state.showLkmUpdate ||
-        state.isSafeMode ||
-        state.lateLoadSeen
+        state.isSafeMode
 
 /**
  * 一个画布组件的实际内容。
@@ -1369,7 +1325,6 @@ private fun CanvasWidgetContent(
     actions: HomeActions,
     statInputs: HomeStatInputs,
     onEditStats: () -> Unit,
-    onJailbreak: () -> Unit,
     onSelinuxClick: (() -> Unit)?,
     moduleTotal: Int?,
     moduleEnabled: Int?,
@@ -1379,7 +1334,6 @@ private fun CanvasWidgetContent(
         HomeCanvasWidgetType.STATUS -> CanvasStatusSummary(
             state = state,
             onInstall = actions.onInstallClick,
-            onJailbreak = onJailbreak,
         )
 
         HomeCanvasWidgetType.STATS -> HomeStats(
@@ -1418,41 +1372,32 @@ private fun CanvasWidgetContent(
 private fun CanvasStatusSummary(
     state: HomeUiState,
     onInstall: () -> Unit,
-    onJailbreak: () -> Unit,
 ) {
     val running = state.ksuVersion != null
-    val jailbreakPending = state.lateLoadSeen && !state.isLateLoadMode && !running
     val canInstall = !running && state.isRootAvailable && state.rootProbeSettled
     val statusColor = when {
-        running || jailbreakPending -> Xc.colors.success
+        running -> Xc.colors.success
         !state.rootProbeSettled -> Xc.colors.textMuted
         else -> Xc.colors.danger
     }
     val statusLabel = when {
-        jailbreakPending -> stringResource(R.string.home_hero_jailbreak_status)
         running -> stringResource(R.string.home_hero_ready)
         !state.rootProbeSettled -> stringResource(R.string.home_hero_probing)
         else -> stringResource(R.string.home_hero_idle)
     }
     val title = when {
-        jailbreakPending -> stringResource(R.string.home_hero_jailbreak_title)
         running -> stringResource(R.string.home_hero_running)
         canInstall -> stringResource(R.string.home_hero_ready_title)
         else -> stringResource(R.string.home_hero_inactive)
     }
-    val modeText = when {
-        state.isLateLoadMode || state.lateLoadSeen -> stringResource(R.string.jailbreak_mode)
-        state.lkmMode == true -> "LKM"
-        running -> stringResource(R.string.home_hero_kernel_mode)
-        else -> stringResource(R.string.home_not_installed)
-    }
+    val modeText = state.modeLabel()
     val subtitle = "$modeText · SELinux ${selinuxLabel(state.systemInfo.selinuxStatus)}"
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .clip(Xc.shapes.md)
-            .clickable(onClick = if (jailbreakPending) onJailbreak else onInstall),
+            .clickable(onClick = onInstall),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(

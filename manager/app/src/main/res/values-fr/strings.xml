@@ -209,8 +209,6 @@
     <string name="color_amber">Ambre</string>
     <string name="reboot_soft">Redémarrage logiciel</string>
     <string name="jailbreak_mode">Mode Jailbreak</string>
-    <string name="home_jailbreak">Jailbreak</string>
-    <string name="jailbreak_timeout">Le jailbreak a peut-être échoué, consultez les journaux</string>
     <string name="settings_enable_predictive_back">Geste de retour prédictif</string>
     <string name="settings_enable_predictive_back_summary">Activez la prise en charge du geste de retour prédictif.</string>
     <string name="home_pr_build_warning">Ceci est une version de débogage issue d\'une PR. Ne l\'utilisez PAS en production !</string>
