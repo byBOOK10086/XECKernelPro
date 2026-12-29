@@ -494,9 +494,19 @@ class TeeEngineStartupRegressionTests(unittest.TestCase):
         self.assertIsNotNone(block)
         for name in ('"tricky_store"', '".tricky_store"', '"oh_my_keymint"', '"ohmykeymint"'):
             self.assertIn(name, block.group(1))
-        markers = re.search(r'const ENGINE_MARKERS: \[&str; \d+\] = \[(.*?)\];', source, re.S)
+        process_source = (ROOT / 'userspace/ksud/src/engine_process.rs').read_text(encoding='utf-8')
+        markers = re.search(
+            r'pub const ENGINE_MARKERS: \[&str; \d+\] = \[(.*?)\];',
+            process_source,
+            re.S,
+        )
         self.assertIsNotNone(markers)
-        for path in ('/data/adb/modules/oh_my_keymint', '/data/adb/modules/ohmykeymint'):
+        for path in (
+            '/data/adb/modules/oh_my_keymint',
+            '/data/adb/modules/ohmykeymint',
+            '/data/adb/omk/keymint',
+            '/data/adb/omk/inject',
+        ):
             self.assertIn(path, markers.group(1))
 
     def test_builtin_tricky_store_scripts_never_stand_down(self):

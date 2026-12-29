@@ -89,10 +89,9 @@ _normalize_module_prop() {
 SELF_DIR="${MODPATH%/}"
 BUILTIN_DIR=/data/adb/ksu/builtin/tricky_store
 
-# 2026-11-11 产品裁定（用户）：**管理器内置引擎优先**，外部一律让位、始终不运行；
-# 只有用户关掉 TEE 引擎（`xudc builtin tee off`）时才轮到外部。于是这里取代 11-05
-# 那版"谁看见谁都退"的互让——真机上内置树和模块版互相 stand down，结果 keystore2
-# 谁都没接管，bootloader 一直显示未锁定。
+# 管理器内置引擎优先；无论内置 TEE 总开关是开还是关，外部 TrickyStore/OMK 都保持
+# suppressed，不能借“内置已关”重新自启。于是这里取代 11-05 那版"谁看见谁都退"
+# 的互让——真机上内置树和模块版互相 stand down，结果 keystore2 谁都没接管。
 #
 # 2026-12-25：内置树不再对上游 Oh My Keymint 模块让位。让位由 ksud 的
 # `yield_external_engines()` 统一完成（写 disable + .xudc_suppressed_by_builtin），

@@ -866,6 +866,7 @@
   "settings_tee_engine",
   "settings_tee_engine_failed",
   "settings_tee_engine_started",
+  "settings_tee_engine_stopped",
   "settings_tee_engine_summary",
   "settings_theme",
   "settings_theme_mode_dark",

@@ -81,6 +81,9 @@ mod kmi_modules;
 // tests so the PKCS#8/SEC1 conversion is covered without an Android device.
 #[cfg(any(target_os = "android", test))]
 mod keybox_omk;
+// Process-shape predicates shared by the Android shutdown path and host tests.
+#[cfg(any(target_os = "android", test))]
+mod engine_process;
 // SuSFS is Android-only: it reaches into `crate::utils`,
 // `crate::defs::WORKING_DIR` and the libc-backed susfs helpers, none of which
 // exist for the host-side (macOS / musl) boot-image patcher builds. Keep both

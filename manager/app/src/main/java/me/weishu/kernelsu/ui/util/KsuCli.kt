@@ -1381,13 +1381,17 @@ fun teeEngineEnabled(): Boolean {
     return result.out.joinToString(" ").trim() != "off"
 }
 
+/**
+ * 关闭会等待 OMK/TA 退出并重启 keystore2，最坏需要几十秒，所以单独给 90 秒上限；
+ * 超时会丢弃卡住的 root shell。只认 CLI 回显的 `tee=on` / `tee=off`，避免把
+ * 非零退出或空输出误判成成功。
+ */
 fun applyTeeEngineSwitch(enabled: Boolean): Boolean = runCatching {
-    getRootShell().newJob()
-        .add("${getKsuDaemonPath()} builtin tee ${if (enabled) "on" else "off"}")
-        .to(ArrayList(), null).exec().isSuccess
+    val state = if (enabled) "on" else "off"
+    captureKsud("builtin tee $state", timeoutMs = 90_000L) == "tee=$state"
 }.getOrDefault(false)
 
-/** 开关只在开机路径上读，改完必须重启才生效。 */
+/** TEE 开关由 `builtin tee on/off` 即时执行；此函数供需要整机重启的其他操作复用。 */
 suspend fun rebootDevice(reason: String = ""): Boolean = withContext(Dispatchers.IO) {
     rebootVerified(reason)
 }

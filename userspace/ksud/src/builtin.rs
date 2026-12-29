@@ -15,7 +15,7 @@
 //! module. The install stamp includes a content hash of every embedded path and
 //! byte sequence, so same-version builds cannot silently reuse stale files.
 
-use anyhow::{Context, Result, anyhow, ensure};
+use anyhow::{Context, Result, anyhow, bail, ensure};
 use log::{debug, info, warn};
 use std::{
     collections::BTreeMap,
@@ -68,13 +68,11 @@ struct BuiltinFile {
 /// disable or have resurrected after a reboot.
 pub const ROOT: &str = "/data/adb/ksu/builtin";
 
-/// 内置 TEE/TS 引擎的总开关（文件存在 = 下一轮开机不注入）。
+/// 内置 TEE/TS 引擎的总开关（文件存在 = 当前 OMK 立即停机，下一轮开机不注入）。
 ///
 /// 引擎是纯用户态注入（`tricky_store` 的 daemon + `TA_enhanced` 的阶段脚本），
 /// **不是**内核模块，所以关掉它不影响 root：LKM 照常加载，su、模块、隐藏全部照常，
 /// 只是 keystore2 里那条伪造的证明链不再出现，设备回到真实硬件证明。
-///
-/// 只在开机路径上读，所以改完必须重启才生效。
 pub const TEE_ENGINE_SWITCH: &str = ".tee_engine_off";
 
 /// 「重启后强制自启」开关（文件存在 = 开机 service 阶段即使命中闸门也要把引擎拉起来）。
@@ -210,8 +208,9 @@ pub fn set_force_boot(enabled: bool) -> Result<bool> {
 
 /// 打开/关闭内置 TEE/TS 引擎，返回生效后的状态。
 ///
-/// 关闭时顺手把已经落地的树删掉：只写开关文件的话磁盘上那份还在，任何"直接跑树里
-/// 脚本"的路径都会让开关形同虚设（阶段脚本、sepolicy 规则、TA 的 webroot 都在树里）。
+/// 关闭时立即停掉 OMK/TA 进程、清掉可重新落盘的运行时载荷，并重启 keystore2
+/// 卸载已经注入的映射；只写开关文件会留下常驻 daemon 和旧映射。外部 OMK 模块
+/// 继续被压制，不能因为内置引擎关闭而自启。
 pub fn set_tee_engine_enabled(enabled: bool) -> Result<bool> {
     let flag = tee_engine_switch_path();
     if enabled {
@@ -229,6 +228,62 @@ pub fn set_tee_engine_enabled(enabled: bool) -> Result<bool> {
         fs::create_dir_all(parent).with_context(|| format!("创建 {}", parent.display()))?;
     }
     fs::write(&flag, b"1\n").with_context(|| format!("写入 {}", flag.display()))?;
+
+    // Serialize with `builtin start`. Writing the off flag first makes a racing
+    // start fail its own recheck instead of resurrecting the engine after us.
+    fs::create_dir_all(defs::WORKING_DIR)?;
+    let lock_result = File::options()
+        .create(true)
+        .truncate(false)
+        .read(true)
+        .write(true)
+        .open(Path::new(defs::WORKING_DIR).join(".tee_start.lock"))
+        .and_then(|file| {
+            file.lock()?;
+            Ok(file)
+        });
+    let mut first_error: Option<anyhow::Error> = None;
+    let _control_lock = match lock_result {
+        Ok(file) => Some(file),
+        Err(error) => {
+            first_error = Some(anyhow!(error).context("等待引擎启动操作结束以执行关闭"));
+            None
+        }
+    };
+
+    let engine_was_running = !collect_engine_pids().is_empty();
+    let keystore_was_injected = any_keystore_injected();
+    if let Err(error) = stop_engine_processes() {
+        warn!("initial engine process stop did not finish cleanly: {error:#}");
+    }
+    // 关闭内置引擎后外部 OMK/TrickyStore 也必须保持 suppressed；否则下轮开机
+    // 会由第三方模块重新拉起同一套常驻进程。先停一次再写压制标记；关闭态不移动
+    // 我方旧副本，避免活跃进程的可执行路径变化后脱离标记集合。
+    match yield_external_engines() {
+        Ok(yielded) => {
+            if !yielded.is_empty() {
+                info!(
+                    "external engines stay suppressed while built-in engine is off: {}",
+                    yielded.join(", ")
+                );
+            }
+        }
+        Err(error) => {
+            warn!("failed to keep external engines suppressed: {error:#}");
+            first_error.get_or_insert_with(|| error.context("压制外部 OMK/TrickyStore 模块"));
+        }
+    }
+    if let Err(error) = remove_engine_runtime_artifacts() {
+        first_error.get_or_insert_with(|| error.context("清理 OMK 运行时载荷"));
+    }
+    if let Err(error) = stop_engine_processes() {
+        first_error.get_or_insert_with(|| error.context("停止 OMK/TA 引擎进程"));
+    }
+    if (engine_was_running || keystore_was_injected)
+        && let Err(error) = restart_keystore2_without_injection()
+    {
+        first_error.get_or_insert_with(|| error.context("重启 keystore2 以卸载 OMK 注入"));
+    }
     for id in TEE_ENGINE_MODULES {
         let tree = Path::new(ROOT).join(id);
         if !tree.exists() {
@@ -236,21 +291,19 @@ pub fn set_tee_engine_enabled(enabled: bool) -> Result<bool> {
         }
         match fs::remove_dir_all(&tree) {
             Ok(()) => info!("removed built-in tree {}", tree.display()),
-            Err(error) => warn!("failed to remove {}: {error:#}", tree.display()),
+            Err(error) => {
+                warn!("failed to remove {}: {error:#}", tree.display());
+                first_error.get_or_insert_with(|| {
+                    anyhow!(error).context(format!("删除 {}", tree.display()))
+                });
+            }
         }
     }
     // 引擎树已删：如果本次启动曾伪装 locked，立刻回退诚实解锁视图，不等重启。
     crate::bootstate::sync_with_tee();
-    // 内置引擎关了，按产品策略轮到外部。但 bootloader 闸门优先于用户开关：
-    // 未解锁时"所有引擎关闭（SUSFS 除外）"，外部引擎也必须继续被压住，
-    // 否则关掉内置引擎反而把第三方引擎放出来跑。
-    if !crate::boot_gate::engines_allowed() {
-        warn!(
-            "bootloader gate locked: external engines stay suppressed while the built-in engine is off"
-        );
-        return Ok(false);
+    if let Some(error) = first_error {
+        return Err(error);
     }
-    release_external_engines();
     Ok(false)
 }
 
@@ -344,6 +397,33 @@ const INJECTION_MARKER: &str = "/data/adb/tricky_store/engine/";
 /// How long a previously running engine gets to disappear.
 const STOP_BUDGET: Duration = Duration::from_secs(8);
 
+/// How long a process that ignored SIGTERM gets after SIGKILL.
+const KILL_BUDGET: Duration = Duration::from_secs(2);
+
+/// How long Android init may take to bring keystore2 back after shutdown.
+const KEYSTORE_RESTART_BUDGET: Duration = Duration::from_secs(8);
+
+/// Runtime payload directories recreated by the bundled engine's stage scripts.
+///
+/// Deleting these after stopping the daemons prevents their watchdogs from
+/// silently respawning the same binaries. User configuration such as keybox,
+/// target scope and `/data/misc/keystore/omk/config.toml` stays untouched.
+const ENGINE_RUNTIME_DIRS: [&str; 2] = [
+    "/data/adb/tricky_store/engine",
+    "/data/adb/.xudc_secure/ta-enhanced/bin",
+];
+
+/// Transient OMK state that can trigger a restart after the daemons are killed.
+const ENGINE_STATE_FILES: [&str; 7] = [
+    "/data/adb/tricky_store/.engine_version",
+    "/data/adb/omk/injector.payload",
+    "/data/adb/omk/injector-daemon.pid",
+    "/data/adb/omk/keymint-daemon.pid",
+    "/data/adb/omk/restart.injector",
+    "/data/adb/omk/restart.keymint",
+    "/data/adb/omk/restart.all",
+];
+
 /// Poll interval for the `/proc` probes below.
 const POLL_STEP_MS: u64 = 250;
 
@@ -400,18 +480,22 @@ fn install_builtin_modules_impl(forced: bool) -> Result<InstallReport> {
         }
     }
 
-    // 产品策略：内置引擎优先。开机路径也要先把外部引擎压下去，否则它会跟内置树
-    // 各自 stand down（见 `yield_external_engines` 的注释）。
-    //
-    // bootloader 闸门锁定时同样必须压住外部引擎：这时"所有引擎关闭（SUSFS 除外）"
-    // 优先于用户的总开关，否则内置开关关掉后第三方引擎会照常进模块流程。
-    if tee_engine_enabled() || !crate::boot_gate::engines_allowed() {
-        let yielded = yield_external_engines();
-        if !yielded.is_empty() {
-            info!(
-                "external engines yielded at install time: {}",
-                yielded.join(", ")
-            );
+    // 产品策略：内置引擎优先；用户关闭内置引擎后，外部 OMK/TrickyStore 仍必须
+    // 保持 suppressed，不能借"内置已关"重新自启。每次开机安装阶段都写回
+    // disable 标记，确保前一次 release 或手工改文件不能绕过开关。
+    let mut first_error: Option<anyhow::Error> = None;
+    match yield_external_engines() {
+        Ok(yielded) => {
+            if !yielded.is_empty() {
+                info!(
+                    "external engines yielded at install time: {}",
+                    yielded.join(", ")
+                );
+            }
+        }
+        Err(error) => {
+            warn!("failed to suppress external engines at install time: {error:#}");
+            first_error.get_or_insert_with(|| error.context("压制外部 OMK/TrickyStore 模块"));
         }
     }
 
@@ -419,7 +503,6 @@ fn install_builtin_modules_impl(forced: bool) -> Result<InstallReport> {
         modules: modules.len(),
         rewritten: 0,
     };
-    let mut first_error: Option<anyhow::Error> = None;
     for (module_id, files) in &modules {
         // 用户关掉了内置 TEE/TS 引擎：这两棵树既不安装，存量也要清掉，
         // 否则"磁盘上还在"就等于开关没生效。其它内置树照常安装。
@@ -696,7 +779,7 @@ pub fn start_tee_engine(wait_for_engine: bool) -> Result<StartReport> {
     // 产品策略（2026-11-11 用户裁定）：内置引擎优先，外部一律让位。
     // 这里不能再"看到外部就 bail"——真机上内置树和模块版会互相 stand down，
     // 结果 keystore2 谁都没接管，bootloader 一直显示未锁定。
-    let yielded = yield_external_engines();
+    let yielded = yield_external_engines().context("压制外部 OMK/TrickyStore 模块")?;
     if !yielded.is_empty() {
         info!(
             "external engines yielded to the built-in one: {}",
@@ -841,10 +924,9 @@ fn spawn_stage_script(script: &Path, module_id: &str, deadline: Instant) -> Resu
 
 /// Another root solution's engine module, if one owns the injection surface.
 ///
-/// **2026-11-11 产品裁定（用户）：管理器内置引擎优先，外部一律让位、始终不运行；
-/// 只有用户关掉内置引擎（`builtin tee off`）时才轮到外部。** 因此这里不再"发现外部
-/// 就让位"——那会造成两份同源引擎互相 stand down、谁都不跑（真机事故：内置树 stand
-/// down + 模块版也 stand down，keystore2 没人接管，bootloader 一直显示未锁定）。
+/// **2026-11-11 产品裁定（用户）：管理器内置引擎优先，外部一律让位、始终不运行。**
+/// 用户关闭内置引擎时也会停止当前 OMK 进程并让外部模块继续 suppressed，不会将控制权
+/// 交给第三方 OMK/TrickyStore。
 ///
 /// 2026-12-25：把上游 Oh My Keymint 模块（id `oh_my_keymint` / `ohmykeymint`）也纳入
 /// 让位名单。此前内置 `tricky_store/service.sh` 看到这两个目录仍会 stand down，而
@@ -863,7 +945,7 @@ const EXTERNAL_ENGINE_DIRS: [&str; 4] = [
 /// 文案；靠它区分"本产品的另一份副本"与"别人的模块"。
 const OWN_COPY_MARKERS: [&str; 2] = ["系统密钥组件", "密钥证明链的本机组件"];
 
-/// 被内置引擎压住的第三方模块会带上这个文件；用户关掉内置引擎时据此原样放回。
+/// 被内置引擎压住的第三方模块会带上这个文件，后续开机据此跳过恢复。
 const SUPPRESSED_MARKER: &str = ".xudc_suppressed_by_builtin";
 
 /// 我们自己的重复副本搬到哪儿（不删用户数据，方便回退）。
@@ -888,20 +970,25 @@ fn is_own_engine_copy(dir: &Path) -> bool {
 
 /// 让外部引擎让位（内置引擎优先），返回被处理掉的目录。
 ///
-/// * 我们自己的另一份副本 → 搬到 [`EXTERNAL_BACKUP_DIR`]：两份同源代码并存只会互相
-///   让位，谁都不跑；
-/// * 第三方模块 → 写 `disable` + [`SUPPRESSED_MARKER`]，[`release_external_engines`]
-///   会在用户关掉内置引擎时把它原样放回。
-pub fn yield_external_engines() -> Vec<String> {
+/// * 我们自己的另一份副本 → 内置引擎开启时搬到 [`EXTERNAL_BACKUP_DIR`]：两份同源
+///   代码并存只会互相让位，谁都不跑；内置引擎关闭时原地写 `disable`，保持路径
+///   稳定以便正在运行的 daemon 仍能被进程标记命中；
+/// * 第三方模块 → 写 `disable` + [`SUPPRESSED_MARKER`]，内置引擎打开或关闭时都
+///   保持 suppressed，防止外部 OMK 在关闭后继续常驻。
+pub fn yield_external_engines() -> Result<Vec<String>> {
     let mut handled = Vec::new();
+    let mut first_error: Option<anyhow::Error> = None;
     for id in EXTERNAL_ENGINE_DIRS {
         let dir = Path::new(defs::MODULE_DIR).join(id);
         if !dir.is_dir() || module_prop_text(&dir).is_none() {
             continue;
         }
-        if is_own_engine_copy(&dir) {
+        if is_own_engine_copy(&dir) && tee_engine_enabled() {
             if let Err(error) = preserve_legacy_config(id, &dir) {
                 warn!("cannot preserve {}: {error:#}", dir.display());
+                first_error.get_or_insert_with(|| {
+                    error.context(format!("preserve config of {}", dir.display()))
+                });
                 continue;
             }
             let stamp = SystemTime::now()
@@ -912,6 +999,9 @@ pub fn yield_external_engines() -> Vec<String> {
                 && let Err(error) = fs::create_dir_all(parent)
             {
                 warn!("cannot create {}: {error:#}", parent.display());
+                first_error.get_or_insert_with(|| {
+                    anyhow!(error).context(format!("create {}", parent.display()))
+                });
                 continue;
             }
             match fs::rename(&dir, &backup) {
@@ -923,11 +1013,37 @@ pub fn yield_external_engines() -> Vec<String> {
                     );
                     handled.push(dir.display().to_string());
                 }
-                Err(error) => warn!("failed to move {}: {error:#}", dir.display()),
+                Err(error) => {
+                    warn!("failed to move {}: {error:#}", dir.display());
+                    first_error.get_or_insert_with(|| {
+                        anyhow!(error).context(format!("move {}", dir.display()))
+                    });
+                }
             }
             continue;
         }
-        if dir.join("disable").exists() || dir.join(SUPPRESSED_MARKER).exists() {
+        if dir.join(SUPPRESSED_MARKER).exists() {
+            if !dir.join("disable").exists() {
+                match fs::write(dir.join("disable"), b"built-in TEE engine has priority\n") {
+                    Ok(()) => {
+                        info!(
+                            "external engine module {} remains suppressed: restored disable marker",
+                            dir.display()
+                        );
+                        handled.push(dir.display().to_string());
+                    }
+                    Err(error) => {
+                        warn!("failed to re-suppress {}: {error:#}", dir.display());
+                        first_error.get_or_insert_with(|| {
+                            anyhow!(error)
+                                .context(format!("restore disable marker for {}", dir.display()))
+                        });
+                    }
+                }
+            }
+            continue;
+        }
+        if dir.join("disable").exists() {
             continue;
         }
         match fs::write(dir.join("disable"), b"built-in TEE engine has priority\n")
@@ -940,126 +1056,230 @@ pub fn yield_external_engines() -> Vec<String> {
                 );
                 handled.push(dir.display().to_string());
             }
-            Err(error) => warn!("failed to suppress {}: {error:#}", dir.display()),
+            Err(error) => {
+                warn!("failed to suppress {}: {error:#}", dir.display());
+                first_error.get_or_insert_with(|| {
+                    anyhow!(error).context(format!("suppress {}", dir.display()))
+                });
+            }
         }
     }
-    handled
+    first_error.map_or(Ok(handled), Err)
 }
-
-/// 用户关掉内置引擎时调用：把被我们压住的第三方模块原样放回。
-pub fn release_external_engines() {
-    for name in ["keymint", "inject"] {
-        let live = Path::new("/data/adb/omk").join(name);
-        let backup = Path::new("/data/adb/omk").join(format!("{name}.pre-xec"));
-        if backup.exists()
-            && !live.exists()
-            && let Err(error) = fs::rename(&backup, &live)
-        {
-            warn!("cannot restore OMY override {}: {error:#}", live.display());
-        }
-    }
-    for id in EXTERNAL_ENGINE_DIRS {
-        let dir = Path::new(defs::MODULE_DIR).join(id);
-        let marker = dir.join(SUPPRESSED_MARKER);
-        if !marker.exists() {
-            continue;
-        }
-        let _ = fs::remove_file(dir.join("disable"));
-        let _ = fs::remove_file(&marker);
-        info!("released external engine module {}", dir.display());
-    }
-}
-
-/// 运行时目录里那条伪造证明链涉及的位置：内置树、引擎运行时、TA 增强，以及
-/// `/data/adb/modules` 下可能仍在运行的第三方引擎模块（含上游 Oh My Keymint）。
-///
-/// 收进程时只认"命令行 / 可执行文件 / 工作目录里出现这些路径之一"的进程，**绝不按
-/// 进程名**：`supervisor` 和 `TEESimulator` 这种名字任何应用都可能撞上，按名杀就是误伤。
-const ENGINE_MARKERS: [&str; 7] = [
-    "/data/adb/ksu/builtin",
-    "/data/adb/tricky_store",
-    "/data/adb/.xudc_secure/ta-enhanced",
-    "/data/adb/modules/tricky_store",
-    "/data/adb/modules/.tricky_store",
-    "/data/adb/modules/oh_my_keymint",
-    "/data/adb/modules/ohmykeymint",
-];
 
 /// Kill everything the previous run of the bundled scripts left behind.
 ///
-/// Only processes whose argv carries one of [`ENGINE_MARKERS`] are touched. That
-/// covers every shape the engine takes: the stage scripts and the shells they
-/// fork (`.../builtin/tricky_store/service.sh`), the supervisor and the Java
-/// daemon (`./supervisor ./daemon /data/adb/tricky_store`), and TA's daemon
-/// (`.../xudc_secure/ta-enhanced/bin/ta-enhanced daemon`). Matching by process
-/// name alone would also hit unrelated users of `supervisor`/`TEESimulator`.
+/// Only processes identified by [`crate::engine_process::is_engine_process`] are
+/// touched. Matching by path covers stage scripts, native keymint/injector
+/// processes and TA; the legacy `TEESimulator` comm is handled by the same pure
+/// predicate. Unrelated processes that merely share a common name are excluded.
 ///
 /// **Never kill by process group**: `detach_process_group(true)` puts the child
 /// into init's process group when the kernel call succeeds, so a group kill
 /// would take the whole system down.
 fn stop_previous_run() {
-    let me = std::process::id();
-    let mut targets = Vec::new();
-    for pid in proc_pids() {
-        if u32::try_from(pid).ok() == Some(me) {
-            continue;
-        }
-        // Two signals, because the engine has two shapes:
-        //
-        //  * stage scripts / shells / native supervisors keep their argv, so a
-        //    marker match on cmdline is enough;
-        //  * the Java daemon is started with `--nice-name=TEESimulator` and the
-        //    runtime overwrites its cmdline with just the process name, so
-        //    cmdline never contains a path marker. Its comm is the only stable
-        //    handle left. Without this check a second `start` leaves the old
-        //    daemon alive and the two fight over the keystore2 injection surface
-        //    - which is exactly the "two TEESimulator pids" a device shows.
-        let cmdline = fs::read_to_string(format!("/proc/{pid}/cmdline")).unwrap_or_default();
-        let comm = fs::read_to_string(format!("/proc/{pid}/comm")).unwrap_or_default();
-        let exe = fs::read_link(format!("/proc/{pid}/exe")).unwrap_or_default();
-        let cwd = fs::read_link(format!("/proc/{pid}/cwd")).unwrap_or_default();
-        if ENGINE_MARKERS.iter().any(|marker| {
-            cmdline.contains(marker)
-                || exe.to_string_lossy().starts_with(marker)
-                || cwd.to_string_lossy().starts_with(marker)
-        }) || comm.trim() == "TEESimulator"
-        {
-            targets.push(pid);
-        }
+    if let Err(error) = stop_engine_processes() {
+        warn!("failed to stop previous engine run: {error:#}");
     }
-    if targets.is_empty() {
-        return;
+}
+
+fn stop_engine_processes() -> Result<()> {
+    for attempt in 1..=2 {
+        let targets = collect_engine_pids();
+        if targets.is_empty() {
+            return Ok(());
+        }
+        debug!(
+            "stopping {} engine process(es), attempt {attempt}: {targets:?}",
+            targets.len()
+        );
+        for &pid in &targets {
+            if is_engine_pid(pid) {
+                signal(pid, libc::SIGTERM);
+            }
+        }
+        wait_for_no_engine_processes(STOP_BUDGET);
+
+        let survivors = collect_engine_pids();
+        if survivors.is_empty() {
+            return Ok(());
+        }
+        for &pid in &survivors {
+            if is_engine_pid(pid) {
+                signal(pid, libc::SIGKILL);
+            }
+        }
+        wait_for_no_engine_processes(KILL_BUDGET);
     }
 
-    debug!(
-        "stopping {} engine process(es) of the previous run",
-        targets.len()
-    );
-    for &pid in &targets {
-        signal(pid, libc::SIGTERM);
+    let remaining = collect_engine_pids();
+    if remaining.is_empty() {
+        Ok(())
+    } else {
+        bail!("OMK/TA 引擎进程在强制终止后仍存活: {remaining:?}");
     }
-    let deadline = Instant::now() + STOP_BUDGET;
+}
+
+fn wait_for_no_engine_processes(budget: Duration) {
+    let deadline = Instant::now() + budget;
     while Instant::now() < deadline {
-        if targets.iter().all(|&pid| !proc_alive(pid)) {
+        if collect_engine_pids().is_empty() {
             return;
         }
         std::thread::sleep(Duration::from_millis(POLL_STEP_MS));
     }
-    // 还有活的就强杀：留下旧 daemon 会和新 supervisor 抢同一个 keystore2。
-    for &pid in &targets {
-        if proc_alive(pid) {
+}
+
+fn collect_engine_pids() -> Vec<i32> {
+    let self_pid = i32::try_from(std::process::id()).unwrap_or(i32::MAX);
+    proc_pids()
+        .into_iter()
+        .filter(|&pid| pid != self_pid && is_engine_pid(pid))
+        .collect()
+}
+
+fn is_engine_pid(pid: i32) -> bool {
+    if proc_is_dead(pid) {
+        return false;
+    }
+    let cmdline = fs::read(format!("/proc/{pid}/cmdline"))
+        .map_or_default(|bytes| String::from_utf8_lossy(&bytes).into_owned());
+    let comm = fs::read_to_string(format!("/proc/{pid}/comm")).unwrap_or_default();
+    let exe = fs::read_link(format!("/proc/{pid}/exe"))
+        .map_or_default(|path| path.to_string_lossy().into_owned());
+    let cwd = fs::read_link(format!("/proc/{pid}/cwd"))
+        .map_or_default(|path| path.to_string_lossy().into_owned());
+    crate::engine_process::is_engine_process(&cmdline, &comm, &exe, &cwd)
+}
+
+fn is_keystore2_pid(pid: i32) -> bool {
+    !proc_is_dead(pid)
+        && comm_of(pid).is_some_and(|comm| crate::engine_process::is_keystore2_process(&comm))
+}
+
+fn collect_keystore2_pids() -> Vec<i32> {
+    proc_pids()
+        .into_iter()
+        .filter(|&pid| is_keystore2_pid(pid))
+        .collect()
+}
+
+fn proc_is_dead(pid: i32) -> bool {
+    let Ok(stat) = fs::read_to_string(format!("/proc/{pid}/stat")) else {
+        return true;
+    };
+    stat.rsplit_once(')')
+        .and_then(|(_, state)| state.split_whitespace().next())
+        .is_some_and(|state| matches!(state, "Z" | "X"))
+}
+
+fn remove_engine_runtime_artifacts() -> Result<()> {
+    let mut first_error: Option<anyhow::Error> = None;
+    for path in ENGINE_RUNTIME_DIRS.iter().chain(ENGINE_STATE_FILES.iter()) {
+        if let Err(error) = remove_path_if_present(Path::new(path)) {
+            first_error.get_or_insert(error);
+        }
+    }
+    first_error.map_or_else(|| Ok(()), Err)
+}
+
+fn remove_path_if_present(path: &Path) -> Result<()> {
+    let metadata = match fs::symlink_metadata(path) {
+        Ok(metadata) => metadata,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(error) => return Err(error).with_context(|| format!("读取 {}", path.display())),
+    };
+    let result = if metadata.file_type().is_dir() {
+        fs::remove_dir_all(path)
+    } else {
+        fs::remove_file(path)
+    };
+    result.with_context(|| format!("删除 {}", path.display()))
+}
+
+fn restart_keystore2_without_injection() -> Result<()> {
+    let old_pids = collect_keystore2_pids();
+    if old_pids.is_empty() {
+        return Ok(());
+    }
+    debug!("restarting keystore2 to unload OMK injection: old_pids={old_pids:?}");
+    for &pid in &old_pids {
+        if is_keystore2_pid(pid) {
+            signal(pid, libc::SIGTERM);
+        }
+    }
+    wait_for_old_keystore_gone(&old_pids, STOP_BUDGET);
+
+    for &pid in &old_pids {
+        if is_keystore2_pid(pid) {
             signal(pid, libc::SIGKILL);
         }
+    }
+    wait_for_old_keystore_gone(&old_pids, KILL_BUDGET);
+    if old_pids.iter().any(|&pid| is_keystore2_pid(pid)) {
+        bail!("旧 keystore2 进程未退出: {old_pids:?}");
+    }
+
+    let Some(new_pid) = wait_for_new_keystore(&old_pids, KEYSTORE_RESTART_BUDGET) else {
+        bail!(
+            "keystore2 未在 {} 秒内由 Android init 重新拉起",
+            KEYSTORE_RESTART_BUDGET.as_secs()
+        );
+    };
+    ensure_clean_keystore(new_pid)
+}
+
+fn wait_for_old_keystore_gone(old_pids: &[i32], budget: Duration) {
+    let deadline = Instant::now() + budget;
+    while Instant::now() < deadline {
+        if old_pids.iter().all(|&pid| !is_keystore2_pid(pid)) {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(POLL_STEP_MS));
+    }
+}
+
+fn wait_for_new_keystore(old_pids: &[i32], budget: Duration) -> Option<i32> {
+    let deadline = Instant::now() + budget;
+    loop {
+        if let Some(pid) = collect_keystore2_pids()
+            .into_iter()
+            .find(|pid| !old_pids.contains(pid))
+        {
+            return Some(pid);
+        }
+        if Instant::now() >= deadline {
+            return None;
+        }
+        std::thread::sleep(Duration::from_millis(POLL_STEP_MS));
+    }
+}
+
+fn ensure_clean_keystore(new_pid: i32) -> Result<()> {
+    let deadline = Instant::now() + KILL_BUDGET;
+    loop {
+        if !is_keystore2_pid(new_pid) {
+            bail!("新 keystore2 进程在关闭 OMK 后未保持运行");
+        }
+        let maps = fs::read_to_string(format!("/proc/{new_pid}/maps"))
+            .with_context(|| format!("读取新 keystore2({new_pid}) 的映射"))?;
+        let marker_present = crate::engine_process::contains_engine_path(&maps);
+        if marker_present || Path::new("/data/adb/omk/injector.payload").exists() {
+            bail!("新 keystore2 进程仍被 OMK 注入");
+        }
+        if !collect_engine_pids().is_empty() {
+            bail!("keystore2 重启后检测到 OMK 进程重新拉起");
+        }
+        if Instant::now() >= deadline {
+            return Ok(());
+        }
+        std::thread::sleep(Duration::from_millis(POLL_STEP_MS));
     }
 }
 
 fn signal(pid: i32, sig: i32) {
     // SAFETY: libc::kill 只接受两个整数，不解引用任何指针；pid 来自 /proc 扫描。
     let _ = unsafe { libc::kill(pid, sig) };
-}
-
-fn proc_alive(pid: i32) -> bool {
-    Path::new(&format!("/proc/{pid}")).exists()
 }
 
 fn proc_pids() -> Vec<i32> {
@@ -1115,20 +1335,36 @@ fn wait_for_comm(name: &str, budget: Duration) -> Option<i32> {
 /// healthy while the surviving instance still serves the real TEE.
 fn injection_present() -> bool {
     let payload = fs::read_to_string("/data/adb/omk/injector.payload").unwrap_or_default();
-    let keystore_pids = pids_by_comm("keystore2");
+    let keystore_pids = collect_keystore2_pids();
     !keystore_pids.is_empty()
-        && keystore_pids.into_iter().all(|pid| {
-            fs::read_to_string(format!("/proc/{pid}/maps")).is_ok_and(|maps| {
-                maps.contains(INJECTION_MARKER)
-                    || payload.lines().any(|line| {
-                        let mut fields = line.split_whitespace();
-                        fields.next().and_then(|value| value.parse::<i32>().ok()) == Some(pid)
-                            && fields
-                                .next()
-                                .is_some_and(|identity| maps.contains(identity))
-                    })
+        && keystore_pids
+            .into_iter()
+            .all(|pid| keystore_pid_injected(pid, &payload))
+}
+
+/// Whether at least one live keystore2 instance still carries an OMK mapping.
+///
+/// Unlike [`injection_present`], this is deliberately existential: shutdown
+/// must restart keystore2 even if only one of several instances was injected.
+fn any_keystore_injected() -> bool {
+    let payload = fs::read_to_string("/data/adb/omk/injector.payload").unwrap_or_default();
+    collect_keystore2_pids()
+        .into_iter()
+        .any(|pid| keystore_pid_injected(pid, &payload))
+}
+
+fn keystore_pid_injected(pid: i32, payload: &str) -> bool {
+    fs::read_to_string(format!("/proc/{pid}/maps")).is_ok_and(|maps| {
+        crate::engine_process::contains_engine_path(&maps)
+            || maps.contains(INJECTION_MARKER)
+            || payload.lines().any(|line| {
+                let mut fields = line.split_whitespace();
+                fields.next().and_then(|value| value.parse::<i32>().ok()) == Some(pid)
+                    && fields
+                        .next()
+                        .is_some_and(|identity| maps.contains(identity))
             })
-        })
+    })
 }
 
 fn wait_for_injection(budget: Duration) -> bool {

@@ -376,6 +376,8 @@ class SettingsViewModel(
      * 打开时**先就地拉起**，成功就不重启：`builtin start` 会自己落盘、起两个守护并让
      * keystore2 重新注入 —— 用户点完开关马上就有引擎，不用等下一次开机（真机反馈
      * 「TEE 引擎首次不启动」有一半是"打开了但这一轮开机没跑过 service 阶段"）。
+     * 关闭时 `builtin tee off` 会立即停止 OMK/TA、清理重启状态并重启 keystore2
+     * 卸载旧注入，因此成功路径不重启整机，也不再允许外部 OMK 在下一轮开机自启。
      * 拉起失败才退回原来的"保存 + 重启"路径，并且失败原因会写成 Toast，不再静默。
      */
     fun setTeeEngineEnabled(enabled: Boolean) {
@@ -393,13 +395,8 @@ class SettingsViewModel(
             }
             _uiState.update { it.copy(isTeeEngineEnabled = enabled) }
             if (!enabled) {
-                // `builtin tee off` 已落盘开关、清掉内置树并压制外部引擎，但已经在
-                // 运行的 keymint/injector 与 keystore2 里的注入要到重启才消失；文案
-                // 承诺“关掉后立即重启”，这里就真的受控重启，失败时明确报错。
-                if (!rebootDevice()) {
-                    withContext(Dispatchers.Main) {
-                        Toast.makeText(ksuApp, R.string.settings_reboot_failed, Toast.LENGTH_LONG).show()
-                    }
+                withContext(Dispatchers.Main) {
+                    Toast.makeText(ksuApp, R.string.settings_tee_engine_stopped, Toast.LENGTH_SHORT).show()
                 }
                 return@launch
             }
