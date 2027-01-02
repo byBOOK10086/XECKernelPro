@@ -7,16 +7,19 @@ import me.weishu.kernelsu.R
 internal class HomeStatusPresentation(
     ksuVersion: Int?,
     externalKernelSu: Boolean,
+    externalRoot: Boolean = false,
     isRootAvailable: Boolean,
     rootProbeSettled: Boolean,
 ) {
-    val running = ksuVersion != null || externalKernelSu
     val probing = !rootProbeSettled
     val active = !probing && isRootAvailable
-    val canInstall = !running && active
+    val warningTone = !probing && (externalRoot || externalKernelSu) && (ksuVersion == null)
+    val running = !warningTone && (ksuVersion != null || externalKernelSu)
+    val canInstall = !probing && ksuVersion == null && (active || externalRoot || externalKernelSu)
 
     @get:StringRes
     val titleRes = when {
+        warningTone && externalRoot && !externalKernelSu -> R.string.home_hero_external_root_title
         externalKernelSu -> R.string.home_hero_external_title
         running -> R.string.home_hero_running
         canInstall -> R.string.home_hero_ready_title
@@ -27,15 +30,16 @@ internal class HomeStatusPresentation(
     @get:StringRes
     val statusRes = when {
         probing -> R.string.home_hero_probing
+        warningTone -> R.string.home_hero_external_root_status
         !active -> R.string.home_hero_idle
-        externalKernelSu -> R.string.home_hero_external_status
         else -> R.string.home_hero_ready
     }
 
-    // Both explanations explicitly promise that root works.
     @get:StringRes
     val subtitleRes = when {
-        externalKernelSu && active -> R.string.home_hero_external_subtitle
+        warningTone && externalKernelSu && active -> R.string.home_hero_external_subtitle
+        warningTone && externalRoot && !externalKernelSu && active -> R.string.home_hero_external_root_subtitle
+        warningTone -> null
         canInstall -> R.string.home_hero_ready_subtitle
         else -> null
     }

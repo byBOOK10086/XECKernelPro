@@ -69,7 +69,7 @@ fun WarningCard(
         ) {
             Text(
                 text = message,
-                fontSize = 15.sp
+                fontSize = Xc.type.body
             )
             action?.invoke()
         }

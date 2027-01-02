@@ -620,6 +620,7 @@ private fun HomeHeroCard(
 ) {
     val status = state.statusPresentation
     val statusColor = when {
+        status.warningTone -> Xc.colors.warning
         status.active -> Xc.colors.success
         status.probing -> Xc.colors.textMuted
         else -> Xc.colors.danger
@@ -633,11 +634,7 @@ private fun HomeHeroCard(
     val windowSolid = WallpaperStore.solidArgb(if (dark) appUi.wallpaperDark else appUi.wallpaperLight)
     // 卡片里的窗口比整页壁纸清晰：壁纸层按 wallpaperBlur 全糊，窗口只跟 12% ——
     // 这样"同一张图、两个模糊档"才成立，窗口不至于和背景糊成一片。
-    val windowBlur = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-        (appUi.wallpaperBlur / 100f * 12f).dp
-    } else {
-        0.dp
-    }
+    val windowBlur = (appUi.wallpaperBlur / 100f * 12f).dp
 
     val shape = RoundedCornerShape(20.dp)
     // 背景铺满整张卡（用户自定义背景 + 背景模糊），内容直接压在上面。
@@ -693,7 +690,7 @@ private fun HomeHeroCard(
             // 呼吸点：只有 root 真的可用才呼吸；减少动态效果时静止。无限动画不受
             // durationScale 管辖，所以必须自己判 reduced。
             val reduced = rememberReducedMotion()
-            val dotAlpha = if (status.active && !reduced) {
+            val dotAlpha = if (status.active && !status.warningTone && !reduced) {
                 val breath = rememberInfiniteTransition(label = "heroBreath")
                 breath.animateFloat(
                     initialValue = 1f,
@@ -718,7 +715,7 @@ private fun HomeHeroCard(
                 Spacer(Modifier.width(8.dp))
                 Text(
                     text = stringResource(status.statusRes),
-                    fontSize = 13.sp,
+                    fontSize = Xc.type.sub,
                     fontWeight = FontWeight.SemiBold,
                     letterSpacing = 1.sp,
                     color = Color.White.copy(alpha = 0.82f),
@@ -737,8 +734,8 @@ private fun HomeHeroCard(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false),
                 )
-                // 2026-11-09：和 KernelSU 同款的"已运行"对勾，只在内核真的在跑时出现。
-                if (status.running) {
+                // 对勾只在本机 XEC 内核正常运行时出现；外部内核/外部 Root 是警示态。
+                if (status.running && !status.warningTone) {
                     Spacer(Modifier.width(10.dp))
                     Icon(
                         imageVector = Icons.Rounded.CheckCircle,
@@ -757,7 +754,7 @@ private fun HomeHeroCard(
             }
             Text(
                 text = subtitle,
-                fontSize = 13.sp,
+                fontSize = Xc.type.sub,
                 lineHeight = 18.sp,
                 color = Color.White.copy(alpha = 0.82f),
                 modifier = Modifier.padding(top = 4.dp),
@@ -782,8 +779,7 @@ private fun rememberHeroWindowBitmap(ui: MainActivityUiState): ImageBitmap? {
     val name = if (dark) ui.wallpaperDark else ui.wallpaperLight
     // API 31 以下没有 RenderEffect：用更小的解码尺寸当"廉价模糊"，否则窗口会是一张
     // 全分辨率照片，和整页糊掉的壁纸完全对不上。
-    val canBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
-    val edge = if (canBlur) 1024 else 256
+    val edge = 1024
     val bitmap by produceState<ImageBitmap?>(initialValue = null, name, edge) {
         value = if (name.isEmpty() || WallpaperStore.isSolid(name)) {
             null
@@ -908,7 +904,7 @@ private fun StatCell(
         Spacer(Modifier.height(6.dp))
         Text(
             text = label,
-            fontSize = 13.sp,
+            fontSize = Xc.type.sub,
             color = labelColor,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -944,7 +940,7 @@ private fun DeviceSection(state: HomeUiState, onRefresh: () -> Unit, showLabel: 
                 ) {
                     Text(
                         text = stringResource(R.string.home_refresh),
-                        fontSize = 13.sp,
+                        fontSize = Xc.type.sub,
                         fontWeight = FontWeight.SemiBold,
                         color = Xc.colors.accent,
                     )
@@ -1073,7 +1069,7 @@ private fun UpdateCard(
                             R.string.new_version_available,
                             newVersion.versionCode.toString(),
                         ),
-                        fontSize = 15.sp,
+                        fontSize = Xc.type.body,
                         fontWeight = FontWeight.Medium,
                         color = Xc.colors.text,
                         maxLines = 1,
@@ -1082,7 +1078,7 @@ private fun UpdateCard(
                     Spacer(Modifier.height(5.dp))
                     Text(
                         text = stringResource(R.string.home_update_tap_hint),
-                        fontSize = 13.sp,
+                        fontSize = Xc.type.sub,
                         color = Xc.colors.textMuted,
                     )
                 }
@@ -1095,7 +1091,7 @@ private fun UpdateCard(
                 ) {
                     Text(
                         text = updateText,
-                        fontSize = 13.sp,
+                        fontSize = Xc.type.sub,
                         fontWeight = FontWeight.SemiBold,
                         color = Xc.colors.onAccent,
                     )
@@ -1109,7 +1105,7 @@ private fun UpdateCard(
                         R.string.home_update_xunlei,
                         newVersion.xunleiCode.ifEmpty { "-" },
                     ),
-                    fontSize = 12.sp,
+                    fontSize = Xc.type.caption,
                     color = Xc.colors.accent,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1373,25 +1369,20 @@ private fun CanvasStatusSummary(
     state: HomeUiState,
     onInstall: () -> Unit,
 ) {
-    val running = state.ksuVersion != null
-    val canInstall = !running && state.isRootAvailable && state.rootProbeSettled
+    val status = state.statusPresentation
+    val running = status.running
+    val canInstall = status.canInstall
     val statusColor = when {
+        status.warningTone -> Xc.colors.warning
         running -> Xc.colors.success
         !state.rootProbeSettled -> Xc.colors.textMuted
         else -> Xc.colors.danger
     }
-    val statusLabel = when {
-        running -> stringResource(R.string.home_hero_ready)
-        !state.rootProbeSettled -> stringResource(R.string.home_hero_probing)
-        else -> stringResource(R.string.home_hero_idle)
-    }
-    val title = when {
-        running -> stringResource(R.string.home_hero_running)
-        canInstall -> stringResource(R.string.home_hero_ready_title)
-        else -> stringResource(R.string.home_hero_inactive)
-    }
+    val statusLabel = stringResource(status.statusRes)
+    val title = stringResource(status.titleRes)
     val modeText = state.modeLabel()
-    val subtitle = "$modeText · SELinux ${selinuxLabel(state.systemInfo.selinuxStatus)}"
+    val subtitle = status.subtitleRes?.let { stringResource(it) }
+        ?: "$modeText · SELinux ${selinuxLabel(state.systemInfo.selinuxStatus)}"
 
     Column(
         modifier = Modifier
@@ -1409,7 +1400,7 @@ private fun CanvasStatusSummary(
             Spacer(Modifier.width(8.dp))
             Text(
                 text = statusLabel,
-                fontSize = 12.sp,
+                fontSize = Xc.type.caption,
                 fontWeight = FontWeight.SemiBold,
                 letterSpacing = 1.sp,
                 color = Xc.colors.textMuted,
@@ -1425,7 +1416,7 @@ private fun CanvasStatusSummary(
         )
         Text(
             text = subtitle,
-            fontSize = 13.sp,
+            fontSize = Xc.type.sub,
             lineHeight = 18.sp,
             color = Xc.colors.textSecondary,
             modifier = Modifier.padding(top = 4.dp),

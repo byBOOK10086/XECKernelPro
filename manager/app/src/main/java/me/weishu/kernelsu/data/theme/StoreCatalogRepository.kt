@@ -133,7 +133,7 @@ object StoreCatalogRepository {
             // 之后还拿旧源的快照，用户会以为"换了源没生效"。
             val sameSource = snapshot != null &&
                 (snapshot.sourceUrl.isEmpty() || snapshot.sourceUrl == ThemeStoreSettings.primaryUrl)
-            if (!force && sameSource && snapshot != null && snapshot.ageMs < AUTO_REFRESH_MS) {
+            if (!force && sameSource && snapshot.ageMs < AUTO_REFRESH_MS) {
                 return@withContext Result.success(snapshot)
             }
             if (!hasInternetTransport(ksuApp)) {

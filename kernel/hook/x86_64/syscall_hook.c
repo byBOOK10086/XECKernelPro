@@ -210,10 +210,34 @@ bool ksu_has_syscall_hook(int nr)
 static void *x64_sys_call_patch_addr;
 static char x64_sys_call_patch_orig_insn[14];
 
-static long my_x64_sys_call(const struct pt_regs *regs, unsigned int nr)
+static __used long my_x64_sys_call(const struct pt_regs *regs, unsigned int nr)
 {
     return ksu_syscall_table[nr](regs);
 }
+
+/*
+ * On FineIBT kernels cfi_rewrite_endbr() replaces every indirect-callable
+ * function's own ENDBR64 at foo+0 with a NOP; only the foo-16 preamble keeps
+ * ENDBR64 (and requires %r10d to carry the type hash). patch_abs_jump() uses a
+ * raw `jmp *(%rip)` which hardware IBT checks, so jumping straight at
+ * my_x64_sys_call (foo+0) faults with #CP (Missing ENDBR).
+ *
+ * Land on a tiny assembly trampoline instead. Its ENDBR64 is referenced by a
+ * data relocation below (and it has no __cfi_ stub, so cfi_rewrite_endbr never
+ * touches it), satisfying IBT. A direct jump tail-calls my_x64_sys_call without
+ * a second indirect branch or a return that would confuse RETHUNK objtool.
+ */
+asm(".pushsection .text\n"
+    ".balign 16\n"
+    ".globl ksu_x64_sys_call_tramp\n"
+    ".type ksu_x64_sys_call_tramp, @function\n"
+    "ksu_x64_sys_call_tramp:\n"
+    ".byte 0xf3, 0x0f, 0x1e, 0xfa\n" /* endbr64 */
+    "jmp my_x64_sys_call\n"
+    ".size ksu_x64_sys_call_tramp, .-ksu_x64_sys_call_tramp\n"
+    ".popsection\n");
+
+extern char ksu_x64_sys_call_tramp[];
 
 // Kernels without x64_sys_call may also miss this commit (both landed in 6.9
 // and were backported to GKI branches later), e.g. avd 13-5.15 and
@@ -312,7 +336,7 @@ void __init __nocfi ksu_syscall_hook_init(void)
         return;
 
 #ifdef CONFIG_KSU_X86_PATCH_SYSCALL_DISPATCHER
-    patch_abs_jump("x64_sys_call", &x64_sys_call_patch_addr, my_x64_sys_call, x64_sys_call_patch_orig_insn);
+    patch_abs_jump("x64_sys_call", &x64_sys_call_patch_addr, ksu_x64_sys_call_tramp, x64_sys_call_patch_orig_insn);
 #if LINUX_VERSION_CODE < KERNEL_VERSION(6, 7, 0) && !defined(CONFIG_X86_X32_ABI)
     // Before 5.16 always patch do_syscall_64 as well: such a kernel may have
     // x64_sys_call backported without fb13b11d.

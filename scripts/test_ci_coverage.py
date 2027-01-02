@@ -75,6 +75,34 @@ class WorkflowCoverageTests(unittest.TestCase):
         self.assertIn("push", block)
         self.assertIn("pull_request", block)
 
+    def test_kmi_matrix_covers_all_nine_builds(self):
+        expected = [
+            "android12-5.10",
+            "android13-5.10",
+            "android13-5.15",
+            "android14-5.15",
+            "android14-6.1",
+            "android15-6.6",
+            "android16-6.12",
+            "android17-6.18-kg5",
+            "android17-6.18-kg6",
+        ]
+        lkm = load("build-lkm.yml")
+        matrix = lkm["jobs"]["build-lkm"]["strategy"]["matrix"]["include"]
+        self.assertEqual([item["kmi"] for item in matrix], expected)
+        susfs = load("build-susfs-lkm.yml")
+        matrix = susfs["jobs"]["build-susfs-lkm"]["strategy"]["matrix"]["include"]
+        self.assertEqual([item["kmi"] for item in matrix], expected)
+        joined = " ".join(expected)
+        for name in ("build-xecpro.yml", "ksud.yml", "ksud-extra.yml"):
+            text = (WORKFLOWS / name).read_text(encoding="utf-8")
+            self.assertIn(joined, text, name)
+        build_all = (ROOT / "kernel/build-all.sh").read_text(encoding="utf-8")
+        for kmi in expected:
+            self.assertIn(kmi, build_all)
+        site = (ROOT / "server/gen_site.py").read_text(encoding="utf-8")
+        self.assertNotIn("个 KMI 的 LKM 支持", site)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

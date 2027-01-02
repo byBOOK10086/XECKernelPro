@@ -180,7 +180,7 @@ fun FlashScreenMiuix(
                             .padding(horizontal = 16.dp, vertical = 14.dp),
                         text = state.text,
                         color = Xc.colors.text,
-                        fontSize = 13.sp,
+                        fontSize = Xc.type.sub,
                         fontFamily = FontFamily.Monospace,
                     )
                     if (state.flashingStatus == FlashingStatus.SUCCESS && state.showRebootAction) {
@@ -200,7 +200,7 @@ fun FlashScreenMiuix(
                         Text(
                             text = stringResource(R.string.patch_success_hint),
                             color = Xc.colors.textSecondary,
-                            fontSize = 13.sp,
+                            fontSize = Xc.type.sub,
                             modifier = Modifier.padding(horizontal = 20.dp),
                         )
                     }

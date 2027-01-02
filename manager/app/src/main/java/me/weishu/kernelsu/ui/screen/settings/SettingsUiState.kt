@@ -4,6 +4,9 @@ import androidx.compose.runtime.Immutable
 import com.materialkolor.PaletteStyle
 import com.materialkolor.dynamiccolor.ColorSpec
 import me.weishu.kernelsu.Natives
+import me.weishu.kernelsu.ui.util.ExternalEngineError
+import me.weishu.kernelsu.ui.util.ExternalRestoreReport
+import me.weishu.kernelsu.ui.util.SuppressedExternalEngine
 
 @Immutable
 data class SettingsUiState(
@@ -80,6 +83,14 @@ data class SettingsUiState(
     val teeVendorRepairAvailable: Boolean = false,
     val teeVendorRepairBusy: Boolean = false,
     val teeVendorRepairMessage: String? = null,
+    // 外部 TEE 引擎：被内置引擎压制的外部模块，以及安全恢复的逐项结果。
+    val externalEngines: List<SuppressedExternalEngine> = emptyList(),
+    val externalEnginesLoaded: Boolean = false,
+    val externalEnginesBusy: Boolean = false,
+    val externalEnginesError: ExternalEngineError? = null,
+    val externalRestoreBusy: Boolean = false,
+    val externalRestoreReport: ExternalRestoreReport? = null,
+    val externalRestoreError: ExternalEngineError? = null,
 
     // 上传账号（S-1）：运行时由用户填写，Keystore 加密保存在本机。
     // 输入框里的口令只在对话框打开期间驻留内存，不落盘；关闭/保存后立即清空。
@@ -136,6 +147,7 @@ data class SettingsScreenActions(
     val onOpenTeeDiagnostics: () -> Unit,
     val onCloseTeeDiagnostics: () -> Unit,
     val onRefreshTeeDiagnostics: () -> Unit,
+    val onRestoreExternalEngines: () -> Unit,
     val onRunTeeRepair: () -> Unit,
     val onRunTeeAttestation: () -> Unit,
     val onRunTeeRkpRepair: () -> Unit,

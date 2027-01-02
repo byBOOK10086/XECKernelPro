@@ -9,6 +9,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.lifecycle.compose.dropUnlessResumed
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -24,6 +25,7 @@ import me.weishu.kernelsu.ui.util.reboot
 fun FlashScreen(flashIt: FlashIt) {
     val navigator = LocalNavigator.current
     val context = LocalContext.current
+    val resources = LocalResources.current
     val scope = rememberCoroutineScope()
     var text by rememberSaveable { mutableStateOf("") }
     val logContent = remember { StringBuilder() }
@@ -93,7 +95,7 @@ fun FlashScreen(flashIt: FlashIt) {
                 val cleared = withContext(Dispatchers.IO) { clearStuckBootTxn() }
                 showStuckBootTxn = false
                 showMessage(
-                    context.getString(
+                    resources.getString(
                         if (cleared) R.string.flash_boot_txn_cleared else R.string.flash_boot_txn_clear_failed
                     )
                 )

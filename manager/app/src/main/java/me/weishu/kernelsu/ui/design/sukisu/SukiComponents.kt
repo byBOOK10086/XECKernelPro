@@ -88,7 +88,7 @@ fun SukiSectionLabel(
 ) {
     Text(
         text = text,
-        fontSize = 12.sp,
+        fontSize = Xc.type.caption,
         fontWeight = FontWeight.SemiBold,
         color = Suki.colors.secondary,
         modifier = modifier.padding(start = 3.dp, top = SukiSpace.sectionGap, bottom = 8.dp),
@@ -411,13 +411,13 @@ fun SukiBrandBar(
         Row(modifier = Modifier.weight(1f), verticalAlignment = Alignment.Bottom) {
             Text(
                 text = "XECKernel",
-                fontSize = 24.sp,
+                fontSize = Xc.type.stat,
                 fontWeight = FontWeight.Bold,
                 color = colors.ink,
             )
             Text(
                 text = "Ultra",
-                fontSize = 21.sp,
+                fontSize = Xc.type.h1,
                 fontWeight = FontWeight.Bold,
                 color = colors.brandBlue,
             )
@@ -454,7 +454,7 @@ fun SukiNavBar(
     val darkTheme = Suki.colors.bg.luminance() < 0.5f
     val barShape = RoundedCornerShape(Suki.shapes.nav)
     // 墨色跟着这一层的主题档走（navBg / soft 是为不透明胶囊调的，透明玻璃上换一套）。
-    val ink = if (darkTheme) Color.White else Color(0xFF1C1F24)
+    val ink = Suki.colors.glassInk
     val inkShadow = if (darkTheme) Color.Black.copy(alpha = 0.45f) else Color.White.copy(alpha = 0.6f)
     val barTint = if (darkTheme) Color.Black.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.06f)
     val barRim = if (darkTheme) Color.White.copy(alpha = 0.28f) else Color.White.copy(alpha = 0.62f)
@@ -561,7 +561,7 @@ fun SukiNavBar(
                             Spacer(Modifier.height(3.dp))
                             Text(
                                 text = androidx.compose.ui.res.stringResource(tab.labelRes),
-                                fontSize = 9.sp,
+                                fontSize = Xc.type.nav,
                                 fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
                                 color = tint,
                                 style = TextStyle(shadow = Shadow(inkShadow, Offset(0f, 1f), 3f)),

@@ -5,6 +5,7 @@ import android.content.SharedPreferences
 import android.graphics.Bitmap
 import android.graphics.ImageDecoder
 import android.net.Uri
+import me.weishu.kernelsu.core.editAndCommit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
@@ -96,7 +97,7 @@ class GlobalBackgroundStore private constructor(context: Context) {
                 currentCoroutineContext().ensureActive()
                 // Publish only a complete file. Once committed, cancellation must not remove it.
                 withContext(NonCancellable) {
-                    check(preferences.edit().putString("image", target.name).commit()) { "Could not save background" }
+                    check(preferences.editAndCommit { putString("image", target.name) }) { "Could not save background" }
                     published = true
                     mutableSettings.value = readSettings()
                     prune(target.name)
@@ -115,7 +116,7 @@ class GlobalBackgroundStore private constructor(context: Context) {
         mutex.withLock {
             currentCoroutineContext().ensureActive()
             withContext(NonCancellable) {
-                check(preferences.edit().clear().commit()) { "Could not reset background" }
+                check(preferences.editAndCommit { clear() }) { "Could not reset background" }
                 mutableSettings.value = readSettings()
                 prune("")
             }
@@ -128,7 +129,9 @@ class GlobalBackgroundStore private constructor(context: Context) {
     private suspend fun setPercent(key: String, value: Int) = withContext(Dispatchers.IO) {
         mutex.withLock {
             currentCoroutineContext().ensureActive()
-            check(preferences.edit().putInt(key, value.coerceIn(0, 100)).commit()) { "Could not save background settings" }
+            check(preferences.editAndCommit { putInt(key, value.coerceIn(0, 100)) }) {
+                "Could not save background settings"
+            }
             mutableSettings.value = readSettings()
         }
     }

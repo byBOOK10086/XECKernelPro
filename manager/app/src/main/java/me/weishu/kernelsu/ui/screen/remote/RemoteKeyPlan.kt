@@ -2,6 +2,7 @@ package me.weishu.kernelsu.ui.screen.remote
 
 import android.content.Context
 import androidx.compose.runtime.Immutable
+import androidx.core.content.edit
 import com.topjohnwu.superuser.ShellUtils
 import me.weishu.kernelsu.ui.util.getRootShell
 import java.net.URLDecoder
@@ -282,13 +283,13 @@ object RemoteKeyPresets {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         // 上限保护：SharedPreferences 不是数据库，攒太多会拖慢每次读取。
         if (prefs.all.size >= MAX_ENTRIES && !prefs.contains(moduleId)) {
-            prefs.edit().clear().apply()
+            prefs.edit { clear() }
         }
-        prefs.edit().putString(moduleId, planText).apply()
+        prefs.edit { putString(moduleId, planText) }
     }
 
     fun forget(context: Context, moduleId: String) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().remove(moduleId).apply()
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit { remove(moduleId) }
     }
 }
 

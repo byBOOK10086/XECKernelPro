@@ -230,7 +230,7 @@ private fun StoreNavItem(
         }
         Text(
             text = label,
-            fontSize = 10.sp,
+            fontSize = Xc.type.nav,
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
             color = tint,
             maxLines = 1,

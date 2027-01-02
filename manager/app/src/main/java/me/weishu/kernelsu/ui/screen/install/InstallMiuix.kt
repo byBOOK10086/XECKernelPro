@@ -391,7 +391,7 @@ private fun SelectInstallMethod(
         state.rootModeTip?.let { tip ->
             Text(
                 text = tip,
-                fontSize = 12.sp,
+                fontSize = Xc.type.caption,
                 color = colorScheme.onSurfaceVariantSummary,
                 modifier = Modifier.padding(bottom = 6.dp),
             )

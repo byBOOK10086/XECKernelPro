@@ -151,20 +151,13 @@ log_target_coverage() {
 }
 
 # ---------------------------------------------------------------------------
-# 验机工具路由（2026-11-10）
+# 验机工具路由
 #
-# 背景：本轮把 OhMyKeymint 1.3.0 的源码读完之后，可以确定它让春秋/鸭子闭嘴的机制
-# 不是"更强的伪造"，而是把验机工具的 keystore 调用整体改投到一套能自证的实现上；
-# 它自己的 FAQ 也写明——keybox 过期/被吊销时，工具看到的是"证书已过期"，这比让
-# 工具看到"bootloader 已解锁"更糟。
-#
-# 旧策略（2026-11-08）是一刀切把检测工具从注入名单里摘掉，理由是真机实测：链不可信
-# 时注入会递出"被篡改的 attestation key + 未知根证书"。那份证据是对的，但结论过宽：
-# 真正决定成败的是**链能不能自证**。所以这里改成按 keybox 健康度决定：
+# 只有可自证的证明链才注入检测工具；否则改投真实 TEE。判定条件：
 #   * keybox 通过完整校验（链签名、全链有效期、私钥匹配、吊销列表）
 #   * 根是 Google / Google-RKP（硬件形态；AOSP 软件根意味着 Software 安全级，
 #     与引擎声称的 TrustedEnvironment 自相矛盾，本身就是检测点）
-#   * 叶子剩余 >= 7 天，给上游轮换和自动拉取留出窗口
+#   * 叶子仍有效；临近过期时提前记录告警并尝试轮换
 # 满足时条目带 `!` 写入（强制 GENERATE，才会用 keybox 现签一条 Google 根的链）；
 # 不满足时全部剥掉，让它们走真实 TEE。手动关闭：
 #   touch /data/adb/.xudc_secure/verifier_forge_off
@@ -187,12 +180,9 @@ _detector_re() {
     printf '%s\n' $DETECTOR_PKGS | tr '\n' '|' | sed -e 's/|$//' -e 's/\./\\./g'
 }
 
-# 定位 ta-enhanced 可执行文件。2026-11-18 修：原来只有 module 根下 `bin/ta-enhanced`
-# 一条路径，而 CI 产物是 `bin/<ABI>/ta-enhanced`（见 .github/scripts/build-builtin-modules.sh
-# 的 `cp -f "$ta_bin" "$BUILTIN/TA_enhanced/bin/$ABI/ta-enhanced"`），TA 的 service.sh 又会把它
-# stage 到 /data/adb/.xudc_secure 与 /data/adb/tricky_store/ta-enhanced/bin。路径对不上 =
-# 健康度永远取不到 = 检测工具被整批剥出 target.txt = 春秋/鸭子拿到真实 TEE（必爆 TEE）。
-# 用 TA_ENHANCED_BIN 可覆盖（离线单测 / 非标准安装路径都用它）。
+# 定位 ta-enhanced 可执行文件。CI 产物位于 `bin/<ABI>/ta-enhanced`，TA 的
+# service.sh 还会把它 stage 到两个运行目录；候选必须覆盖这两层布局。
+# TA_ENHANCED_BIN 用于离线测试和非标准安装路径。
 _ta_enhanced_bin() {
     local _bin
     for _bin in "${TA_ENHANCED_BIN:-}" \
@@ -210,45 +200,58 @@ _ta_enhanced_bin() {
     return 1
 }
 
-# 打印 `ok days_left root_type`；找不到 TA 引擎（或它还没就绪）时返回非零，调用方按
-# "没有健康度信息"处理。必须用输出为空来区分"没找到"，不能找到一个可执行文件就 return 0
-# ——原来那样会返回一行空串，_route_decision 直接判 off，首启阶段检测工具被永久剥离。
+# 打印 `ok days_left root_type`。返回码区分三种失败：
+#   1 = 找不到 TA 二进制（首启尚未 stage）
+#   2 = 探针超时（124/137）
+#   3 = 执行失败、输出为空或没有可用的 timeout 命令
 _keybox_health_line() {
-    local _bin _line
+    local _bin _line _out _rc
     _bin=$(_ta_enhanced_bin) || return 1
-    if command -v timeout >/dev/null 2>&1; then
-        _line=$(timeout 10 "$_bin" keybox health 2>/dev/null | head -n 1)
-    else
-        _line=$("$_bin" keybox health 2>/dev/null | head -n 1)
+    command -v timeout >/dev/null 2>&1 || return 3
+    _out=$(timeout 10 "$_bin" keybox health 2>/dev/null)
+    _rc=$?
+    if [ "$_rc" -eq 124 ] || [ "$_rc" -eq 137 ]; then
+        return 2
     fi
-    [ -n "$_line" ] || return 1
+    [ "$_rc" -eq 0 ] || return 3
+    _line=$(printf '%s\n' "$_out" | sed -n '1p' | tr -d '\r')
+    [ -n "$_line" ] || return 3
     printf '%s\n' "$_line"
     return 0
 }
 
 _route_decision() {
-    local _line _ok _days _root _pool_n _live_pool=0
-    # 2026-11-30 现场事故兜底：live 若还是"多箱池"（选箱器未就绪/失败），
-    # ta 的 health 取整份文档的 min(leaf_days_left)，主箱进入 <1 天窗口时
-    # 会把整个池误判成 expired/invalid → 检测工具被剥掉 → 拿到真实 TEE，
-    # 正是「证明与启动命令行不符 / TEE 启动状态侧信道」的现场成因。
-    # 随包副本是单箱（不是多箱池）；多箱池只来自外部 feed 或用户导入。
-    # 多箱池的契约是"最后一份=长期可用箱"，而 OMY 的按算法取最后一块也用它
-    # 签名，所以多箱池在场时路由保持 on 与引擎实际行为一致。
+    local _line _ok _days _root _pool_n _live_pool=0 _rc
+    # ta-enhanced 对多箱池取整份文档的最小 leaf_days_left；主箱临近过期时，
+    # 不能把仍可使用的长期回退箱一并判成 expired。多箱池来自外部 feed 或用户导入，
+    # 其契约是最后一份作为长期可用箱，OMY 也取最后一块签名。
     _pool_n=$(grep -c '<Keybox' "$RUNTIME/keybox.xml" 2>/dev/null)
     case "$_pool_n" in ''|*[!0-9]*) _pool_n=0 ;; esac
     [ "$_pool_n" -ge 2 ] && _live_pool=1
-    if ! _line=$(_keybox_health_line) || [ -z "$_line" ]; then
-        # 2026-11-18 修：健康度取不到时**不再剥离检测工具**。
-        # 之前这里输出 `off no-engine`，后果是春秋/鸭子被剔出 target.txt → 不进 OMY 的
-        # scoop → 拿到设备真实 TEE（真解锁），TEE 卡必红。取不到健康度的原因通常是
-        # ta-enhanced 还没 stage（首启时序），此时我们的内置箱子仍是出厂那份，
-        # 注入的链至少是"我们的链"；两害相权，注入远好于裸奔。
+    if _line=$(_keybox_health_line); then
+        _rc=0
+        [ -n "$_line" ] || _rc=3
+    else
+        _rc=$?
+    fi
+    if [ "$_rc" -eq 1 ]; then
+        # TA 尚未 stage 的首启窗口内无法读取健康度；只要 runtime keybox 存在，
+        # 就保持注入，避免把检测工具临时拨到设备真实 TEE。
         if [ -f "$RUNTIME/keybox.xml" ]; then
-            printf 'on no-health (inject; health probe not ready)\n'
+            printf 'unknown no-health (inject; health probe not ready)\n'
         else
             printf 'off no-health+no-keybox\n'
         fi
+        return 0
+    fi
+    if [ "$_rc" -eq 2 ]; then
+        log_line "WARN target.txt: keybox health probe timed out; verifier routing disabled"
+        printf 'off health-probe-timeout\n'
+        return 0
+    fi
+    if [ "$_rc" -ne 0 ]; then
+        log_line "WARN target.txt: keybox health probe failed (rc=$_rc); verifier routing disabled"
+        printf 'off health-probe-failed\n'
         return 0
     fi
     set -- $_line
@@ -275,13 +278,8 @@ _route_decision() {
     esac
     if [ "$_days" -lt 1 ]; then
         # 叶子已经过期/今天到期：注入只会递出过期证书，比裸奔更糟，维持剥离。
-        # 2026-11-29 补充：随包副本是单箱（当前 Yurikey58），不是"当期箱 + 长期回退箱"
-        # 的两箱池；多箱池只在外部 feed/导入时出现，select_keybox_from_pool 会在主箱
-        # 剩不到 1 整天时自动切到后面的可用箱。真走到这里说明**live 里已经没有可用
-        # 箱子**（或用户自管的箱子过期了），此时"off"才是诚实的结论，日志/门禁会同时
-        # 给出 ERROR。
-        # 2026-11-30：但 live 仍是多箱池时，health 取的是 min(天数)，0 天只是主箱的
-        # 状态，最后一份长期箱仍可用——不能因此剥掉检测工具。
+        # 单箱 live 已过期时必须路由到真实 TEE；多箱池的 min(days) 只代表主箱，
+        # 长期回退箱仍可用时保持 on。
         if [ "$_live_pool" = 1 ]; then
             printf 'on pool-fallback days=%s root=%s\n' "$_days" "$_root"
             return 0
@@ -290,13 +288,21 @@ _route_decision() {
         return 0
     fi
     if [ "$_days" -lt 7 ]; then
-        # 2026-11-18 修：门槛从 7 天降到 1 天。keybox 的叶子只有 14 天有效期
-        # （Yurikey70: 2026-11-11..2026-11-25），按 ≥7 天判就等于每两周有一半时间
-        # 把检测工具剥掉——用户这次报的"引擎都开着还爆 TEE"就是这个窗口。
+        # 叶子仍有效但不足 7 天时继续注入并留下 reason，给轮换留出观察窗口。
         printf 'on days=%s-expiring root=%s\n' "$_days" "$_root"
         return 0
     fi
     printf 'on days=%s root=%s\n' "$_days" "$_root"
+}
+
+_sync_bootstate_after_route_change() {
+    local _daemon
+    for _daemon in /data/adb/xudc /data/adb/ksud; do
+        [ -x "$_daemon" ] || continue
+        "$_daemon" builtin sync-bootstate --wait 0 >/dev/null 2>&1
+        return $?
+    done
+    return 0
 }
 
 apply_detector_routing() {
@@ -314,9 +320,8 @@ apply_detector_routing() {
     for _tgt in "$RUNTIME/target.txt" "$DATA/target.txt"; do
         [ -f "$_tgt" ] || continue
         _tmp="${_tgt}.route.$$"
-        # 先用同一份正则把检测工具的三种写法（裸名=AUTO / `!` / `?`）全部剥掉：
-        # 旧版 baseline 用的是裸名，AUTO 在 TEE 可用时等于 PATCH——检测工具拿到的是
-        # 厂商根签的真实链，界面照样报"未知认证根证书"。剥完再按需重加，逻辑幂等。
+        # 裸名在 TEE 可用时走 PATCH，会返回厂商根链并触发检测告警；先剥离三种
+        # 写法，再按路由结果统一重加，保证重复运行幂等。
         grep -v -E "^[[:space:]]*(${_re})([!?])?[[:space:]]*$" "$_tgt" > "$_tmp" 2>/dev/null
         _rc=$?
         if [ "$_rc" -gt 1 ]; then
@@ -341,15 +346,15 @@ apply_detector_routing() {
     if [ "$_want $_reason" != "$_prev" ]; then
         printf '%s %s\n' "$_want" "$_reason" > "$RUNTIME/.detector_route" 2>/dev/null
         log_line "INFO target.txt: verifier routing $_want ($_reason)"
+        _sync_bootstate_after_route_change
     fi
 }
 
 # ---------------------------------------------------------------------------
-# 作用域导出：target.txt -> OMY 的 injector.toml scoop（2026-11-13）
+# 作用域导出：target.txt -> OMY 的 injector.toml scoop
 #
-# 引擎换成 Oh My Keymint 之后，作用域不再由引擎读 target.txt，而是读
-# /data/misc/keystore/omk/injector.toml 的 `scoop` 数组；两边对不上就是
-# 「写进 target.txt 但没生效」的老毛病。这里让 target.txt 继续当唯一真源：
+# OMY 读取 /data/misc/keystore/omk/injector.toml 的 `scoop` 数组。target.txt
+# 是用户入口和唯一真源，这里把两边同步：
 #
 #   * pkg / pkg! / pkg? / pkg [box.xml] 一律归一到包名 —— OMY 按包名决定整条 UID
 #     走不走软件 KeyMint，没有 PATCH 这一档，模式后缀在这里没有语义；
@@ -413,19 +418,11 @@ sync_scoop() {
 }
 
 # ---------------------------------------------------------------------------
-# keybox 自动换箱（2026-11-29：打开自有国内镜像 + 多箱选择）
+# keybox 自动换箱与多箱选择
 #
-# 背景：内置 Yurikey 箱子叶子只有 12~14 天有效期（Yurikey72: 2026-11-19..12-01）。
-# 叶子一过期，本文件的验机工具路由就会判 off，检测工具被剥出 target.txt →
-# 拿到真实 TEE → Maple 的 TEE/启动状态矛盾项必红；而 APK 内置副本用户自己没法更新。
-#
-# 2026-11-29 起的策略（与 keybox-feed.sh 的多箱选择配套）：
-#   1. 随包副本是**单个可用箱**（keybox.xml 只有 1 个 <Keybox>，当前 Yurikey58，
-#      EC+RSA 双 Key），不是"当期箱 + 长期回退箱"的两箱池；多箱池只在外部 feed
-#      或用户导入时出现（keybox-feed.sh 的选择器仍完整支持多箱文档：第一份优先，
-#      后续作为回退）。选择器每次开机/巡检按 ta-enhanced 的完整校验挑一份能用的
-#      单箱落到 live；随包单箱可用时直接用它，多箱池里主箱将过期时切到后面的可用
-#      箱——路由不再因为单个箱子到期就整批剥掉检测工具。
+# 随包副本只含一个可用箱；外部 feed 或用户导入可以包含多箱文档。选择器每次
+# 开机/巡检按 ta-enhanced 的完整校验挑一份单箱落到 live，主箱临近过期时优先
+# 使用后续可用箱。
 #   2. 允许的源：https:// 一律可以；明文 HTTP **只**放行自有国内镜像白名单
 #      （XEC_KEYBOX_HTTP_HOSTS）。上游 GitHub 不走明文，也不在任何默认源里。
 #   3. 候选必须通过 ta-enhanced 完整校验（全部 ok / Google 根 / key_match /
@@ -434,9 +431,8 @@ sync_scoop() {
 #   4. 替换是事务化的：flock 串行 + 备份 + pending 日志，失败可回滚；
 #      镜像同步失败不会破坏 live 文件。
 #
-# 2026-12-16（R-09 第二版审计）：**默认不再联网**。随包单箱 + 从 live 派生的
-# OMK 副本足以离线工作；HTTP 源没有签名/清单信任根，默认启用等于给中间人留
-# "换一份有效但不同身份/降级箱子"的口子。现在：
+# 默认不联网。随包单箱和从 live 派生的 OMK 副本可以离线工作；网络源必须由用户
+# 显式配置：
 #   * XEC_KEYBOX_FEEDS 默认为空；XEC_KEYBOX_HTTP_HOSTS 默认为空；
 #   * HTTPS 源：用户显式设置 XEC_KEYBOX_FEEDS=https://... 即可用；
 #   * HTTP 源（实验性、仅内网/自有镜像）：必须**同时**显式设置 XEC_KEYBOX_FEEDS
@@ -445,7 +441,7 @@ sync_scoop() {
 #     精确匹配，可带 `host:port`；HTTPS 也要求合法 authority）。
 # 选择器（select_keybox_from_pool）本身不联网，默认空 feed 下仍照常工作。
 # 要彻底关掉联网换箱：保持 XEC_KEYBOX_FEEDS 为空/未设置即可（默认即关闭）。
-# 注意这里用 `-` 而不是 `:-`：空字符串是"明确关闭"，不能被默认值顶掉。
+# 这里用 `-` 而不是 `:-`：空字符串表示明确关闭，不能被默认值覆盖。
 XEC_KEYBOX_FEEDS=${XEC_KEYBOX_FEEDS-${XEC_KEYBOX_FEED-}}
 XEC_KEYBOX_HTTP_HOSTS=${XEC_KEYBOX_HTTP_HOSTS:-}
 

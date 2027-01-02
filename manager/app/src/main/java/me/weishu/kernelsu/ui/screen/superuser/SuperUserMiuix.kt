@@ -325,14 +325,14 @@ fun SuperUserPagerMiuix(
                                 Spacer(Modifier.height(6.dp))
                                 Text(
                                     text = stringResource(R.string.recently_installed),
-                                    fontSize = 13.sp,
+                                    fontSize = Xc.type.sub,
                                     fontWeight = FontWeight.Medium,
                                     color = colorScheme.onSurfaceVariantSummary,
                                     modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp)
                                 )
                             }
                             items(uiState.recentlyInstalledResults, key = { it.uid }, contentType = { "recent-group" }) { group ->
-                                Column {
+                                Column(modifier = Modifier.animateItem()) {
                                     GroupItem(
                                         group = group,
                                         onToggleExpand = {},
@@ -374,6 +374,7 @@ fun SuperUserPagerMiuix(
                         val expanded = expandedSearchUids.value.contains(group.uid)
                         AnimatedVisibility(
                             visible = uiState.searchResults.isNotEmpty(),
+                            modifier = Modifier.animateItem(),
                             enter = fadeIn() + expandVertically(),
                             exit = fadeOut() + shrinkVertically()
                         ) {
@@ -471,7 +472,7 @@ fun SuperUserPagerMiuix(
                             item(key = "superuser-load-error") {
                                 Text(
                                     text = stringResource(R.string.superuser_load_failed),
-                                    fontSize = 14.sp,
+                                    fontSize = Xc.type.sub,
                                     fontWeight = FontWeight.Medium,
                                     color = colorScheme.primary,
                                     modifier = Modifier
@@ -483,7 +484,7 @@ fun SuperUserPagerMiuix(
                         }
                         items(uiState.groupedApps, key = { it.uid }, contentType = { "group" }) { group ->
                             val expanded = expandedUids.value.contains(group.uid)
-                            Column {
+                            Column(modifier = Modifier.animateItem()) {
                                 GroupItem(
                                     group = group,
                                     onToggleExpand = {
@@ -625,7 +626,7 @@ private fun GroupItem(
                     },
                     modifier = Modifier
                         .basicMarquee(),
-                    fontSize = 13.sp,
+                    fontSize = Xc.type.sub,
                     fontWeight = FontWeight(550),
                     color = colorScheme.onSurfaceVariantSummary,
                     maxLines = 1,

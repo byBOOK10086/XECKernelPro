@@ -82,20 +82,14 @@ _normalize_module_prop() {
     log_line "INFO module.prop normalized (no upstream engine name in the UI)"
 }
 
-# 2026-11-05 本地修改：内置引擎现在自己就装在 /data/adb/ksu/builtin/tricky_store，
-# 不再是隐藏目录里的那份。所以「外部模块占位」的判定必须排除 $MODPATH，否则它会把
-# 自己当成外部 TrickyStore、直接 stand down，引擎永远不启动（原来的隐藏布局下这个
-# 判定成立，因为内置引擎跑在 /dev/.xudc_hidden 里）。
+# 内置引擎位于 /data/adb/ksu/builtin/tricky_store。判定“外部模块占位”时必须
+# 排除 $MODPATH，否则内置树会把自己当作外部 TrickyStore 并停止启动。
 SELF_DIR="${MODPATH%/}"
 BUILTIN_DIR=/data/adb/ksu/builtin/tricky_store
 
-# 管理器内置引擎优先；无论内置 TEE 总开关是开还是关，外部 TrickyStore/OMK 都保持
-# suppressed，不能借“内置已关”重新自启。于是这里取代 11-05 那版"谁看见谁都退"
-# 的互让——真机上内置树和模块版互相 stand down，结果 keystore2 谁都没接管。
-#
-# 2026-12-25：内置树不再对上游 Oh My Keymint 模块让位。让位由 ksud 的
-# `yield_external_engines()` 统一完成（写 disable + .xudc_suppressed_by_builtin），
-# 内置树只认自己是唯一引擎；否则装过上游模块的设备会两边都 stand down。
+# 管理器内置引擎持有注入面。无论 TEE 总开关开或关，外部 TrickyStore/OMK 都保持
+# suppressed；让位由 ksud 的 `yield_external_engines()` 统一完成（写 disable 与
+# `.xudc_suppressed_by_builtin`），避免两套脚本同时 stand down。
 active_module_dir() {
     local dir="$1"
     [ "$dir" = "$SELF_DIR" ] && return 1
@@ -252,10 +246,8 @@ fi
 _kb_ship_sha=$(_kb_sha "$_KB_SHIPPED")
 _kb_prev_ship=$(cat "$_KB_STAMP" 2>/dev/null)
 _kb_live_sha=$(_kb_sha "$_KB_LIVE")
-# 上一版内置副本 -> 本版内置副本的自动升级（与旧逻辑一致：只升级“出厂副本”，
-# 用户或引擎自己拉来的新箱子不动）。多箱之后 live 是"选出来的单箱"，它的 sha 不会
-# 等于随包池的 sha，所以升级只会在"live 仍是上一版随包副本"时发生；池子换代则由
-# select_keybox_from_pool 通过 pool_sha 变化感知并重新选择。
+# 只升级仍是上一版随包内容的 live；用户或引擎拉来的箱子不动。live 通常是
+# 从池里选出的单箱，因此只有 sha 仍等于上一版随包副本时才会被这里替换。
 if [ -n "$_kb_ship_sha" ] && [ "$_kb_live_sha" = "$_kb_prev_ship" ] && [ "$_kb_live_sha" != "$_kb_ship_sha" ]; then
     if stage_file "$_KB_SHIPPED" "$_KB_LIVE" 644; then
         log_line "INFO keybox: upgraded to this build's bundled pool ($(_kb_box_count "$_KB_LIVE") box(es), sha $_kb_live_sha -> $(_kb_sha "$_KB_LIVE"))"
@@ -272,12 +264,9 @@ chmod 644 "$_KB_LIVE" 2>/dev/null
 # 镜像到 omk：OMY 在 keystore2 进程里以 uid=keystore 读它，所以 1017:1017 0600。
 # 原子写（tmp + mv）：OMY 的 ConfigObserver 认 MOVED_TO / CLOSE_WRITE。
 #
-# R-04：OMK 真源必须由当前 live 单箱派生（EC-only + SEC1 + named-curve 参数），
-# 不再用静态的随包/旧 runtime keybox-omk.xml 顶掉更可用的 live 箱。调用方必须
-# 已持有 keybox_lock（refresh/select/install_last/feed_recover 都在锁内调用；
-# mirror_keybox 也在锁内调用）。只有 live 是多箱池或派生助手不可用/失败时才回退
-# 到随包/运行期 keybox-omk.xml（记 WARN）；回退时也把 runtime keybox-omk.xml
-# 对齐，避免陈旧副本长期遮蔽后续 live。
+# OMK 真源从当前 live 单箱派生（EC-only + SEC1 + named-curve 参数），调用方
+# 必须持有 keybox_lock。只有 live 是多箱池、助手不可用或派生失败时，才回退到
+# 随包/运行期 keybox-omk.xml 并记录 WARN，同时对齐 runtime 副本。
 _KB_CARRIER_OMK="$RUNTIME/keybox-omk.xml"
 
 # 把派生/回退得到的 OMK 原子写入 carrier 副本（644）；内容与权限已一致时不写。
@@ -380,8 +369,8 @@ fi
 # 多箱选择：把池里"现在就能用"的那份落到 live（单箱），再镜像给引擎。
 # 失败不致命：live 仍是随包池，OMY 会取池里最后一份箱子，而发布门禁保证
 # "最后一份箱子可用"，所以这个失败路径也不会拿到过期链。
-# 2026-11-30：若选箱器还没就绪（首启 TA 未 stage），把池的最后一份箱子先落成
-# 单箱——否则 health 对整份池取 min(天数)，主箱进入 <1 天窗口时首轮路由会误判 off。
+# 选箱器尚未就绪时先把池的最后一份长期箱落成单箱；否则 health 对整池取
+# min(天数)，主箱临近过期会让首轮路由误判为 off。
 # 闸门拒绝时不选择、不写 live/OMK（"不启动、也不写 keybox"）。
 if [ "$ENGINE_ALLOWED" = "1" ]; then
     select_keybox_from_pool || install_last_box_from_pool || \
@@ -516,10 +505,8 @@ capture_engine_state() {
     fi
     # 45s 复算：首启时 ta-enhanced 可能还没 stage，engineconf 的验机工具路由会先按
     # "no-health" 注入；这里等 TA 就绪后再按真实 keybox 健康度收敛一次。
-    # 2026-11-29：keybox 先换箱/选箱/镜像，**再**算路由——反过来会有一个窗口：
-    # 路由读到"已过期的主箱"判 off，几秒后选择器才切到回退箱，而路由要等下一轮
-    # 巡检才重算（最长 5 分钟）。顺序调过来后，路由看到的永远是刚落好的箱子。
-    # 换箱失败不影响 live/镜像，也不会中断开机。闸门拒绝时不选箱、不写 keybox。
+    # 必须先换箱、选箱并镜像，再计算路由；相反顺序会用旧主箱生成一段最长
+    # 5 分钟的过期路由。换箱失败不中断开机，闸门拒绝时不写 keybox。
     if [ "${ENGINE_ALLOWED:-0}" = "1" ]; then
         refresh_keybox_if_stale
         select_keybox_from_pool || install_last_box_from_pool
@@ -582,12 +569,9 @@ engine_watchdog() {
 # 15s 对账：target/security_patch 双向同步 + scoop 重算 + keybox 镜像。
 # scoop 变化由 OMY 的 watcher 热加载，不需要重启 keymint。
 #
-# 2026-11-29（Maple 3.0.0 P2-2）：输入没变的那一轮不再跑 sha/cmp/sed/awk。
-# 原来每 15s 固定起 20 多个短命进程（两次 sha256sum、两次 sed/awk 管道、
-# 若干 cmp），在扫描窗口里就是可测的 CPU/频率噪声——Maple 的
-# syscall_timing / root_ksu_syscall_timing 正是用两段 10 万次系统调用
-# 的时延比判定的。下面先做一次 stat 采样（大小、mtime 纳秒、属主、权限），
-# 采样没变就只 sleep；采样变了才真正对账。生效延迟仍是 <=15s，功能不变。
+# 每轮先采样输入的大小、mtime、属主和权限；采样不变就只 sleep，避免固定
+# 启动 sha/cmp/sed/awk 子进程制造可测的时延噪声。输入变化后才对账，最长生效
+# 延迟仍为 15 秒。
 _sync_input_stamp() {
     # 一次 stat 取全部输入；缺失的文件少一行，采样值同样会变，于是
     # "镜像/副本被删"也会触发一轮对账把它们放回去。

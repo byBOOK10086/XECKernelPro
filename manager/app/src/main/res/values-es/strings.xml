@@ -1,5 +1,5 @@
 ﻿<?xml version="1.0" encoding="utf-8"?>
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools">
     <string name="home">Inicio</string>
     <string name="home_not_installed">No instalado</string>
     <string name="home_click_to_install">Haz clic para instalar</string>
@@ -259,7 +259,7 @@
     <string name="settings_floating_bottom_bar_summary">Usa una barra inferior flotante al estilo de Apple.</string>
     <string name="show_only_primary_user_apps">Mostrar solo aplicaciones del usuario principal</string>
     <string name="settings_auto_jailbreak">Jailbreak automático</string>
-    <string name="settings_auto_jailbreak_summary">Usa Magica automáticamente para escalar privilegios cuando se detecte SELinux en modo permisivo al arrancar. Requiere conceder a esta aplicación el permiso de inicio automático.</string>
+    <string name="settings_auto_jailbreak_summary" tools:ignore="Typos">Usa Magica automáticamente para escalar privilegios cuando se detecte SELinux en modo permisivo al arrancar. Requiere conceder a esta aplicación el permiso de inicio automático.</string>
     <string name="settings_soft_reboot">Reinicio en caliente en lugar de reinicio completo</string>
     <string name="settings_soft_reboot_summary">Usa un reinicio en caliente en lugar de un reinicio completo al instalar, actualizar, activar o desactivar módulos.</string>
     <string name="allow_shell">Conceder siempre root al shell</string>

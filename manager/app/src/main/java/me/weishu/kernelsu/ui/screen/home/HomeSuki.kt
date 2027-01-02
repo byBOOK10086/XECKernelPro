@@ -1,5 +1,7 @@
 package me.weishu.kernelsu.ui.screen.home
 
+import me.weishu.kernelsu.ui.design.token.Xc
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -400,6 +402,7 @@ private fun SukiStatusCard(
     val status = state.statusPresentation
 
     val tone = when {
+        status.warningTone -> SukiTone.Warn
         status.active -> SukiTone.Success
         status.probing -> SukiTone.Neutral
         else -> SukiTone.Danger
@@ -409,16 +412,19 @@ private fun SukiStatusCard(
     val cardFill = when (tone) {
         SukiTone.Success -> colors.successTint
         SukiTone.Danger -> colors.dangerTint
+        SukiTone.Warn -> colors.soft
         else -> colors.muted
     }
     val toneColor = when (tone) {
         SukiTone.Success -> colors.success
         SukiTone.Danger -> colors.danger
+        SukiTone.Warn -> colors.accent
         else -> colors.mutedInk
     }
     val tagFill = when (tone) {
         SukiTone.Success -> colors.successPill
         SukiTone.Danger -> colors.dangerTint
+        SukiTone.Warn -> colors.soft
         else -> colors.divider
     }
 
@@ -445,7 +451,7 @@ private fun SukiStatusCard(
         ) { shown ->
             Text(
                 text = shown,
-                fontSize = 26.sp,
+                fontSize = Xc.type.h1,
                 fontWeight = FontWeight.Bold,
                 color = colors.ink,
                 maxLines = 2,
@@ -460,14 +466,14 @@ private fun SukiStatusCard(
         ) { shown ->
             Text(
                 text = shown,
-                fontSize = 12.sp,
+                fontSize = Xc.type.caption,
                 fontWeight = FontWeight.SemiBold,
                 color = toneColor,
             )
         }
         status.subtitleRes?.let { subtitle ->
             Spacer(Modifier.height(6.dp))
-            Text(text = stringResource(subtitle), fontSize = 13.sp, color = colors.secondary)
+            Text(text = stringResource(subtitle), fontSize = Xc.type.sub, color = colors.secondary)
         }
         Spacer(Modifier.height(18.dp))
         Box(
@@ -566,7 +572,7 @@ private fun SukiStatCell(
         Spacer(Modifier.height(4.dp))
         Text(
             text = label,
-            fontSize = 11.sp,
+            fontSize = Xc.type.nav,
             color = colors.secondary,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,

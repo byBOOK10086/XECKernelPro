@@ -8,6 +8,7 @@ import android.util.Log
 import android.view.MotionEvent
 import android.view.View
 import android.webkit.JavascriptInterface
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
@@ -15,20 +16,37 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.foundation.background
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.webkit.WebViewAssetLoader
 import me.weishu.kernelsu.ksuApp
+import me.weishu.kernelsu.R
+import me.weishu.kernelsu.ui.design.token.Xc
+import me.weishu.kernelsu.ui.design.token.XcType
 import me.weishu.kernelsu.ui.theme.isInDarkTheme
+import androidx.compose.material3.Text as MaterialText
 import me.weishu.kernelsu.ui.util.adjustLightnessArgb
 import me.weishu.kernelsu.ui.util.cssColorFromArgb
 import me.weishu.kernelsu.ui.util.ensureVisibleByMix
@@ -51,7 +69,7 @@ import kotlin.math.abs
 private val SEMICOLON_SPLIT = ";\\s*".toRegex()
 private val EQUALS_SPLIT = "=\\s*".toRegex()
 
-@SuppressLint("JavascriptInterface", "SetJavaScriptEnabled", "WrongConstant")
+@SuppressLint("JavascriptInterface", "MissingOnRenderProcessGone", "SetJavaScriptEnabled", "WrongConstant")
 @Composable
 fun GithubMarkdown(
     content: String,
@@ -65,6 +83,8 @@ fun GithubMarkdown(
     val pageScale = density.density / systemDensity
     val newTextZoom = (90 * pageScale * fontScale).toInt()
     val scrollInterface = remember { MarkdownScrollInterface() }
+    var rendererGeneration by remember(content) { mutableIntStateOf(0) }
+    var rendererFailed by remember(content) { mutableStateOf(false) }
 
     val isDark = isInDarkTheme()
     val dir = if (LocalLayoutDirection.current == LayoutDirection.Rtl) "rtl" else "ltr"
@@ -111,7 +131,9 @@ fun GithubMarkdown(
         .replace("@style@", styleContent)
         .replace("@body@", rendered)
 
-    AndroidView(
+    androidx.compose.foundation.layout.Box {
+        key(rendererGeneration) {
+            AndroidView(
         factory = { context ->
             val frameLayout = FrameLayout(context)
             val webView = WebView(context).apply {
@@ -141,6 +163,15 @@ fun GithubMarkdown(
                         private val assetLoader = WebViewAssetLoader.Builder()
                             .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(context))
                             .build()
+
+                        override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+                            frameLayout.removeView(view)
+                            view.stopLoading()
+                            view.destroy()
+                            rendererFailed = true
+                            onLoadingChange(false)
+                            return true
+                        }
 
                         override fun onPageFinished(view: WebView, url: String) {
                             super.onPageFinished(view, url)
@@ -331,7 +362,35 @@ fun GithubMarkdown(
             .fillMaxWidth()
             .wrapContentHeight()
             .clipToBounds(),
-    )
+            )
+        }
+        if (rendererFailed) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(Xc.colors.surfaceMuted, Xc.shapes.lg)
+                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                MaterialText(
+                    text = stringResource(R.string.webview_renderer_exited),
+                    color = Xc.colors.textSecondary,
+                    fontSize = XcType.caption,
+                    textAlign = TextAlign.Start,
+                    modifier = Modifier.weight(1f),
+                )
+                TextButton(onClick = {
+                    rendererFailed = false
+                    rendererGeneration += 1
+                }) {
+                    MaterialText(
+                        text = stringResource(R.string.network_retry),
+                        color = Xc.colors.accent,
+                    )
+                }
+            }
+        }
+    }
 }
 
 class MarkdownScrollInterface {

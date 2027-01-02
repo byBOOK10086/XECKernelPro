@@ -114,7 +114,7 @@ fun Xc8Dialog(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 6.dp),
-                    fontSize = 15.sp,
+                    fontSize = Xc.type.body,
                     fontWeight = FontWeight.Medium,
                     color = Xc.colors.text,
                     textAlign = TextAlign.Center,
@@ -189,7 +189,7 @@ fun Xc8DialogAction(
     ) {
         Text(
             text = text,
-            fontSize = 15.sp,
+            fontSize = Xc.type.body,
             color = color,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -262,7 +262,7 @@ fun Xc8Dropdown(
                         Text(
                             text = label,
                             modifier = Modifier.weight(1f),
-                            fontSize = 15.sp,
+                            fontSize = Xc.type.body,
                             color = if (selected) Xc.colors.accent else Xc.colors.text,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,

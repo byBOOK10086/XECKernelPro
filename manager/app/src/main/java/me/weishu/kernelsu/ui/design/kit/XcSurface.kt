@@ -90,7 +90,7 @@ fun XcSectionTitle(
 
 /** 状态药丸：柔底 + 同色文字，20dp 圆角。 */
 @Composable
-fun XcPill(text: String, tone: XcTone = XcTone.Accent, modifier: Modifier = Modifier) {
+fun XcPill(text: String, modifier: Modifier = Modifier, tone: XcTone = XcTone.Accent) {
     val shape = RoundedCornerShape(XcRadius.pill)
     Box(
         modifier = modifier

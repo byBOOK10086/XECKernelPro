@@ -1,6 +1,6 @@
 package me.weishu.kernelsu.data.theme
 
-import android.graphics.Color as AndroidColor
+import androidx.core.graphics.toColorInt
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.util.zip.ZipEntry
@@ -526,7 +526,7 @@ object ThemeCodec {
         val normalized = if (text.length == 6) "FF$text" else text
         if (normalized.length != 8) return null
         return try {
-            AndroidColor.parseColor("#$normalized")
+            "#$normalized".toColorInt()
         } catch (e: IllegalArgumentException) {
             null
         }

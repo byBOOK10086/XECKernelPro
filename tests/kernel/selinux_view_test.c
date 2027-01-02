@@ -21,21 +21,26 @@ int main(void)
 {
     assert(ksu_hidden_type("xecpro", 6));
     assert(ksu_hidden_type("xecpro_file", 11));
+    assert(ksu_hidden_type("zygisk_file", 11));
     assert(!ksu_hidden_type("xecprox", 7));
     assert(!ksu_hidden_type("system_file", 11));
     assert(!ksu_hidden_type("xecpro", 5));
 
     assert(ctx("u:r:xecpro:s0"));
     assert(ctx("u:object_r:xecpro_file:s0"));
+    assert(ctx("u:object_r:zygisk_file:s0"));
+    assert(ctx("u:object_r:zygisk_file:s0:c512,c768"));
     assert(ctx("u:r:xecpro:s0:c512,c768"));
     assert(ctx("u:object_r:xecpro_file:s0:c512,c768"));
     assert(!ctx("u:r:untrusted_app:s0"));
     assert(!ctx("u:object_r:system_file:s0"));
     assert(!ctx("u:r:xecproxy:s0"));
+    assert(!ctx("u:object_r:zygisk_file_extra:s0"));
     assert(!ctx("xecpro"));
     assert(!ctx("u:r:foo:xecpro:s0"));
 
     assert(ksu_buffer_has_hidden_context("u:r:xecpro:s0", strlen("u:r:xecpro:s0")));
+    assert(ksu_buffer_has_hidden_context("u:object_r:zygisk_file:s0", strlen("u:object_r:zygisk_file:s0")));
     assert(ksu_buffer_has_hidden_context("u:r:untrusted_app:s0 u:object_r:xecpro_file:s0 file",
                                          strlen("u:r:untrusted_app:s0 u:object_r:xecpro_file:s0 file")));
     assert(ksu_buffer_has_hidden_context("u:r:untrusted_app:s0\n\tu:object_r:xecpro_file:s0",

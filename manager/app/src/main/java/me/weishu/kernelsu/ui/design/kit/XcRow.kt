@@ -45,7 +45,7 @@ import me.weishu.kernelsu.ui.design.token.XcType
 
 /** 行首图标方块：34dp、11dp 圆角、柔底 + 语义色符号。 */
 @Composable
-fun XcIconBox(symbol: String, tone: XcTone = XcTone.Accent, modifier: Modifier = Modifier) {
+fun XcIconBox(symbol: String, modifier: Modifier = Modifier, tone: XcTone = XcTone.Accent) {
     val shape = RoundedCornerShape(XcRadius.iconBox)
     Box(
         modifier = modifier
@@ -85,7 +85,7 @@ fun XcListRow(
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         if (symbol != null) {
-            XcIconBox(symbol, tone)
+            XcIconBox(symbol, tone = tone)
         }
         Column(Modifier.weight(1f)) {
             Text(
@@ -231,7 +231,7 @@ fun XcHero(
             )
         }
         if (status != null) {
-            XcPill(status, statusTone)
+            XcPill(status, tone = statusTone)
         }
     }
 }

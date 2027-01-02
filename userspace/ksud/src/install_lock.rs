@@ -6,6 +6,7 @@
 
 /// Linux `dev_t` → (major, minor), same encoding as glibc's `major()`/`minor()`
 /// and the kernel's `MAJOR()`/`MINOR()` that `/proc/locks` prints.
+#[cfg(any(unix, test))]
 const fn dev_major_minor(dev: u64) -> (u32, u32) {
     let major = ((dev >> 8) & 0xfff) | ((dev >> 32) & 0xffff_f000);
     let minor = (dev & 0xff) | ((dev >> 12) & 0xffff_ff00);
@@ -15,6 +16,7 @@ const fn dev_major_minor(dev: u64) -> (u32, u32) {
 /// Parses `/proc/locks` for the PIDs holding a WRITE FLOCK on the given dev:ino.
 /// A FLOCK line looks like:
 /// `1: FLOCK  ADVISORY  WRITE 1234 08:01:1234567 0 EOF`
+#[cfg(any(unix, test))]
 fn flock_holders(locks: &str, dev_major: u32, dev_minor: u32, inode: u64) -> Vec<u32> {
     let mut holders = Vec::new();
     for line in locks.lines() {
@@ -41,6 +43,7 @@ fn flock_holders(locks: &str, dev_major: u32, dev_minor: u32, inode: u64) -> Vec
     holders
 }
 
+#[cfg(unix)]
 fn parent_pid_of(pid: u32) -> Option<u32> {
     let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
     // `comm` may contain spaces/parentheses: only fields after the LAST ')' are
@@ -51,6 +54,7 @@ fn parent_pid_of(pid: u32) -> Option<u32> {
     fields.next()?.parse::<u32>().ok()
 }
 
+#[cfg(any(unix, test))]
 fn ancestor_is_holder(
     holders: &[u32],
     current_pid: u32,
@@ -125,9 +129,9 @@ mod tests {
                      3: FLOCK  ADVISORY  WRITE 77 08:02:1234567 0 EOF\n\
                      4: FLOCK  ADVISORY  READ 55 08:01:1234567 0 EOF\n\
                      5: POSIX  ADVISORY  WRITE 66 08:01:1234567 0 EOF\n";
-        assert_eq!(flock_holders(locks, 8, 1, 1234567), vec![1234]);
-        assert_eq!(flock_holders(locks, 8, 2, 1234567), vec![77]);
-        assert!(flock_holders(locks, 8, 1, 42).is_empty());
+        assert_eq!(flock_holders(locks, 8, 1, 1_234_567), vec![1234]);
+        assert_eq!(flock_holders(locks, 8, 2, 1_234_567), vec![77]);
+        assert_eq!(flock_holders(locks, 8, 1, 42), Vec::<u32>::new());
     }
 
     #[test]

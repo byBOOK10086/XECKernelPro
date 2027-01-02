@@ -61,6 +61,15 @@ CASES = {
         ("kernel/feature/selinux_hide.c", "ksu_context_has_hidden_type"),
         ("kernel/feature/selinux_hide.c", "ksu_buffer_has_hidden_context"),
     ],
+    "selinux_write_op": [
+        ("kernel/feature/selinux_hide.c", "hide_patch_write_op"),
+        ("kernel/feature/selinux_hide.c", "hide_restore_write_op"),
+    ],
+    "selinux_stock_oracle": [
+        ("kernel/feature/selinux_hide.c", "ksu_stock_parse_context"),
+        ("kernel/feature/selinux_hide.c", "ksu_stock_map_class"),
+        ("kernel/feature/selinux_hide.c", "ksu_scrub_tracer_pid"),
+    ],
     "avc_spoof": [
         ("kernel/feature/avc_spoof.c", "avc_sid_is_ours"),
         ("kernel/feature/avc_spoof.c", "avc_spoof_sid"),
@@ -121,6 +130,25 @@ def assert_exec_policy_constants() -> None:
     source = (ROOT / "kernel/policy/exec_policy.c").read_text(encoding="utf-8")
     shell = re.search(r'#define\s+EXEC_POLICY_DEFAULT_SHELL\s+"([^"]+)"', source)
     assert shell and shell.group(1) == "/system/bin/sh", "EXEC_POLICY_DEFAULT_SHELL drifted"
+
+
+def assert_rezygisk_sepolicy_rules() -> None:
+    source = (ROOT / "userspace/ksud/src/kmi_modules.rs").read_text(encoding="utf-8")
+    block = re.search(
+        r'const REZYGISK_EXTRA_POLICY: &str = r"(.*?)";\n',
+        source,
+        re.DOTALL,
+    )
+    assert block, "ReZygisk supplemental policy block is missing"
+    rules = block.group(1)
+    assert "allow zygote adb_data_file dir search" in rules
+    assert "allow zygote system_file dir search" in rules
+    assert "allow zygote system_lib_file dir search" in rules
+    assert "allow zygote zygote process { execmem ptrace }" in rules
+    assert "zygote self" not in rules
+    assert not any(
+        "sock_file" in line and "connectto" in line for line in rules.splitlines()
+    ), "connectto is a unix socket permission, not a sock_file permission"
 
 
 def assert_sucompat_failure_wiring() -> None:
@@ -269,7 +297,9 @@ def assert_exec_policy_and_su_env_hardening() -> None:
         set_end = source.index("fun get(", set_start)
         body = source[set_start:set_end]
         assert "if (!push(" in body, f"{name}.set must push to the kernel first"
-        assert body.index("if (!push(") < body.index("prefs(context).edit()"), (
+        persist = re.search(r"prefs\(context\)\.edit(?:\s*\{|\()", body)
+        assert persist is not None, f"{name}.set must persist through SharedPreferences"
+        assert body.index("if (!push(") < persist.start(), (
             f"{name}.set must only persist prefs after the kernel accepted the push"
         )
 

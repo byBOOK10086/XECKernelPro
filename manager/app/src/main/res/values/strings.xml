@@ -2,9 +2,12 @@
 <resources xmlns:tools="http://schemas.android.com/tools">
     <string name="home">Home</string>
     <string name="home_not_installed">Not installed</string>
-    <string name="home_hero_external_status">ROOT READY · EXTERNAL KERNEL</string>
-    <string name="home_hero_external_title">Kernel running · external KernelSU</string>
-    <string name="home_hero_external_subtitle">This kernel runs someone else\'s KernelSU build, so it does not treat this app as its manager. Root works, but kernel-level features such as SUSFS and TEE need our own kernel.</string>
+    <string name="home_hero_external_status">EXTERNAL ROOT · NOT XECKERNEL</string>
+    <string name="home_hero_external_title">External kernel · not XECKernel</string>
+    <string name="home_hero_external_subtitle">This device runs an external KernelSU build. XEC driver and built-in features are not active. Tap to flash XECKernel.</string>
+    <string name="home_hero_external_root_title">External root active</string>
+    <string name="home_hero_external_root_status">EXTERNAL ROOT · NOT XECKERNEL</string>
+    <string name="home_hero_external_root_subtitle">Root comes from another kernel or manager right now. XEC driver features are not active. Tap to flash XECKernel.</string>
     <string name="home_click_to_install">Tap to install</string>
     <string name="home_working">Working</string>
     <string name="home_working_version">Version: %s</string>
@@ -75,7 +78,7 @@
     <string name="hide_pack_step_modules">Flashing bundled modules (HMA / Oh My Keymint / Violet / LSPosed / SUSFS / brick-rescue)…</string>
     <string name="hide_pack_step_apks">Installing bundled apps…</string>
     <string name="hide_pack_step_tricky">Copying keybox.xml / security_patch.txt / target.txt to /data/adb/tricky_store/…</string>
-    <string name="hide_pack_done">All done. The device will reboot in %1$d seconds…</string>
+    <string name="hide_pack_done" tools:ignore="PluralsCandidate">All done. The device will reboot in %1$d seconds…</string>
     <string name="hide_pack_done_now">Rebooting now…</string>
     <string name="hide_pack_failed">Failed at: %1$s
 Aborted — the device was NOT rebooted.</string>
@@ -340,7 +343,7 @@ XEC Project Team
     <string name="undo">Undo</string>
     <string name="module_undo_uninstall_success">Successfully canceled uninstall of %s</string>
     <string name="module_undo_uninstall_failed">Failed to undo uninstall: %s</string>
-    <string name="group_contains_apps">Contains %d apps</string>
+    <string name="group_contains_apps" tools:ignore="PluralsCandidate">Contains %d apps</string>
     <string name="settings_ui_mode">Interface style</string>
     <string name="settings_ui_mode_summary">nova is experimental: only Home, Settings and the bottom dock use the new layer. SuperUser, Modules and all secondary pages stay on MiuiX.</string>
     <string name="settings_miuix" translatable="false">MiuiX</string>
@@ -362,7 +365,7 @@ XEC Project Team
     <string name="keybox_web_logs">Recent log</string>
     <string name="keybox_web_refresh">Refresh</string>
     <string name="keybox_web_failed">Request failed</string>
-    <string name="keybox_web_updated">Issued and written. Valid until %1$s (%2$d keys).</string>
+    <string name="keybox_web_updated" tools:ignore="PluralsCandidate">Issued and written. Valid until %1$s (%2$d keys).</string>
     <string name="keybox_web_latest">Already the latest keybox; nothing to change.</string>
     <string name="keybox_web_no_candidate">No usable keybox on the cloud (network unreachable or validation failed).</string>
     <string name="keybox_web_failed_ta">TA enhancement component was not found; the keybox was not written.</string>
@@ -452,6 +455,15 @@ XEC Project Team
     <string name="settings_tee_engine">Built-in TEE/TS engine</string>
     <string name="settings_tee_engine_summary">Emulates the key attestation chain in keystore2. Turning it off only drops the emulation - root, modules and hiding keep working. OMK stops immediately without rebooting and will not start on the next boot.</string>
     <string name="settings_tee_engine_failed">Could not change the built-in TEE/TS engine switch</string>
+    <string name="settings_tee_engine_failed_lock">TEE engine switch failed while waiting for another engine operation to finish</string>
+    <string name="settings_tee_engine_failed_guard">TEE engine switch failed while recording the off state</string>
+    <string name="settings_tee_engine_failed_stop">TEE engine switch failed while stopping OMK/TA processes</string>
+    <string name="settings_tee_engine_failed_external">TEE engine switch failed while suppressing external engine modules</string>
+    <string name="settings_tee_engine_failed_runtime">TEE engine switch failed while staging runtime files</string>
+    <string name="settings_tee_engine_failed_keystore">TEE engine switch failed while restarting keystore2</string>
+    <string name="settings_tee_engine_failed_trees">TEE engine switch failed while staging bundled engine trees</string>
+    <string name="settings_tee_engine_failed_rollback">TEE engine switch failed and rollback was incomplete; check the engine diagnostics</string>
+    <string name="settings_tee_engine_failed_timeout">TEE engine switch timed out; the previous state was kept</string>
     <string name="settings_tee_engine_started">TEE engine started</string>
     <string name="settings_tee_engine_stopped">TEE engine stopped</string>
     <string name="settings_tee_diag">TEE diagnostics &amp; repair</string>
@@ -464,6 +476,90 @@ XEC Project Team
     <string name="settings_tee_diag_rkp">Vendor RKP reinstall (current keybox)</string>
     <string name="settings_tee_diag_close">Close</string>
     <string name="settings_tee_diag_repair_failed">Repair incomplete: %1$s</string>
+    <string name="settings_tee_diag_section_engine">Engine &amp; injection</string>
+    <string name="settings_tee_diag_section_keybox">Keybox &amp; OMK</string>
+    <string name="settings_tee_diag_section_route">Routing &amp; boot state</string>
+    <string name="settings_tee_diag_section_external">External engines</string>
+    <string name="settings_tee_diag_section_results">Latest results</string>
+    <string name="settings_tee_diag_engine">Built-in engine</string>
+    <string name="settings_tee_diag_enabled">Enabled</string>
+    <string name="settings_tee_diag_disabled">Disabled</string>
+    <string name="settings_tee_diag_needs_attention">Needs attention</string>
+    <string name="settings_tee_diag_engine_pid">Key engine process</string>
+    <string name="settings_tee_diag_pid">PID %1$d</string>
+    <string name="settings_tee_diag_not_running">Not running</string>
+    <string name="settings_tee_diag_injection">keystore2 injection</string>
+    <string name="settings_tee_diag_injected">Injected</string>
+    <string name="settings_tee_diag_not_injected">Not injected</string>
+    <string name="settings_tee_diag_unknown">Unknown</string>
+    <string name="settings_tee_diag_daemon">Key daemon</string>
+    <string name="settings_tee_diag_daemon_missing">Binary missing</string>
+    <string name="settings_tee_diag_keybox">Keybox</string>
+    <string name="settings_tee_diag_keybox_present">Installed</string>
+    <string name="settings_tee_diag_keybox_missing">Missing</string>
+    <string name="settings_tee_diag_keybox_valid">Valid</string>
+    <string name="settings_tee_diag_keybox_invalid">Check failed</string>
+    <string name="settings_tee_diag_check_result">Check result</string>
+    <string name="settings_tee_diag_days_left" tools:ignore="PluralsCandidate">%1$d days left</string>
+    <plurals name="settings_tee_diag_expired_days">
+        <item quantity="one">Expired %1$d day ago</item>
+        <item quantity="other">Expired %1$d days ago</item>
+    </plurals>
+    <string name="settings_tee_diag_keybox_identity">Device / root type</string>
+    <string name="settings_tee_diag_keybox_revocation">Revocation</string>
+    <string name="settings_tee_diag_omk">OMK consistency</string>
+    <string name="settings_tee_diag_omk_consistent">Consistent</string>
+    <string name="settings_tee_diag_omk_inconsistent">Inconsistent</string>
+    <string name="settings_tee_diag_omk_unknown">Undetermined</string>
+    <string name="settings_tee_diag_omk_detail">live %1$s · carrier %2$s · OMK %3$s</string>
+    <string name="settings_tee_diag_omk_method">Checked by %1$s</string>
+    <string name="settings_tee_diag_detector_route">Detector route</string>
+    <string name="settings_tee_diag_targets">Injection targets</string>
+    <string name="settings_tee_diag_targets_value" tools:ignore="PluralsCandidate">%1$d total · FORGE %2$d · PATCH %3$d · AUTO %4$d</string>
+    <string name="settings_tee_diag_boot_state">Boot state props</string>
+    <string name="settings_tee_diag_rkp_tool">RKP tool</string>
+    <string name="settings_tee_diag_cache_age">Attestation cache</string>
+    <string name="settings_tee_diag_cache_ms">%1$d ms</string>
+    <string name="settings_tee_diag_errors">Probe errors</string>
+    <string name="settings_tee_diag_log">Engine log</string>
+    <string name="settings_tee_diag_log_show">View</string>
+    <string name="settings_tee_diag_log_hide">Hide</string>
+    <string name="settings_tee_diag_result_ok">OK</string>
+    <string name="settings_tee_diag_result_failed">Failed</string>
+    <string name="settings_tee_diag_attestation_result">Hardware attestation</string>
+    <string name="settings_tee_diag_rkp_result">Vendor RKP reinstall</string>
+    <string name="settings_tee_diag_external_none">No external engines are being suppressed</string>
+    <string name="settings_tee_diag_external_loading">Loading external engine state…</string>
+    <string name="settings_tee_diag_external_restorable">Restorable</string>
+    <string name="settings_tee_diag_external_blocked">Path occupied</string>
+    <string name="settings_tee_diag_external_kind_marker">Suppression marker</string>
+    <string name="settings_tee_diag_external_kind_moved">Moved backup</string>
+    <string name="settings_tee_diag_external_restore">Restore external engines</string>
+    <string name="settings_tee_diag_external_confirm">Restoring only lifts the built-in engine suppression of third-party modules. It does not turn off the built-in engine. If both are enabled, the built-in engine still takes priority.</string>
+    <string name="settings_tee_diag_external_confirm_action">Restore now</string>
+    <string name="settings_tee_diag_cancel">Cancel</string>
+    <string name="settings_tee_diag_external_busy">Restoring external engines…</string>
+    <string name="settings_tee_diag_external_done_all" tools:ignore="PluralsCandidate">Restored %1$d item(s)</string>
+    <string name="settings_tee_diag_external_done_partial" tools:ignore="PluralsCandidate">Partially restored: %1$d restored, %2$d not restored</string>
+    <string name="settings_tee_diag_external_done_none" tools:ignore="PluralsCandidate">Restore incomplete: %1$d item(s) not restored</string>
+    <string name="settings_tee_diag_external_outcome_restored">Restored</string>
+    <string name="settings_tee_diag_external_outcome_conflict">Conflict</string>
+    <string name="settings_tee_diag_external_outcome_failed">Failed</string>
+    <string name="settings_tee_diag_external_reason_target_exists">The original module path is occupied; nothing was overwritten.</string>
+    <string name="settings_tee_diag_external_reason_marker_missing">The suppression marker is gone; nothing was changed.</string>
+    <string name="settings_tee_diag_external_reason_backup_missing">The backup is missing; nothing was restored.</string>
+    <string name="settings_tee_diag_external_reason_moved_back">Original module restored from backup.</string>
+    <string name="settings_tee_diag_external_reason_disable_removed">Suppression marker and generated disable file removed.</string>
+    <string name="settings_tee_diag_external_reason_disable_kept">Suppression marker removed; the custom disable file was kept.</string>
+    <string name="settings_tee_diag_external_reason_no_disable">Suppression marker removed; no disable file was present.</string>
+    <string name="settings_tee_diag_external_reason_io_error">Read or write failed.</string>
+    <string name="settings_tee_diag_external_reason_incomplete">The suppression record is incomplete.</string>
+    <string name="settings_tee_diag_reason_detail">%1$s · %2$s</string>
+    <string name="settings_tee_diag_error_timeout">The command timed out.</string>
+    <string name="settings_tee_diag_error_command">The command failed.</string>
+    <string name="settings_tee_diag_error_malformed">The command returned an unreadable response.</string>
+    <string name="settings_tee_diag_error_inconsistent">The restore report is inconsistent and was rejected.</string>
+    <string name="settings_tee_diag_error_detail">%1$s (%2$s)</string>
     <string name="settings_susfs">Built-in SUSFS</string>
     <string name="settings_susfs_summary">Controls built-in SUSFS rules and bundled module loading. Changes immediately reboot the device. This does not remove SUSFS code compiled into the kernel or control third-party modules.</string>
     <string name="settings_reboot_failed">Setting saved, but automatic reboot failed. Restart the device to apply it.</string>
@@ -500,7 +596,7 @@ XEC Project Team
     <string name="remote_hub_auth_title_login">Sign in to XEC Module Repo</string>
     <string name="remote_hub_auth_title_register">Create an XEC Module Repo account</string>
     <string name="remote_hub_note">Remote modules carry risk. Your account records distribution and usage (username, time, IP). Signing up means you acknowledge and accept this.</string>
-    <string name="remote_hub_username">Username (2-32 chars)</string>
+    <string name="remote_hub_username">Username (2–32 chars)</string>
     <string name="remote_hub_password">Password (at least 6 chars)</string>
     <string name="remote_hub_submit_login">Sign in</string>
     <string name="remote_hub_submit_register">Sign up &amp; sign in</string>
@@ -513,14 +609,14 @@ XEC Project Team
     <string name="remote_hub_expire_days">Valid for (days, 0 = forever)</string>
     <string name="remote_hub_generate">Generate code</string>
     <string name="remote_hub_code_label">Code (send to receiver)</string>
-    <string name="remote_hub_bad_uses">Max uses must be 1-9999</string>
-    <string name="remote_hub_bad_days">Validity must be 0-3650 days</string>
-    <string name="remote_upload_done">Uploaded %1$d file(s) — unsigned; the receiver can only save them to Downloads. Set uses, then tap \"Generate code\".</string>
+    <string name="remote_hub_bad_uses">Max uses must be 1–9999</string>
+    <string name="remote_hub_bad_days">Validity must be 0–3650 days</string>
+    <string name="remote_upload_done" tools:ignore="PluralsCandidate">Uploaded %1$d file(s) — unsigned; the receiver can only save them to Downloads. Set uses, then tap \"Generate code\".</string>
     <string name="remote_recv_hint">Paste the short code from the sender (starts with XEC-, sign-in required); legacy codes and raw links still work. Only links carrying the XEC release signature are flashed automatically; unsigned links are verified for SHA-256 and saved to Download/XECKernelRemote for manual install in the Modules page.</string>
     <string name="remote_recv_link_placeholder">Paste share code or direct link</string>
     <string name="remote_recv_start">Flash now</string>
     <string name="remote_recv_running">Working, please keep the screen on…</string>
-    <string name="remote_recv_done">%1$d module(s) flashed. Reboot to apply.</string>
+    <string name="remote_recv_done" tools:ignore="PluralsCandidate">%1$d module(s) flashed. Reboot to apply.</string>
     <string name="remote_recv_failed">Failed at: %1$s
 See the log below for details.</string>
     <string name="remote_recv_back">Go back</string>
@@ -542,7 +638,7 @@ See the log below for details.</string>
     <string name="remote_hub_logged_out">Signed out</string>
     <string name="remote_hub_expired">Your sign-in expired, please sign in again</string>
     <string name="remote_upload_oversize">%1$s is larger than 500 MB, the receiver cannot download it.</string>
-    <string name="remote_upload_partial">Uploaded %1$d file(s); failed: %2$s</string>
+    <string name="remote_upload_partial" tools:ignore="PluralsCandidate">Uploaded %1$d file(s); failed: %2$s</string>
     <string name="remote_submit_index">Submit to the module index</string>
     <string name="remote_submit_index_note">Uploaded files only have a direct link. Submit them once with the GitHub form to list them in the module repo, otherwise the receiver needs the code or link.</string>
     <!-- 自定义背景：本机私有目录里的浅/深两档壁纸，作为全应用液态玻璃的折射源。 -->
@@ -603,7 +699,6 @@ See the log below for details.</string>
     <string name="terminal_execute">Execute</string>
     <string name="terminal_delete">Delete</string>
     <string name="terminal_permissions">Permissions</string>
-    <string name="terminal_copy_path">Copy path</string>
     <string name="terminal_perm_owner">Owner</string>
     <string name="terminal_perm_group">Group</string>
     <string name="terminal_perm_others">Others</string>
@@ -614,8 +709,8 @@ See the log below for details.</string>
 
     <!-- Dynamic island -->
     <string name="island_not_working">Not working</string>
-    <string name="island_granted">%1$d granted</string>
-    <string name="island_modules_count">%1$d modules (%2$d on)</string>
+    <string name="island_granted" tools:ignore="PluralsCandidate">%1$d granted</string>
+    <string name="island_modules_count" tools:ignore="PluralsCandidate">%1$d modules (%2$d on)</string>
 
     <string name="terminal_tab_console">Console</string>
     <string name="terminal_tab_files">Files</string>
@@ -629,10 +724,10 @@ See the log below for details.</string>
     <string name="terminal_fm_ok">OK</string>
     <string name="terminal_fm_loading">Reading…</string>
     <string name="terminal_fm_search_empty">No match</string>
-    <string name="terminal_fm_search_results">%1$d hit(s)</string>
+    <string name="terminal_fm_search_results" tools:ignore="PluralsCandidate">%1$d hit(s)</string>
     <string name="terminal_fm_close">Close</string>
-    <string name="terminal_fm_count">%1$d items</string>
-    <string name="terminal_fm_selected">%1$d selected</string>
+    <string name="terminal_fm_count" tools:ignore="PluralsCandidate">%1$d items</string>
+    <string name="terminal_fm_selected" tools:ignore="PluralsCandidate">%1$d selected</string>
     <string name="terminal_fm_select_all">Select all</string>
     <string name="terminal_fm_clear_selection">Clear selection</string>
     <string name="terminal_fm_copy">Copy</string>
@@ -643,7 +738,6 @@ See the log below for details.</string>
     <string name="terminal_fm_new_file">New file</string>
     <string name="terminal_fm_rename">Rename</string>
     <string name="terminal_fm_delete">Delete</string>
-    <string name="terminal_fm_delete_confirm">Delete %1$d item(s)? This cannot be undone.</string>
     <string name="terminal_fm_perms">Permissions</string>
     <string name="terminal_fm_properties">Properties</string>
     <string name="terminal_fm_share">Share</string>
@@ -656,7 +750,6 @@ See the log below for details.</string>
     <string name="terminal_fm_install">Install</string>
     <string name="terminal_fm_installed">Installed</string>
     <string name="terminal_fm_extract">Extract here</string>
-    <string name="terminal_fm_copy_path">Copy path</string>
     <string name="terminal_fm_home">Root</string>
     <string name="terminal_fm_bookmark">Pin folder</string>
     <string name="terminal_fm_open_terminal">Terminal here</string>
@@ -670,7 +763,6 @@ See the log below for details.</string>
     <string name="terminal_fm_hidden_off">Hidden off</string>
     <string name="terminal_fm_recursive">Recursive</string>
     <string name="terminal_fm_apply">Apply</string>
-    <string name="terminal_fm_path">Path</string>
     <string name="terminal_fm_type">Type</string>
     <string name="terminal_fm_type_dir">Folder</string>
     <string name="terminal_fm_type_file">File</string>
@@ -717,7 +809,7 @@ See the log below for details.</string>
     <string name="magisk_su_zygisk">Zygisk</string>
     <string name="magisk_su_zygisk_summary">Loaded by magiskd at boot: takes effect after a reboot.</string>
     <string name="magisk_su_denylist">Enforce DenyList</string>
-    <string name="magisk_su_denylist_count">%1$d app(s) on the DenyList; configure the list itself in the Magisk app.</string>
+    <string name="magisk_su_denylist_count" tools:ignore="PluralsCandidate">%1$d app(s) on the DenyList; configure the list itself in the Magisk app.</string>
     <string name="magisk_su_policies">Apps that asked for root</string>
     <string name="magisk_su_sync_note">Same table as the Magisk app: changes here are visible there at once, and grants or revocations made in Magisk show up here.</string>
     <string name="magisk_su_empty">No app has asked for root yet. A request shows up here right after an app calls su.</string>
@@ -867,13 +959,12 @@ See the log below for details.</string>
 
     <!-- XEC Score / Liquid Home -->
     <string name="xec_score_title" tools:ignore="MissingTranslation">XEC SCORE · DEVICE HEALTH</string>
-    <string name="xec_score_guard" tools:ignore="MissingTranslation">Guarding for %1$d days</string>
     <string name="xec_score_share" tools:ignore="MissingTranslation">Share device card</string>
     <string name="xec_score_share_chooser" tools:ignore="MissingTranslation">Share XEC device card</string>
     <string name="xec_score_out_of" tools:ignore="MissingTranslation">of 100</string>
     <string name="xec_score_rank" tools:ignore="MissingTranslation">%1$s grade</string>
     <string name="xec_score_rank_label" tools:ignore="MissingTranslation">Grade %1$s</string>
-    <string name="xec_score_passed" tools:ignore="MissingTranslation">%1$d/%2$d checks</string>
+    <string name="xec_score_passed" tools:ignore="MissingTranslation,PluralsCandidate">%1$d/%2$d checks</string>
     <string name="xec_score_healthy" tools:ignore="MissingTranslation">All critical protections are online.</string>
     <string name="xec_score_attention" tools:ignore="MissingTranslation">Some checks need attention. Open Detect for details.</string>
     <string name="xec_score_check_root" tools:ignore="MissingTranslation">Root</string>
@@ -889,7 +980,7 @@ See the log below for details.</string>
     <string name="xec_score_check_mode" tools:ignore="MissingTranslation">Normal mode</string>
     <string name="xec_share_score_title" tools:ignore="MissingTranslation">XEC SCORE</string>
     <string name="xec_share_rank" tools:ignore="MissingTranslation">Security grade</string>
-    <string name="xec_share_passed" tools:ignore="MissingTranslation">%1$d/%2$d checks passed</string>
+    <string name="xec_share_passed" tools:ignore="MissingTranslation,PluralsCandidate">%1$d/%2$d checks passed</string>
     <string name="xec_share_generated" tools:ignore="MissingTranslation">Generated %1$s</string>
     <string name="xec_share_device" tools:ignore="MissingTranslation">DEVICE</string>
     <string name="xec_share_not_available" tools:ignore="MissingTranslation">not detected</string>
@@ -912,7 +1003,9 @@ See the log below for details.</string>
     <string name="xec_widget_description" tools:ignore="MissingTranslation">Live XEC device health score with a one-tap hide shortcut.</string>
     <string name="xec_widget_summary_empty" tools:ignore="MissingTranslation">Open the manager to sync</string>
     <string name="xec_widget_detail_empty" tools:ignore="MissingTranslation">Not synced yet</string>
-    <string name="xec_widget_detail" tools:ignore="MissingTranslation">%1$s · %2$d/%3$d checks</string>
+    <string name="xec_widget_score_empty" translatable="false">—</string>
+    <string name="xec_widget_score_max" translatable="false">/100</string>
+    <string name="xec_widget_detail" tools:ignore="MissingTranslation,PluralsCandidate">%1$s · %2$d/%3$d checks</string>
     <string name="xec_widget_hide" tools:ignore="MissingTranslation">One-tap hide</string>
     <string name="xec_widget_status_s" tools:ignore="MissingTranslation">Protected</string>
     <string name="xec_widget_status_a" tools:ignore="MissingTranslation">Healthy</string>
@@ -972,6 +1065,22 @@ See the log below for details.</string>
     <string name="hma_oss_update_pending">Installation or update pending reboot</string>
     <string name="hma_oss_remove_pending">Removal pending reboot</string>
     <string name="hma_oss_app_open_failed">HMA-OSS could not be opened</string>
+    <string name="zygisk_runtime_title">Zygisk runtime</string>
+    <string name="zygisk_runtime_active">Fully active</string>
+    <string name="zygisk_runtime_inactive">Not active</string>
+    <string name="zygisk_runtime_yielded">Yielded to another Zygisk loader</string>
+    <string name="zygisk_runtime_details">Monitor: %1$s · Daemon: %2$s · Zygote: %3$s</string>
+    <string name="zygisk_comp_ok">Active</string>
+    <string name="zygisk_comp_bad">Inactive</string>
+    <string name="zygisk_loaded_modules">Serving modules</string>
+    <string name="zygisk_none_loaded">None reported yet</string>
+    <string name="zygisk_ensure_now">Check and repair Zygisk now</string>
+    <string name="zygisk_ensure_summary">Idempotently checks monitor, daemon and zygote injection; a healthy runtime is left untouched.</string>
+    <string name="zygisk_switch_rezygisk">Activate ReZygisk module now</string>
+    <string name="zygisk_switch_rezygisk_summary">Restarts zygote cleanly to hand injection to ReZygisk. Running apps will be closed.</string>
+    <string name="zygisk_action_running">Working…</string>
+    <string name="zygisk_action_ok">Zygisk is fully active</string>
+    <string name="zygisk_action_failed">Operation failed; please check the Zygisk status</string>
     <!-- Mode badge (root mode display): keyword is system-generated, only prefix/suffix/image/font/color are editable -->
     <string name="mode_badge_section_title">Mode badge (root mode display)</string>
     <string name="mode_badge_section_hint">The LKM / GKI keyword itself is generated by the system and cannot be changed; customize the words around it, its background image and font, e.g. \"Ultra GKI Setup\"</string>
@@ -1032,7 +1141,7 @@ See the log below for details.</string>
     <string name="store_empty_catalog_hint">The index loaded, but it has no themes yet.</string>
     <string name="store_retry">Try again</string>
     <string name="store_updated_at">Updated %1$s</string>
-    <string name="store_result_count">%1$d themes</string>
+    <string name="store_result_count" tools:ignore="PluralsCandidate">%1$d themes</string>
     <string name="store_error_no_network">No network connection</string>
     <string name="store_error_unreachable">All mirrors are unreachable</string>
     <string name="store_error_parse">The index cannot be parsed</string>
@@ -1112,13 +1221,13 @@ See the log below for details.</string>
     <string name="store_current_theme">Current theme</string>
     <string name="store_current_theme_none">System default</string>
     <string name="store_current_theme_hint">Install a theme from the store and it shows up here.</string>
-    <string name="store_installed_count">%1$d installed</string>
+    <string name="store_installed_count" tools:ignore="PluralsCandidate">%1$d installed</string>
     <string name="store_library_empty_installed">No store themes installed</string>
     <string name="store_library_empty_installed_hint">Themes you install from the store show up here.</string>
     <string name="store_action_update">Update</string>
     <string name="store_stat_downloads">Downloads</string>
     <string name="store_stat_rating">Rating</string>
-    <string name="store_rating_count">%1$d ratings</string>
+    <string name="store_rating_count" tools:ignore="PluralsCandidate">%1$d ratings</string>
     <string name="flash_boot_txn_clear">Clear stuck boot transaction</string>
     <string name="flash_boot_txn_cleared">Boot transaction cleared</string>
     <string name="flash_boot_txn_clear_failed">Failed to clear the boot transaction</string>
@@ -1133,16 +1242,16 @@ See the log below for details.</string>
     <string name="ext_modules_tee_summary">Installs the TEE engine module used by the kernel module for key handling. Built and distributed together with the manager.</string>
     <string name="ext_modules_ta_title">TA enhancement</string>
     <string name="ext_modules_ta_summary">Installs the trusted-application enhancement module used together with the TEE engine. Built and distributed together with the manager.</string>
-    <string name="ext_modules_zygisk_title">Zygisk (bundled ReZygisk)</string>
-    <string name="ext_modules_zygisk_summary">Bundled ReZygisk is disabled by default: its ptrace monitor and SELinux type are visible to Maple ("Zygisk module is running" / non-system SELinux context). If you need Zygisk (e.g. Vector), create /data/adb/ksu/kmi-modules/.enable-zygisk with root and reboot.</string>
+    <string name="ext_modules_zygisk_title">Zygisk (ReZygisk module)</string>
+    <string name="ext_modules_zygisk_summary">ReZygisk is installed as a standard module in /data/adb/modules and enabled by default, ready to use. Manage or uninstall it on the Modules page (uninstalling does not auto-reinstall it). It yields automatically when another Zygisk framework is installed.</string>
     <string name="ext_modules_source_own">Built and distributed by this project (GPL-3.0)</string>
     <string name="ext_modules_source_third_party">Third-party - AGPL-3.0-or-later - maintained by its authors - not distributed by this app</string>
     <string name="ext_modules_download_and_install">Download and install</string>
     <string name="ext_modules_install_again">Install again</string>
     <string name="ext_modules_open_releases">Open releases page</string>
-    <string name="ext_modules_checking_root">Checking root access...</string>
-    <string name="ext_modules_downloading">Downloading... %1$d%%</string>
-    <string name="ext_modules_installing">Installing...</string>
+    <string name="ext_modules_checking_root">Checking root access…</string>
+    <string name="ext_modules_downloading">Downloading… %1$d%%</string>
+    <string name="ext_modules_installing">Installing…</string>
     <string name="ext_modules_download_failed">Download failed. Check your connection and try again.</string>
     <string name="ext_modules_install_failed">Install failed.</string>
     <string name="ext_modules_install_failed_detail">Install failed: %1$s</string>
@@ -1202,8 +1311,8 @@ See the log below for details.</string>
     <string name="detect_checks">Checks</string>
     <string name="detect_all_ok">All checks passed</string>
     <string name="detect_some_failed">Some checks did not pass</string>
-    <string name="detect_detail">%1$d of %2$d passed · rank %3$s</string>
-    <string name="detect_item_weight">%1$d of %2$d points</string>
+    <string name="detect_detail" tools:ignore="PluralsCandidate">%1$d of %2$d passed · rank %3$s</string>
+    <string name="detect_item_weight" tools:ignore="PluralsCandidate">%1$d of %2$d points</string>
     <string name="detect_tag_pass">Pass</string>
     <string name="detect_tag_fail">Fail</string>
 
@@ -1263,7 +1372,7 @@ See the log below for details.</string>
     <string name="theme_editor_badge_blur">Image blur</string>
     <string name="theme_editor_text_title">Interface text</string>
     <string name="theme_editor_text_hint">Replace app labels and buttons. Device values, system dialogs and module WebUI content keep their original text.</string>
-    <string name="theme_editor_text_edit">Edit text (%1$d changed)</string>
+    <string name="theme_editor_text_edit" tools:ignore="PluralsCandidate">Edit text (%1$d changed)</string>
     <string name="theme_editor_text_search">Search text or name</string>
     <string name="theme_editor_text_reset">Reset</string>
     <string name="theme_editor_text_reset_all">Reset all text</string>
@@ -1324,4 +1433,5 @@ See the log below for details.</string>
     <!-- M-4: update channel integrity (show the release digest; the APK must match it). -->
     <string name="home_update_sha256">SHA-256: %1$s\n\nVerify the downloaded APK matches this digest before installing.</string>
     <string name="home_update_sha256_missing">This update source did not publish a SHA-256 digest; verify the APK from the official release page before installing.</string>
+    <string name="webview_renderer_exited">The page renderer exited unexpectedly. The page was closed safely.</string>
 </resources>

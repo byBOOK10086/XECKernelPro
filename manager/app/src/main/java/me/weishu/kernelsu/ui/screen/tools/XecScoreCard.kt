@@ -73,7 +73,7 @@ fun XecScoreCard(
             ) {
                 Text(
                     text = result.total.toString(),
-                    fontSize = 32.sp,
+                    fontSize = Xc.type.statHero,
                     lineHeight = 38.sp,
                     fontWeight = FontWeight.Bold,
                     color = Xc.colors.text,
@@ -82,7 +82,7 @@ fun XecScoreCard(
                 Spacer(Modifier.width(6.dp))
                 Text(
                     text = "/ ${result.max}",
-                    fontSize = 15.sp,
+                    fontSize = Xc.type.body,
                     fontWeight = FontWeight.SemiBold,
                     color = Xc.colors.textMuted,
                     modifier = Modifier.alignByBaseline(),
@@ -90,7 +90,7 @@ fun XecScoreCard(
             }
             Text(
                 text = stringResource(R.string.xec_score_passed, result.passed, result.items.size),
-                fontSize = 13.sp,
+                fontSize = Xc.type.sub,
                 color = Xc.colors.textSecondary,
                 modifier = Modifier.padding(top = 9.dp),
             )
@@ -166,7 +166,7 @@ private fun RankBadge(rank: String, healthy: Boolean) {
     ) {
         Text(
             text = stringResource(R.string.xec_score_rank, rank),
-            fontSize = 12.sp,
+            fontSize = Xc.type.caption,
             fontWeight = FontWeight.Bold,
             letterSpacing = 0.5.sp,
             color = tint,
@@ -184,13 +184,13 @@ private fun ScoreMetric(label: String, value: String) {
     ) {
         Text(
             text = label,
-            fontSize = 12.sp,
+            fontSize = Xc.type.caption,
             color = Xc.colors.textSecondary,
             modifier = Modifier.weight(1f),
         )
         Text(
             text = value,
-            fontSize = 12.sp,
+            fontSize = Xc.type.caption,
             fontWeight = FontWeight.SemiBold,
             color = Xc.colors.text,
         )

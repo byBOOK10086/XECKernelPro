@@ -62,7 +62,7 @@ fun ThemeFontEditorDialog(
             Text(
                 text = stringResource(R.string.theme_editor_font_custom_selected, state.editor.fontLabel.orEmpty()),
                 color = Xc.colors.accent,
-                fontSize = 12.sp,
+                fontSize = Xc.type.caption,
                 modifier = Modifier.padding(top = 8.dp),
             )
             TextButton(
@@ -73,7 +73,7 @@ fun ThemeFontEditorDialog(
             )
         }
         Spacer(Modifier.height(8.dp))
-        Text(text = stringResource(R.string.theme_editor_font_presets), color = Xc.colors.textSecondary, fontSize = 13.sp)
+        Text(text = stringResource(R.string.theme_editor_font_presets), color = Xc.colors.textSecondary, fontSize = Xc.type.sub)
         LazyColumn(
             modifier = Modifier.fillMaxWidth().heightIn(max = 360.dp).padding(top = 6.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -93,13 +93,14 @@ fun ThemeFontEditorDialog(
                     family = ThemeFonts.familyOf(font),
                     selected = !custom && selectedId == font.id,
                     onClick = { actions.onClearFont(); ThemeFonts.select(font.id) },
+                    modifier = Modifier.animateItem(),
                 )
             }
         }
         Text(
             text = stringResource(R.string.theme_editor_font_preset_note),
             color = Xc.colors.textMuted,
-            fontSize = 11.sp,
+            fontSize = Xc.type.nav,
             modifier = Modifier.padding(top = 8.dp),
         )
         Row(modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
@@ -117,12 +118,13 @@ fun ThemeFontEditorDialog(
 private fun FontChoice(
     name: String,
     preview: String,
-    family: FontFamily? = null,
     selected: Boolean,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    family: FontFamily? = null,
 ) {
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .clip(Xc.shapes.md)
             .background(if (selected) Xc.colors.accentSoft else Xc.colors.surfaceMuted)
@@ -136,12 +138,12 @@ private fun FontChoice(
             tint = if (selected) Xc.colors.accent else Xc.colors.textMuted,
         )
         Column(modifier = Modifier.padding(start = 10.dp)) {
-            Text(text = name, color = Xc.colors.text, fontWeight = FontWeight.Medium, fontSize = 13.sp)
+            Text(text = name, color = Xc.colors.text, fontWeight = FontWeight.Medium, fontSize = Xc.type.sub)
             Text(
                 text = preview,
                 color = Xc.colors.textSecondary,
                 fontFamily = family,
-                fontSize = 16.sp,
+                fontSize = Xc.type.body,
                 modifier = Modifier.padding(top = 3.dp),
             )
         }

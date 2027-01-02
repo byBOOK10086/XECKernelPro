@@ -681,7 +681,7 @@ object TeeDiagnostics {
      * 先 ping api.github.com，再联网查 Google 吊销，国内网络基本全失败；而且
      * `keybox.enabled` 默认关闭，失败时还可能把已有箱子报成成功。现在统一走
      * [KeyboxCloudIssue.issueLatest]，与密钥池「云端签发」、WebUI、刷机后签发同一条
-     * 已验证的写入链（真实 boot gate + 第一方镜像 + 本地校验 + 原子写）。
+     * 已验证的写入链（真实 boot gate + 已配置的 HTTPS 源 + 本地校验 + 原子写）。
      */
     suspend fun refreshKeybox(): Result<String> = withContext(Dispatchers.IO) {
         when (val result = KeyboxCloudIssue.issueLatest(ksuApp, manual = true)) {

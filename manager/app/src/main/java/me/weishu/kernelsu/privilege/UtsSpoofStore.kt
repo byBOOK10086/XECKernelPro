@@ -1,6 +1,7 @@
 package me.weishu.kernelsu.privilege
 
 import android.content.Context
+import androidx.core.content.edit
 import me.weishu.kernelsu.Natives
 
 /**
@@ -31,13 +32,13 @@ object UtsSpoofStore {
         val rel = release.trim().take(MAX_LEN)
         val ver = version.trim().take(MAX_LEN)
         if (!push(uid, rel, ver)) return false
-        val editor = prefs(context).edit()
-        if (rel.isEmpty() && ver.isEmpty()) {
-            editor.remove(uid.toString())
-        } else {
-            editor.putString(uid.toString(), "$rel\n$ver")
+        prefs(context).edit {
+            if (rel.isEmpty() && ver.isEmpty()) {
+                remove(uid.toString())
+            } else {
+                putString(uid.toString(), "$rel\n$ver")
+            }
         }
-        editor.apply()
         return true
     }
 

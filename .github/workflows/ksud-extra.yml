@@ -31,8 +31,16 @@ jobs:
     - name: Prepare LKM files
       if: ${{ inputs.pack_lkm }}
       run: |
-        cp aarch64-android*-lkm/*_kernelsu.ko ./userspace/ksud/bin/aarch64/
-        cp x86_64-android*-lkm/*_kernelsu.ko ./userspace/ksud/bin/x86_64/
+        set -e
+        KMIS="android12-5.10 android13-5.10 android13-5.15 android14-5.15 android14-6.1 android15-6.6 android16-6.12 android17-6.18-kg5 android17-6.18-kg6"
+        for ARCH in aarch64 x86_64; do
+          for KMI in $KMIS; do
+            SRC=$(find "$ARCH-$KMI-lkm" -type f -name '*_kernelsu.ko' | head -n 1)
+            [ -n "$SRC" ] || { echo "::error::missing kernelsu.ko artifact for $ARCH $KMI"; exit 1; }
+            cp -f "$SRC" "./userspace/ksud/bin/$ARCH/${KMI}_kernelsu.ko"
+          done
+        done
+        ls -l ./userspace/ksud/bin/aarch64/*_kernelsu.ko ./userspace/ksud/bin/x86_64/*_kernelsu.ko
     
     - name: Prepare ksuinit
       if: ${{ inputs.pack_ksuinit }}

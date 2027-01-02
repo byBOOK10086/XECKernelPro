@@ -68,7 +68,7 @@
             android:layout_height="wrap_content"
             android:includeFontPadding="false"
             android:letterSpacing="-0.04"
-            android:text="—"
+            android:text="@string/xec_widget_score_empty"
             android:textColor="#FFFFFF"
             android:textSize="44sp"
             android:textStyle="bold" />
@@ -78,14 +78,9 @@
             android:layout_height="wrap_content"
             android:layout_marginStart="4dp"
             android:layout_marginBottom="6dp"
-            android:text="/100"
+            android:text="@string/xec_widget_score_max"
             android:textColor="#94A3B8"
             android:textSize="13sp" />
-
-        <FrameLayout
-            android:layout_width="0dp"
-            android:layout_height="1dp"
-            android:layout_weight="1" />
 
     </LinearLayout>
 

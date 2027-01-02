@@ -58,6 +58,7 @@ import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.max
 import androidx.compose.ui.unit.sp
+import me.weishu.kernelsu.ui.design.token.Xc
 import androidx.compose.ui.zIndex
 import androidx.navigationevent.NavigationEventInfo
 import androidx.navigationevent.compose.NavigationBackHandler
@@ -260,7 +261,7 @@ fun SearchBar(
         singleLine = true,
         textStyle = TextStyle(
             fontWeight = FontWeight.Medium,
-            fontSize = 15.sp,
+            fontSize = Xc.type.body,
             color = colorScheme.onSurface
         ),
         cursorBrush = SolidColor(colorScheme.primary),

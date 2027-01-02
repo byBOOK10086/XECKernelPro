@@ -510,7 +510,7 @@ footer p{margin:4px 0}
     <div><b>__N_REL__</b><span>个正式版本</span></div>
     <div><b>__N_PKGS__</b><span>个 GKI 内核包</span></div>
     <div><b>__N_KMI__</b><span>大 GKI KMI 镜像</span></div>
-    <div><b>8</b><span>个 KMI 的 LKM 支持</span></div>
+    <div><b>9</b><span>份 KMI LKM 构建（8 个 KMI）</span></div>
   </div>
 </div>
 

@@ -1,5 +1,7 @@
 package me.weishu.kernelsu.ui.screen.home
 
+import me.weishu.kernelsu.ui.design.token.Xc
+
 /*
  * 模式牌自定义（root 方式显示）：主页状态卡上 LKM / GKI / KernelPatch 那一行。
  *
@@ -18,6 +20,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
+import androidx.core.content.edit
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableState
@@ -92,17 +95,15 @@ object ModeBadgeStyleStore {
 
     fun save(context: Context, style: ModeBadgeStyle) {
         val v = style.normalized()
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-            .putString("prefix", v.prefix)
-            .putString("suffix", v.suffix)
-            .putString("bg", v.bgUri)
-            .putString("font", v.fontPath)
-            .putFloat("dim", v.dim)
-            .putFloat("blur", v.blur)
-            .apply {
-                if (v.textColor == null) remove("textColor") else putInt("textColor", v.textColor)
-            }
-            .apply()
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit {
+            putString("prefix", v.prefix)
+            putString("suffix", v.suffix)
+            putString("bg", v.bgUri)
+            putString("font", v.fontPath)
+            putFloat("dim", v.dim)
+            putFloat("blur", v.blur)
+            if (v.textColor == null) remove("textColor") else putInt("textColor", v.textColor)
+        }
     }
 
     /** 自定义字体落盘（选完字体立刻复制，之后不再依赖 content uri）。 */
@@ -188,7 +189,7 @@ fun ModeBadge(
         }
         Text(
             text = "${style.prefix}$keyword${style.suffix}",
-            fontSize = 15.sp,
+            fontSize = Xc.type.body,
             fontWeight = FontWeight.Medium,
             fontFamily = font,
             color = color ?: Color.Unspecified,

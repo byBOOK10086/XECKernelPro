@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools">
     <string name="susfs_manager_title">SUSFS manager</string>
     <string name="susfs_open_summary">Kernel-level hiding, spoofing and log switches</string>
     <string name="susfs_section_kernel">Kernel</string>
@@ -28,7 +28,7 @@
     <string name="susfs_opt_cleanup_residue">Clean up mount residue</string>
     <string name="susfs_opt_enable_log">Kernel log for SUSFS</string>
     <string name="susfs_opt_avc_log_spoofing">Spoof AVC log</string>
-    <string name="susfs_list_count">%1$d entries</string>
+    <string name="susfs_list_count" tools:ignore="PluralsCandidate">%1$d entries</string>
     <string name="susfs_empty_list">No entries yet</string>
     <string name="susfs_default_value">default</string>
     <string name="susfs_loading">Reading…</string>

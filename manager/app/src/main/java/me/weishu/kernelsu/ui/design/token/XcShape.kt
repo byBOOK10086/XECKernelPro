@@ -8,28 +8,30 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 /**
- * XEC · 形状令牌（MIUI 8 设计逻辑）。
+ * XEC · 形状令牌。
  *
  * 硬性约束：**所有矩形表面都必须取这里的值**。
  *
- * 与上一版（HyperOS 风格 8/12/16/22/28/32）的区别是全局压平：
- * MIUI 8 的容器是"白色分组面板 + 1px 分隔线"，圆角只用来削掉直角，
- * 不用来塑形。所以最大一档也只有 6dp，卡片只要 4dp。
- * 唯一的例外是 [pill]：开关、分段控件这类控件在 MIUI 8 里本来就是胶囊形。
+ * 数值真源是 [XcRadius]（与 [XcShapesDefault] 同源）：
+ * `xs=4dp / sm=8dp / md=12dp / lg=16dp / xl=20dp / bar=12dp`，另有 card=17dp、
+ * banner=14dp、iconBox=11dp、field=13dp、pill=20dp 等语义档位；
+ * [XcShapes.pill] 仍是真正的胶囊半径 999dp。
+ * 语义分工：xs 标签/徽标，sm 列表项内嵌块/输入框/缩略图，md 卡片/分组容器，
+ * lg 大卡片/面板/底部弹层，xl 对话框/悬浮面板，bar 顶栏/导航栏/悬浮栏。
  */
 @Immutable
 data class XcShapes(
-    /** 2dp：标签、徽标、小药丸。 */
+    /** 4dp：标签、徽标、小药丸。 */
     val xs: Shape,
-    /** 3dp：列表项内嵌块、输入框、缩略图。 */
+    /** 8dp：列表项内嵌块、输入框、缩略图。 */
     val sm: Shape,
-    /** 4dp：卡片、分组容器（改动这一个值就覆盖全站卡片）。 */
+    /** 12dp：卡片、分组容器（改动这一个值就覆盖全站卡片）。 */
     val md: Shape,
-    /** 5dp：大卡片、面板、底部弹层内容。 */
+    /** 16dp：大卡片、面板、底部弹层内容。 */
     val lg: Shape,
-    /** 6dp：对话框、悬浮面板。 */
+    /** 20dp：对话框、悬浮面板。 */
     val xl: Shape,
-    /** 4dp：顶栏 / 导航栏 / 悬浮栏（MIUI 8 的栏是方角）。 */
+    /** 12dp：顶栏 / 导航栏 / 悬浮栏。 */
     val bar: Shape,
     /** 999dp：开关、分段控件这类真正的胶囊控件。 */
     val pill: Shape,

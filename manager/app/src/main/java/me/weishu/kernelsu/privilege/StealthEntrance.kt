@@ -6,6 +6,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Process
 import android.util.Log
+import me.weishu.kernelsu.core.editAndCommit
 import me.weishu.kernelsu.ui.util.getKsuDaemonPath
 import me.weishu.kernelsu.ui.util.getRootShell
 
@@ -58,8 +59,12 @@ object StealthEntrance {
         override fun setLauncher(name: String, enabled: Boolean) = setEnabled(context, name, enabled)
         override fun launcherEnabled(name: String) = enabled(context, name)
         override fun save(hidden: Boolean, launchers: List<String>) {
-            check(prefs(context).edit().putBoolean(KEY_ACTIVE, hidden)
-                .putString(KEY_LAUNCHERS, launchers.joinToString("\n")).commit()) { "Cannot save recovery state" }
+            check(
+                prefs(context).editAndCommit {
+                    putBoolean(KEY_ACTIVE, hidden)
+                    putString(KEY_LAUNCHERS, launchers.joinToString("\n"))
+                }
+            ) { "Cannot save recovery state" }
         }
         override fun startWatcher(): Boolean {
             val component = stealthComponent(context).flattenToString()

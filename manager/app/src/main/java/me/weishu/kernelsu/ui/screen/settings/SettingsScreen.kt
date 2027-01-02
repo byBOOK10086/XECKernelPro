@@ -91,6 +91,7 @@ fun SettingPager(
         onOpenTeeDiagnostics = viewModel::openTeeDiagnostics,
         onCloseTeeDiagnostics = viewModel::closeTeeDiagnostics,
         onRefreshTeeDiagnostics = viewModel::refreshTeeDiagnostics,
+        onRestoreExternalEngines = viewModel::restoreExternalEngines,
         onRunTeeRepair = viewModel::runTeeRepair,
         onRunTeeAttestation = viewModel::runTeeAttestation,
         onRunTeeRkpRepair = viewModel::runTeeRkpRepair,

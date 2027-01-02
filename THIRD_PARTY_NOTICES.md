@@ -250,6 +250,9 @@ remains separately licensed under its original terms.
 - **ReZygisk v1.0.0**（The PerformanC Organization）和 **HMA-OSS oss-177**
   （frknkrc44）以独立模块 ZIP 原样随 KMI 用户态分发。上游版本、对应源码、
   许可证原文和署名见 [APK 内的第三方声明](manager/app/src/main/assets/kmi-modules/NOTICE.md)。
+- 安装方式为**标准模块**（非内置模块目录）：开机阶段在 `/data/adb/modules/<id>` 运行上游自带 `customize.sh`（经 `installer.sh`，`BOOTMODE=false`）完成原样安装，ReZygisk 默认启用；用户可在模块页启停、升级或卸载，卸载后不自动重装，刷入其他 Zygisk 框架时自动让位。
+- 运行时状态判定、provider 双字段识别、`/proc/<pid>/exe` 进程归属、优雅释放 init 的停机顺序（先 `ctl stop` 等 `TracerPid=0` 再 `ctl exit`）与 `boot-completed` 幂等自愈安全网参考了 **SukiSU Nova**（https://github.com/SukiSU-Ultra/SukiSU-Nova ，GPL-3.0 / 其用户态对应许可证）的 `userspace/ksud/src/builtin_zygisk.rs` 设计思路；本项目仅借鉴其状态与切换机制，按 ReZygisk v1.0.0 的实际接口自行实现并保留标准模块形态，未内置 Nova 的 NyaZygisk 目录或二进制。
+- 许可证兼容性：本项目主体为 AGPL-3.0-or-later（源自旧版 KernelSU 的文件保留 GPL-3.0，依 AGPL-3.0 §13 组合分发）；ReZygisk 上游声明 AGPL-3.0（LICENSE 为 GPLv3、WebUI 为 AGPL-3.0）、HMA-OSS 为 AGPL-3.0，均属于 GPLv3 / AGPLv3 互相兼容范围。分发时保持上游 ZIP 字节不变；安装后仅在 ReZygisk 自身目录的 `sepolicy.rule` 规范化类型名（`ksu` → `xecpro`、剔除不存在的 `magisk`）并幂等追加最小必需的 `zygisk_file` socket 规则、修正 SELinux 标签，不修改上游二进制或源代码。
 
 ## 内嵌检测工具
 

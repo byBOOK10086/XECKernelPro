@@ -62,7 +62,7 @@ fun ThemeTextEditorDialog(
             }
             LazyColumn(Modifier.fillMaxWidth().heightIn(max = 340.dp).padding(top = 8.dp)) {
                 items(filtered, key = { it.key }) { entry ->
-                    Column(Modifier.fillMaxWidth().clickable {
+                    Column(Modifier.animateItem().fillMaxWidth().clickable {
                         selected = entry
                         replacement = spec.textOverrides[entry.key] ?: entry.original
                     }.padding(vertical = 10.dp)) {

@@ -41,6 +41,7 @@ import me.weishu.kernelsu.ui.design.token.XC_SHAPE_TOKENS
 import me.weishu.kernelsu.ui.design.token.Xc
 import me.weishu.kernelsu.ui.design.token.XcBlocks
 import me.weishu.kernelsu.ui.design.token.XcColors
+import me.weishu.kernelsu.ui.design.token.XcFixedPalette
 import me.weishu.kernelsu.ui.design.token.XcNeonColors
 import me.weishu.kernelsu.ui.design.token.xcColorsFor
 import me.weishu.kernelsu.ui.design.token.xcNeonFor
@@ -68,7 +69,7 @@ private const val GLASS_STEP = 0.1f
 
 /** 色板预设：复用设置页那 15 个强调色，再补 3 个改 backdrop/surface 时用得上的中性色。 */
 private val PickerSwatches: List<Color> = keyColorOptions.map { Color(it) } + listOf(
-    Color(0xFFFFFFFF), Color(0xFF161D1F), Color(0xFF000000),
+    XcFixedPalette.swatchWhite, XcFixedPalette.swatchInk, XcFixedPalette.swatchBlack,
 )
 
 /** 取色输入框接受 `#RGB` / `#RRGGBB` / `#AARRGGBB`（`#` 可省）。 */
@@ -306,7 +307,7 @@ private fun EmptyEditorCard(
         ThemeCard(backdrop) {
             Text(
                 text = stringResource(R.string.theme_editor_title),
-                fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = Xc.colors.text,
+                fontSize = Xc.type.body, fontWeight = FontWeight.SemiBold, color = Xc.colors.text,
             )
             MutedText(stringResource(R.string.theme_editor_hint_tokens), Modifier.padding(top = 4.dp))
             TextButton(
@@ -335,7 +336,7 @@ private fun MetaCard(
     ThemeCard(backdrop) {
         Text(
             text = stringResource(R.string.theme_editor_title),
-            fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = Xc.colors.text,
+            fontSize = Xc.type.body, fontWeight = FontWeight.SemiBold, color = Xc.colors.text,
         )
         MetaField(R.string.theme_editor_name, spec.name) { actions.onEditMeta(it, null, null, null, null, null) }
         MetaField(R.string.theme_editor_id, spec.id) { actions.onEditMeta(null, it, null, null, null, null) }
@@ -450,7 +451,7 @@ private fun ColorTokenRow(
     Row(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         SwatchBox(color = effective, size = 26.dp, modifier = Modifier.clickable { onClick() })
         Column(modifier = Modifier.weight(1f).padding(start = 10.dp)) {
-            Text(text = colorTokenLabel(token), fontSize = 13.sp, color = Xc.colors.text)
+            Text(text = colorTokenLabel(token), fontSize = Xc.type.sub, color = Xc.colors.text)
             MutedText(override ?: hexOf(effective))
         }
         // 没改过的令牌没有"复位"可言，灰掉比点了没反应好。
@@ -496,7 +497,7 @@ private fun NeonTokenRow(
     Row(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         SwatchBox(color = effective, size = 26.dp, modifier = Modifier.clickable { onClick() })
         Column(modifier = Modifier.weight(1f).padding(start = 10.dp)) {
-            Text(text = token, fontSize = 13.sp, color = Xc.colors.text)
+            Text(text = token, fontSize = Xc.type.sub, color = Xc.colors.text)
             MutedText(override ?: hexOf(effective))
         }
         TextButton(
@@ -567,8 +568,8 @@ private fun stepGlass(current: Float, direction: Int): Float {
 @Composable
 private fun StepRow(label: String, value: String, onMinus: () -> Unit, onPlus: () -> Unit) {
     Row(modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(text = label, fontSize = 13.sp, color = Xc.colors.text, modifier = Modifier.weight(1f))
-        Text(text = value, fontSize = 13.sp, color = Xc.colors.textSecondary)
+        Text(text = label, fontSize = Xc.type.sub, color = Xc.colors.text, modifier = Modifier.weight(1f))
+        Text(text = value, fontSize = Xc.type.sub, color = Xc.colors.textSecondary)
         TextButton(text = "-", onClick = onMinus)
         TextButton(text = "+", onClick = onPlus)
     }
@@ -628,11 +629,11 @@ private fun NeonCard(
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = stringResource(R.string.theme_editor_neon),
-                    fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = Xc.colors.text,
+                    fontSize = Xc.type.body, fontWeight = FontWeight.SemiBold, color = Xc.colors.text,
                 )
                 MutedText(stringResource(R.string.theme_editor_neon_hint))
             }
-            Text(text = if (expanded) "-" else "+", fontSize = 15.sp, color = Xc.colors.textSecondary)
+            Text(text = if (expanded) "-" else "+", fontSize = Xc.type.body, color = Xc.colors.textSecondary)
         }
         if (expanded) {
             XC_NEON_TOKENS.forEach { token ->
@@ -697,7 +698,7 @@ private fun BackgroundRow(
     val name = (pending ?: saved)?.takeIf { it.isNotEmpty() }
     Row(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(modifier = Modifier.weight(1f)) {
-            Text(text = stringResource(titleRes), fontSize = 13.sp, color = Xc.colors.text)
+            Text(text = stringResource(titleRes), fontSize = Xc.type.sub, color = Xc.colors.text)
             // 只取最后一段：content:// 那条 URI 铺出来会把这一行撑爆。
             MutedText(name?.substringAfterLast('/') ?: stringResource(R.string.theme_editor_bg_none))
         }
@@ -802,7 +803,7 @@ private fun BlockRow(
         Row(verticalAlignment = Alignment.CenterVertically) {
             SwatchBox(color = color, size = 26.dp, modifier = Modifier.clickable(enabled = enabled) { onPickColor() })
             Column(modifier = Modifier.weight(1f).padding(start = 10.dp)) {
-                Text(text = stringResource(labelRes), fontSize = 13.sp, color = Xc.colors.text)
+                Text(text = stringResource(labelRes), fontSize = Xc.type.sub, color = Xc.colors.text)
                 MutedText(color?.let { hexOf(it) } ?: stringResource(R.string.theme_editor_block_no_color))
             }
             TextButton(
@@ -845,7 +846,7 @@ private fun BlockRow(
         ) {
             Text(
                 text = stringResource(R.string.theme_editor_block_when),
-                fontSize = 13.sp,
+                fontSize = Xc.type.sub,
                 color = Xc.colors.text,
                 modifier = Modifier.weight(1f),
             )
@@ -925,7 +926,7 @@ private fun ColorPickerDialog(
             SwatchBox(color = preview, size = 30.dp)
             Text(
                 text = normalized ?: "",
-                fontSize = 13.sp, color = Xc.colors.textSecondary,
+                fontSize = Xc.type.sub, color = Xc.colors.textSecondary,
                 modifier = Modifier.padding(start = 10.dp),
             )
         }
@@ -1002,7 +1003,7 @@ private fun ThemeCard(
 /** 小号说明文字。 */
 @Composable
 private fun MutedText(text: String, modifier: Modifier = Modifier) {
-    Text(text = text, fontSize = 12.sp, lineHeight = 15.sp, color = Xc.colors.textMuted, modifier = modifier)
+    Text(text = text, fontSize = Xc.type.caption, lineHeight = 15.sp, color = Xc.colors.textMuted, modifier = modifier)
 }
 
 /**

@@ -149,7 +149,6 @@ fun ModuleRepoScreenMiuix(
     actions: ModuleRepoActions,
 ) {
     val searchStatus = state.searchStatus
-    val context = LocalContext.current
     var sourceDialog by remember { mutableStateOf(false) }
     var sourceDraft by remember { mutableStateOf(state.repoUrl) }
     val sourceHost = ModuleRepoSettings.labelOf(state.source ?: state.repoUrl)
@@ -157,9 +156,6 @@ fun ModuleRepoScreenMiuix(
     // 否则用户会以为列表里这些就是自己仓库里的模块。
     val fellBack = state.source != null && state.source != ModuleRepoSettings.primaryUrl
     LaunchedEffect(state.repoUrl) { if (!sourceDialog) sourceDraft = state.repoUrl }
-    val density = LocalDensity.current
-    val metaBg = colorScheme.tertiaryContainer.copy(alpha = 0.6f)
-    val metaTint = colorScheme.onTertiaryContainer.copy(alpha = 0.8f)
 
     LaunchedEffect(searchStatus.searchText) {
         actions.onSearchTextChange(searchStatus.searchText)
@@ -173,484 +169,51 @@ fun ModuleRepoScreenMiuix(
     val enableBlur = LocalEnableBlur.current
     val backdrop = rememberBlurBackdrop(enableBlur)
 
-    // 仓库源设置：改 URL、切默认/官方、保存后立即重拉。放在 Scaffold 之前注册，
-    // XDialog 自己会挂到根层宿主，不参与这里的布局。
-    XDialog(show = sourceDialog, onDismissRequest = { sourceDialog = false }) {
-        XDialogTitle(
-            text = stringResource(R.string.module_repos_source),
-            summary = stringResource(R.string.module_repos_source_summary, sourceHost),
-        )
-        TextField(
-            value = sourceDraft,
-            onValueChange = { sourceDraft = it.trim() },
-            label = stringResource(R.string.module_repos_source_hint),
-            modifier = Modifier.fillMaxWidth(),
-        )
-        Spacer(Modifier.height(10.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            TextButton(
-                text = stringResource(R.string.module_repos_source_use_default),
-                onClick = { sourceDraft = ModuleRepoSettings.DEFAULT_URL },
-            )
-            TextButton(
-                text = stringResource(R.string.module_repos_source_official),
-                onClick = { sourceDraft = ModuleRepoSettings.OFFICIAL_URL },
-            )
-        }
-        Spacer(Modifier.height(6.dp))
-        Row(modifier = Modifier.fillMaxWidth()) {
-            Spacer(Modifier.weight(1f))
-            TextButton(
-                text = stringResource(R.string.module_repos_source_save),
-                onClick = {
-                    if (!sourceDraft.startsWith("http")) {
-                        Toast.makeText(
-                            context,
-                            context.getString(R.string.module_repos_source_bad_url),
-                            Toast.LENGTH_SHORT,
-                        ).show()
-                    } else {
-                        actions.onSaveRepoUrl(sourceDraft)
-                        sourceDialog = false
-                    }
-                },
-            )
-        }
-    }
+    RepoSourceDialog(
+        show = sourceDialog,
+        sourceHost = sourceHost,
+        sourceDraft = sourceDraft,
+        onSourceDraftChange = { sourceDraft = it.trim() },
+        onDismissRequest = { sourceDialog = false },
+        onSave = { url ->
+            actions.onSaveRepoUrl(url)
+            sourceDialog = false
+        },
+    )
 
     Scaffold(
         containerColor = Color.Transparent,
         topBar = {
-            IslandTopBar(
-                islandTitle = stringResource(R.string.module_repos),
-                islandLive = (state.source ?: state.repoUrl).takeIf { it.isNotEmpty() },
-                statusActive = me.weishu.kernelsu.Natives.isFullFeatured() ||
-                    me.weishu.kernelsu.BuildConfig.PREVIEW_UNLOCK_ALL,
-            ) {
-                searchStatus.TopAppBarAnim(backgroundColor = Color.Transparent) {
-                    TopAppBar(
-                        color = Color.Transparent,
-                        title = stringResource(R.string.module_repos),
-                        actions = {
-                            val showSortPopup = remember { mutableStateOf(false) }
-                            OverlayListPopup(
-                                show = showSortPopup.value,
-                                enableWindowDim = false,
-                                popupPositionProvider = ListPopupDefaults.MenuPositionProvider,
-                                alignment = PopupPositionProvider.Align.TopEnd,
-                                onDismissRequest = { showSortPopup.value = false },
-                                content = {
-                                    ListPopupColumn {
-                                        val sortOptions = listOf(
-                                            RepoSort.UPDATED to R.string.module_repos_sort_updated,
-                                            RepoSort.CREATED to R.string.module_repos_sort_created,
-                                            RepoSort.NAME to R.string.module_repos_sort_name,
-                                            RepoSort.STARS to R.string.module_repos_sort_stars,
-                                        )
-                                        sortOptions.forEachIndexed { index, (order, resId) ->
-                                            DropdownImpl(
-                                                text = stringResource(resId),
-                                                optionSize = sortOptions.size,
-                                                isSelected = state.sortOrder == order,
-                                                onSelectedIndexChange = {
-                                                    actions.onSetSortOrder(order)
-                                                    showSortPopup.value = false
-                                                },
-                                                index = index,
-                                            )
-                                        }
-                                    }
-                                })
-                            IconButton(
-                                onClick = { sourceDialog = true },
-                                holdDownState = sourceDialog
-                            ) {
-                                Icon(
-                                    imageVector = MiuixIcons.UploadCloud,
-                                    tint = colorScheme.onSurface,
-                                    contentDescription = stringResource(R.string.module_repos_source),
-                                )
-                            }
-                            IconButton(
-                                onClick = { showSortPopup.value = true },
-                                holdDownState = showSortPopup.value
-                            ) {
-                                Icon(
-                                    imageVector = MiuixIcons.Sort,
-                                    tint = colorScheme.onSurface,
-                                    contentDescription = stringResource(R.string.menu_sort),
-                                )
-                            }
-                        },
-                        navigationIcon = {
-                            IconButton(
-                                onClick = actions.onBack
-                            ) {
-                                val layoutDirection = LocalLayoutDirection.current
-                                Icon(
-                                    modifier = Modifier.graphicsLayer {
-                                        if (layoutDirection == LayoutDirection.Rtl) scaleX = -1f
-                                    },
-                                    imageVector = MiuixIcons.Back,
-                                    contentDescription = null,
-                                    tint = colorScheme.onSurface
-                                )
-                            }
-                        },
-                        scrollBehavior = scrollBehavior, bottomContent = {
-                            Box(
-                                modifier = Modifier
-                                    .alpha(if (searchStatus.isCollapsed()) 1f else 0f)
-                                    .onGloballyPositioned { coordinates ->
-                                        with(density) {
-                                            val newOffsetY = coordinates.positionInWindow().y.toDp()
-                                            if (searchStatus.offsetY != newOffsetY) {
-                                                actions.onSearchStatusChange(searchStatus.copy(offsetY = newOffsetY))
-                                            }
-                                        }
-                                    }
-                                    .then(
-                                        if (searchStatus.isCollapsed()) {
-                                            Modifier.pointerInput(Unit) {
-                                                detectTapGestures {
-                                                    actions.onSearchStatusChange(searchStatus.copy(current = SearchStatus.Status.EXPANDING))
-                                                }
-                                            }
-                                        } else Modifier,
-                                    ),
-                            ) {
-                                SearchBarFake(searchStatus.label, dynamicTopPadding)
-                            }
-                        }
-                    )
-                }
-            }
+            RepoTopBar(
+                state = state,
+                actions = actions,
+                searchStatus = searchStatus,
+                scrollBehavior = scrollBehavior,
+                dynamicTopPadding = dynamicTopPadding,
+                sourceDialog = sourceDialog,
+                onSourceDialogChange = { sourceDialog = it },
+            )
         },
         popupHost = {
-            searchStatus.SearchPager(
-                onSearchStatusChange = actions.onSearchStatusChange,
-                defaultResult = {},
-                searchBarTopPadding = dynamicTopPadding,
-            ) {
-                LazyColumn(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .overScrollVertical(),
-                ) {
-                    item {
-                        Spacer(Modifier.height(6.dp))
-                    }
-                    items(state.searchResults, key = { it.moduleId }, contentType = { "module" }) { module ->
-                        Card(cornerRadius = XcRadius.md, 
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 12.dp)
-                                .padding(bottom = 12.dp)
-                                .xGlassBody(backdrop = backdrop, shape = Xc.shapes.md),
-                            colors = CardDefaults.defaultColors(color = Color.Transparent),
-                            insideMargin = PaddingValues(16.dp),
-                            showIndication = true,
-                            pressFeedbackType = PressFeedbackType.Sink,
-                            onClick = {
-                                actions.onOpenRepoDetail(module)
-                            }
-                        ) {
-                            Column {
-                                if (module.moduleName.isNotEmpty()) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Text(
-                                            text = module.moduleName,
-                                            fontSize = 15.sp,
-                                            fontWeight = FontWeight(550),
-                                            color = colorScheme.onSurface
-                                        )
-                                        if (module.metamodule) {
-                                            Text(
-                                                text = "META",
-                                                fontSize = 13.sp,
-                                                color = metaTint,
-                                                modifier = Modifier
-                                                    .padding(start = 6.dp)
-                                                    .clip(Xc.shapes.xs)
-                                                    .background(metaBg)
-                                                    .padding(horizontal = 6.dp, vertical = 2.dp),
-                                                fontWeight = FontWeight(750),
-                                                maxLines = 1
-                                            )
-                                        }
-                                        Spacer(Modifier.weight(1f))
-                                        if (module.stargazerCount > 0) {
-                                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                                Icon(
-                                                    imageVector = MiuixIcons.TopDownloads,
-                                                    contentDescription = "stars",
-                                                    tint = colorScheme.onSurfaceVariantSummary,
-                                                    modifier = Modifier.size(16.dp)
-                                                )
-                                                Text(
-                                                    text = module.stargazerCount.toString(),
-                                                    fontSize = 13.sp,
-                                                    color = colorScheme.onSurfaceVariantSummary,
-                                                    modifier = Modifier.padding(start = 4.dp)
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-                                if (module.moduleId.isNotEmpty()) {
-                                    Text(
-                                        text = "ID: ${module.moduleId}",
-                                        fontSize = 13.sp,
-                                        fontWeight = FontWeight(550),
-                                        color = colorScheme.onSurfaceVariantSummary,
-                                    )
-                                }
-                                Text(
-                                    text = "${stringResource(id = R.string.module_author)}: ${module.authors}",
-                                    fontSize = 13.sp,
-                                    modifier = Modifier.padding(bottom = 1.dp),
-                                    fontWeight = FontWeight(550),
-                                    color = colorScheme.onSurfaceVariantSummary,
-                                )
-                                if (module.summary.isNotEmpty()) {
-                                    Text(
-                                        text = module.summary,
-                                        fontSize = 15.sp,
-                                        color = colorScheme.onSurfaceVariantSummary,
-                                        modifier = Modifier.padding(top = 2.dp),
-                                        overflow = TextOverflow.Ellipsis,
-                                        maxLines = 4,
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
+            RepoSearchPopup(
+                state = state,
+                actions = actions,
+                searchStatus = searchStatus,
+                dynamicTopPadding = dynamicTopPadding,
+                backdrop = backdrop,
+            )
         },
     ) { innerPadding ->
-        val layoutDirection = LocalLayoutDirection.current
-        val isLoading = state.modules.isEmpty()
-        val hadDataOnEntry = remember { state.modules.isNotEmpty() }
-        val contentReady = hadDataOnEntry || rememberContentReady()
-        val offline = state.offline
-
-        searchStatus.SearchBox {
-            val pullToRefreshState = rememberPullToRefreshState()
-            val lazyListState = rememberLazyListState()
-            val refreshTick = remember { mutableIntStateOf(0) }
-            val latestModules = rememberUpdatedState(state.modules)
-            val latestRefreshing = rememberUpdatedState(state.isRefreshing)
-            ScrollToTopOnChange(
-                lazyListState,
-                state.sortOrder,
-                refreshTick.intValue,
-                isBusy = { latestRefreshing.value },
-            ) { latestModules.value }
-            val refreshTexts = listOf(
-                stringResource(R.string.refresh_pulling),
-                stringResource(R.string.refresh_release),
-                stringResource(R.string.refresh_refresh),
-                stringResource(R.string.refresh_complete),
-            )
-            PullToRefresh(
-                isRefreshing = state.isRefreshing,
-                pullToRefreshState = pullToRefreshState,
-                onRefresh = {
-                    actions.onRefresh()
-                    refreshTick.intValue++
-                },
-                refreshTexts = refreshTexts,
-                contentPadding = PaddingValues(
-                    top = innerPadding.calculateTopPadding() + 6.dp,
-                    start = innerPadding.calculateStartPadding(layoutDirection),
-                    end = innerPadding.calculateEndPadding(layoutDirection)
-                ),
-            ) {
-                if (!contentReady || isLoading) {
-                    // 空态必须是可滚动容器：PullToRefresh 靠子容器的 nested scroll
-                    // 分发下拉手势，普通 Box 会把手势吞成死区（下拉永远没反应）。
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .verticalScroll(rememberScrollState())
-                            .padding(
-                                top = innerPadding.calculateTopPadding(),
-                                start = innerPadding.calculateStartPadding(layoutDirection),
-                                end = innerPadding.calculateEndPadding(layoutDirection),
-                            ),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        if (offline) {
-                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                Text(
-                                    text = stringResource(R.string.network_offline),
-                                    color = colorScheme.onSurfaceVariantSummary,
-                                    fontSize = 15.sp
-                                )
-                                Spacer(Modifier.height(12.dp))
-                                TextButton(
-                                    modifier = Modifier
-                                        .padding(horizontal = 24.dp)
-                                        .fillMaxWidth(),
-                                    text = stringResource(R.string.network_retry),
-                                    onClick = actions.onRefresh,
-                                )
-                            }
-                        } else if (pullToRefreshState.refreshState == RefreshState.Idle) {
-                            InfiniteProgressIndicator()
-                        }
-                    }
-                } else {
-                    Box(modifier = if (backdrop != null) Modifier.layerBackdrop(backdrop) else Modifier) {
-                        LazyColumn(
-                            state = lazyListState,
-                            modifier = Modifier
-                                .fillMaxHeight()
-                                .scrollEndHaptic()
-                                .overScrollVertical()
-                                .nestedScroll(scrollBehavior.nestedScrollConnection),
-                            contentPadding = PaddingValues(
-                                top = innerPadding.calculateTopPadding() + 6.dp,
-                                start = innerPadding.calculateStartPadding(layoutDirection),
-                                end = innerPadding.calculateEndPadding(layoutDirection)
-                            ),
-                            overscrollEffect = null,
-                        ) {
-                            item {
-                                Text(
-                                    text = if (fellBack) {
-                                        // 说清楚「谁不可用」与「现在用的是谁」：过去第二个占位符
-                                        // 写死成"官方源"，而官方源排第三顺位、真正接住的通常是
-                                        // 第二顺位的自建仓库 raw，用户会以为自己在看官方仓库。
-                                        stringResource(
-                                            R.string.module_repos_source_fallback,
-                                            ModuleRepoSettings.labelOf(ModuleRepoSettings.primaryUrl),
-                                            sourceHost,
-                                        )
-                                    } else {
-                                        stringResource(R.string.module_repos_source_current, sourceHost)
-                                    },
-                                    fontSize = 13.sp,
-                                    color = colorScheme.onSurfaceVariantSummary,
-                                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 2.dp),
-                                )
-                            }
-                            items(items = state.modules, key = { it.moduleId }, contentType = { "module" }) { module ->
-                                val moduleAuthor = stringResource(id = R.string.module_author)
-
-                                Card(cornerRadius = XcRadius.md, 
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 12.dp)
-                                        .padding(bottom = 12.dp)
-                                        .xGlassBody(backdrop = backdrop, shape = Xc.shapes.md),
-                                    colors = CardDefaults.defaultColors(color = Color.Transparent),
-                                    insideMargin = PaddingValues(16.dp),
-                                    showIndication = true,
-                                    onClick = { actions.onOpenRepoDetail(module) }) {
-                                    Column {
-                                        if (module.moduleName.isNotEmpty()) {
-                                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                                Text(
-                                                    text = module.moduleName,
-                                                    fontSize = 15.sp,
-                                                    fontWeight = FontWeight(550),
-                                                    color = colorScheme.onSurface
-                                                )
-                                                if (module.metamodule) {
-                                                    Text(
-                                                        text = "META",
-                                                        fontSize = 13.sp,
-                                                        color = metaTint,
-                                                        modifier = Modifier
-                                                            .padding(start = 6.dp)
-                                                            .clip(Xc.shapes.xs)
-                                                            .background(metaBg)
-                                                            .padding(horizontal = 6.dp, vertical = 2.dp),
-                                                        fontWeight = FontWeight(750),
-                                                        maxLines = 1
-                                                    )
-                                                }
-                                            }
-                                        }
-                                        if (module.moduleId.isNotEmpty()) {
-                                            Text(
-                                                text = "ID: ${module.moduleId}",
-                                                fontSize = 13.sp,
-                                                fontWeight = FontWeight(550),
-                                                color = colorScheme.onSurfaceVariantSummary,
-                                            )
-                                        }
-                                        Text(
-                                            text = "$moduleAuthor: ${module.authors}",
-                                            fontSize = 13.sp,
-                                            modifier = Modifier.padding(bottom = 1.dp),
-                                            fontWeight = FontWeight(550),
-                                            color = colorScheme.onSurfaceVariantSummary,
-                                        )
-                                        if (module.summary.isNotEmpty()) {
-                                            Text(
-                                                text = module.summary,
-                                                fontSize = 15.sp,
-                                                color = colorScheme.onSurfaceVariantSummary,
-                                                modifier = Modifier.padding(top = 2.dp),
-                                                overflow = TextOverflow.Ellipsis,
-                                                maxLines = 4,
-                                            )
-                                        }
-                                        HorizontalDivider(
-                                            modifier = Modifier.padding(vertical = 8.dp),
-                                            thickness = 0.5.dp,
-                                            color = colorScheme.outline.copy(alpha = 0.5f)
-                                        )
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                        ) {
-                                            Row {
-                                                if (module.stargazerCount > 0) {
-                                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                                        Icon(
-                                                            imageVector = MiuixIcons.TopDownloads,
-                                                            contentDescription = "stars",
-                                                            tint = colorScheme.onSurfaceVariantSummary,
-                                                            modifier = Modifier.size(16.dp)
-                                                        )
-                                                        Text(
-                                                            text = module.stargazerCount.toString(),
-                                                            fontSize = 13.sp,
-                                                            color = colorScheme.onSurfaceVariantSummary,
-                                                            modifier = Modifier.padding(start = 4.dp)
-                                                        )
-                                                    }
-                                                }
-                                                Spacer(Modifier.weight(1f))
-                                                if (module.latestReleaseTime.isNotEmpty()) {
-                                                    Text(
-                                                        text = module.latestReleaseTime,
-                                                        fontSize = 13.sp,
-                                                        color = colorScheme.onSurfaceVariantSummary,
-                                                        textAlign = TextAlign.End
-                                                    )
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                            item {
-                                Spacer(Modifier.height(WindowInsets.systemBars.asPaddingValues().calculateBottomPadding()))
-                            }
-                        }
-                    }
-                }
-            }
-        }
+        RepoContent(
+            state = state,
+            actions = actions,
+            searchStatus = searchStatus,
+            innerPadding = innerPadding,
+            fellBack = fellBack,
+            sourceHost = sourceHost,
+            backdrop = backdrop,
+            scrollBehavior = scrollBehavior,
+        )
     }
 }
 
@@ -722,7 +285,7 @@ private fun ReadmePage(
                     ) {
                         Text(
                             text = stringResource(R.string.module_repos_detail_no_readme),
-                            fontSize = 15.sp,
+                            fontSize = Xc.type.body,
                             color = colorScheme.onSurfaceVariantSummary,
                         )
                     }
@@ -784,7 +347,7 @@ fun ReleasesPage(
                     ) {
                         Text(
                             text = stringResource(R.string.module_repos_detail_no_release),
-                            fontSize = 15.sp,
+                            fontSize = Xc.type.body,
                             color = colorScheme.onSurfaceVariantSummary,
                         )
                     }
@@ -798,6 +361,7 @@ fun ReleasesPage(
                     val title = remember(rel.name, rel.tagName) { rel.name.ifBlank { rel.tagName } }
                     Card(cornerRadius = XcRadius.md, 
                         modifier = Modifier
+                            .animateItem()
                             .fillMaxWidth()
                             .padding(horizontal = 12.dp)
                             .padding(bottom = 12.dp)
@@ -814,11 +378,11 @@ fun ReleasesPage(
                                         .weight(1f)
                                 ) {
                                     Text(
-                                        text = title, fontSize = 15.sp, fontWeight = FontWeight(550), color = colorScheme.onSurface
+                                        text = title, fontSize = Xc.type.body, fontWeight = FontWeight(550), color = colorScheme.onSurface
                                     )
                                     Text(
                                         text = rel.tagName,
-                                        fontSize = 13.sp,
+                                        fontSize = Xc.type.sub,
                                         fontWeight = FontWeight(550),
                                         color = colorScheme.onSurfaceVariantSummary,
                                         modifier = Modifier.padding(top = 2.dp)
@@ -826,7 +390,7 @@ fun ReleasesPage(
                                 }
                                 Text(
                                     text = rel.publishedAt,
-                                    fontSize = 13.sp,
+                                    fontSize = Xc.type.sub,
                                     color = colorScheme.onSurfaceVariantSummary,
                                     modifier = Modifier
                                         .padding(start = 16.dp, end = 16.dp, top = 16.dp)
@@ -968,11 +532,11 @@ fun ReleasesPage(
                                                     .weight(1f)
                                             ) {
                                                 Text(
-                                                    text = fileName, fontSize = 15.sp, color = colorScheme.onSurface
+                                                    text = fileName, fontSize = Xc.type.body, color = colorScheme.onSurface
                                                 )
                                                 Text(
                                                     text = sizeAndDownloads,
-                                                    fontSize = 13.sp,
+                                                    fontSize = Xc.type.sub,
                                                     color = colorScheme.onSurfaceVariantSummary,
                                                     modifier = Modifier.padding(top = 2.dp)
                                                 )
@@ -1008,7 +572,7 @@ fun ReleasesPage(
                                                             text = stringResource(R.string.install),
                                                             color = actionIconTint,
                                                             fontWeight = FontWeight.Medium,
-                                                            fontSize = 15.sp
+                                                            fontSize = Xc.type.body
                                                         )
                                                     }
                                                 }
@@ -1041,7 +605,7 @@ fun ReleasesPage(
                                                                 text = stringResource(R.string.download),
                                                                 color = actionIconTint,
                                                                 fontWeight = FontWeight.Medium,
-                                                                fontSize = 15.sp
+                                                                fontSize = Xc.type.body
                                                             )
                                                         }
                                                     }
@@ -1111,7 +675,7 @@ fun InfoPage(
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
                                     Text(
-                                        text = author.name, fontSize = 15.sp, color = colorScheme.onSurface, modifier = Modifier.weight(1f)
+                                        text = author.name, fontSize = Xc.type.body, color = colorScheme.onSurface, modifier = Modifier.weight(1f)
                                     )
                                     val clickable = author.link.isNotEmpty()
                                     val tint = if (clickable) actionIconTint else actionIconTint.copy(alpha = 0.35f)
@@ -1167,7 +731,7 @@ fun InfoPage(
                         ) {
                             Text(
                                 text = sourceUrl,
-                                fontSize = 15.sp,
+                                fontSize = Xc.type.body,
                                 color = colorScheme.onSurface,
                                 modifier = Modifier.weight(1f),
                                 maxLines = 1,

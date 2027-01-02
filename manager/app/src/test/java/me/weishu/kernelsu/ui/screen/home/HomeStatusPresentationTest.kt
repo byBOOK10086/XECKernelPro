@@ -8,8 +8,13 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class HomeStatusPresentationTest {
-    private fun status(version: Int? = null, external: Boolean = false, root: Boolean = false, settled: Boolean = true) =
-        HomeStatusPresentation(version, external, root, settled)
+    private fun status(
+        version: Int? = null,
+        external: Boolean = false,
+        root: Boolean = false,
+        settled: Boolean = true,
+        externalRoot: Boolean = false,
+    ) = HomeStatusPresentation(version, external, externalRoot, root, settled)
 
     @Test fun kernelResponseDoesNotMeanRootAccess() {
         val result = status(version = 1)
@@ -32,14 +37,26 @@ class HomeStatusPresentationTest {
 
     @Test fun externalKernelIsRunningEvenWithoutManagerVersion() {
         val result = status(external = true, root = true)
-        assertTrue(result.running)
-        assertFalse(result.canInstall)
+        assertTrue(result.warningTone)
+        assertFalse(result.running)
+        assertTrue(result.canInstall)
         assertEquals(R.string.home_hero_external_title, result.titleRes)
-        assertEquals(R.string.home_hero_external_status, result.statusRes)
+        assertEquals(R.string.home_hero_external_root_status, result.statusRes)
         assertEquals(R.string.home_hero_external_subtitle, result.subtitleRes)
         val denied = status(external = true)
-        assertEquals(R.string.home_hero_idle, denied.statusRes)
+        assertEquals(R.string.home_hero_external_root_status, denied.statusRes)
         assertNull(denied.subtitleRes)
+    }
+
+    @Test fun externalRootFromAnotherManagerIsWarningAndCanFlashOurs() {
+        val result = status(externalRoot = true, root = true)
+        assertTrue(result.warningTone)
+        assertFalse(result.running)
+        assertTrue(result.active)
+        assertTrue(result.canInstall)
+        assertEquals(R.string.home_hero_external_root_title, result.titleRes)
+        assertEquals(R.string.home_hero_external_root_status, result.statusRes)
+        assertEquals(R.string.home_hero_external_root_subtitle, result.subtitleRes)
     }
 
     @Test fun pendingProbeNeverPromisesAccessOrInstallation() {

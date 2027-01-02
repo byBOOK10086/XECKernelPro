@@ -489,7 +489,7 @@ class TeeEngineStartupRegressionTests(unittest.TestCase):
     manager cloud-issue path instead of ta-enhanced's GitHub fetch."""
 
     def test_external_engine_dirs_include_upstream_omk(self):
-        source = (ROOT / 'userspace/ksud/src/builtin.rs').read_text(encoding='utf-8')
+        source = (ROOT / 'userspace/ksud/src/tee_external.rs').read_text(encoding='utf-8')
         block = re.search(r'const EXTERNAL_ENGINE_DIRS: \[&str; \d+\] = \[(.*?)\];', source, re.S)
         self.assertIsNotNone(block)
         for name in ('"tricky_store"', '".tricky_store"', '"oh_my_keymint"', '"ohmykeymint"'):
@@ -529,11 +529,291 @@ class TeeEngineStartupRegressionTests(unittest.TestCase):
         self.assertIn('utils::foreign_magisk_owns_modules() || utils::is_safe_mode()', stage)
         self.assertNotIn('utils::has_magisk_installed() || utils::is_safe_mode()', stage)
 
+    def test_unverified_health_does_not_mark_bootstate_ready(self):
+        engineconf = (CARRIER / 'engineconf.sh').read_text(encoding='utf-8')
+        builtin = (ROOT / 'userspace/ksud/src/builtin.rs').read_text(encoding='utf-8')
+        self.assertIn("printf 'unknown no-health", engineconf)
+        self.assertNotIn("printf 'on no-health", engineconf)
+        self.assertIn('route.split_whitespace().next() != Some("on")', builtin)
+
+    def test_route_change_resynchronizes_bootstate(self):
+        engineconf = (CARRIER / 'engineconf.sh').read_text(encoding='utf-8')
+        route_write = engineconf.index('printf \'%s %s\\n\' "$_want" "$_reason" > "$RUNTIME/.detector_route"')
+        resync = engineconf.index('_sync_bootstate_after_route_change', route_write)
+        self.assertLess(route_write, resync)
+        self.assertIn('builtin sync-bootstate --wait 0', engineconf)
+
+    def test_shutdown_rollback_restores_running_engine_after_restoring_state(self):
+        source = (ROOT / 'userspace/ksud/src/builtin.rs').read_text(encoding='utf-8')
+        rollback = source[source.index('fn rollback(&mut self) -> Result<()> {'):]
+        rollback = rollback[:rollback.index('\n    }\n}')]
+        restore_flag = rollback.index('self.flag_snapshot.take()')
+        restore_engine = rollback.index('start_tee_engine(true)')
+        self.assertLess(restore_flag, restore_engine)
+        self.assertIn(
+            'state.restore_engine_after_rollback = engine_was_running || keystore_was_injected;',
+            source,
+        )
+        outcome = source.index('let outcome: Result<()>')
+        unlock = source.index('drop(control_lock);', outcome)
+        rollback_call = source.index('match state.rollback()', unlock)
+        self.assertLess(unlock, rollback_call)
+
+    def test_unrelated_comm_does_not_stop_a_process(self):
+        source = (ROOT / 'userspace/ksud/src/engine_process.rs').read_text(encoding='utf-8')
+        body = source[source.index('pub fn is_engine_process'):]
+        body = body[:body.index('\n}')]
+        self.assertNotIn('comm.trim()', body)
+        self.assertIn('ignores_unrelated_process_with_legacy_engine_comm', source)
+
     def test_repair_keybox_uses_manager_cloud_issue_not_github_fetch(self):
         source = (ROOT / 'manager/app/src/main/java/me/weishu/kernelsu/ui/screen/settings/TeeDiagnostics.kt').read_text(encoding='utf-8')
         fn = source[source.index('suspend fun refreshKeybox()'):][:1600]
         self.assertIn('KeyboxCloudIssue.issueLatest(ksuApp, manual = true)', fn)
         self.assertNotIn('keybox fetch', fn)
+
+
+class EngineGateAndHealthProbeTests(unittest.TestCase):
+    """M-1 whitelist gate and T-10 three-state health probe, executed against
+    the real shell functions with synthetic boot properties/binaries."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory(prefix='tee-gate-health-')
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name)
+        (self.root / 'runtime').mkdir()
+        self.write('boot_id', 'boot-1\n')
+        self.write('runtime/keybox.xml', '<Keybox><DeviceID>1</DeviceID></Keybox>')
+        self.write('fake-ta', '#!/bin/sh\nprintf "1 10 google_rkp\\n"\n')
+        (self.root / 'fake-ta').chmod(0o755)
+
+    def write(self, name, value):
+        (self.root / name).write_text(value, encoding='utf-8', newline='\n')
+
+    def run_shell(self, code, env=None):
+        self.write('run.sh', code)
+        merged = dict(os.environ, FIXTURE=self.root.as_posix())
+        if env:
+            merged.update(env)
+        return subprocess.run(
+            [BASH, (self.root / 'run.sh').as_posix()],
+            env=merged,
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+
+    def gate(self, props, gate_text=None):
+        if gate_text is not None:
+            self.write('boot_gate', gate_text)
+        cases = []
+        for key in (
+            'ro.boot.flash.locked',
+            'ro.boot.verifiedbootstate',
+            'ro.boot.vbmeta.device_state',
+        ):
+            value = props.get(key)
+            if value is None:
+                cases.append(f'        {key}) return 1 ;;')
+            else:
+                cases.append(f"        {key}) printf '%s\\n' '{value}' ;;")
+        return self.run_shell(
+            '\n'.join([
+                f'. "{CARRIER.as_posix()}/engine-gate.sh"',
+                'getprop() {',
+                '    case "$1" in',
+                *cases,
+                '        *) return 1 ;;',
+                '    esac',
+                '}',
+                'engine_gate_check',
+            ]) + '\n',
+            env={
+                'XEC_BOOT_GATE_FILE': (self.root / 'boot_gate').as_posix(),
+                'XEC_BOOT_ID_FILE': (self.root / 'boot_id').as_posix(),
+            },
+        )
+
+    def test_boot_gate_same_boot_id_wins_over_spoofed_properties(self):
+        result = self.gate(
+            {
+                'ro.boot.flash.locked': '1',
+                'ro.boot.verifiedbootstate': 'green',
+                'ro.boot.vbmeta.device_state': 'locked',
+            },
+            'boot_id=boot-1\nunlocked=1\n',
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+        result = self.gate(
+            {
+                'ro.boot.flash.locked': '0',
+                'ro.boot.verifiedbootstate': 'orange',
+                'ro.boot.vbmeta.device_state': 'unlocked',
+            },
+            'boot_id=boot-1\nunlocked=0\n',
+        )
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+
+    def test_stale_or_malformed_boot_gate_falls_back_to_properties(self):
+        unlocked = {
+            'ro.boot.flash.locked': '0',
+            'ro.boot.verifiedbootstate': 'orange',
+            'ro.boot.vbmeta.device_state': 'unlocked',
+        }
+        for gate_text in (
+            'boot_id=previous-boot\nunlocked=0\n',
+            'boot_id=boot-1\nunlocked=maybe\n',
+            'unlocked=1\n',
+        ):
+            with self.subTest(gate_text=gate_text):
+                result = self.gate(unlocked, gate_text)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_property_whitelist_allows_only_unlocked_states(self):
+        allowed = [
+            {
+                'ro.boot.flash.locked': '0',
+                'ro.boot.verifiedbootstate': 'orange',
+            },
+            {
+                'ro.boot.flash.locked': '0',
+                'ro.boot.verifiedbootstate': 'red',
+                'ro.boot.vbmeta.device_state': 'UNLOCKED',
+            },
+        ]
+        denied = [
+            {
+                'ro.boot.flash.locked': '0',
+                'ro.boot.verifiedbootstate': 'green',
+                'ro.boot.vbmeta.device_state': 'unlocked',
+            },
+            {
+                'ro.boot.flash.locked': '0',
+                'ro.boot.verifiedbootstate': 'yellow',
+                'ro.boot.vbmeta.device_state': 'unlocked',
+            },
+            {
+                'ro.boot.flash.locked': '1',
+                'ro.boot.verifiedbootstate': 'orange',
+                'ro.boot.vbmeta.device_state': 'unlocked',
+            },
+            {
+                'ro.boot.flash.locked': '0',
+                'ro.boot.verifiedbootstate': 'orange',
+                'ro.boot.vbmeta.device_state': 'locked',
+            },
+            {
+                'ro.boot.flash.locked': '0',
+                'ro.boot.verifiedbootstate': 'orange',
+                'ro.boot.vbmeta.device_state': 'green',
+            },
+            {
+                'ro.boot.flash.locked': '0',
+                'ro.boot.vbmeta.device_state': 'unlocked',
+            },
+            {
+                'ro.boot.verifiedbootstate': 'orange',
+                'ro.boot.vbmeta.device_state': 'unlocked',
+            },
+            {},
+        ]
+        for props in allowed:
+            with self.subTest(props=props, want=0):
+                result = self.gate(props)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        for props in denied:
+            with self.subTest(props=props, want=1):
+                result = self.gate(props)
+                self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+
+    def health_probe(self, setup='', env=None):
+        return self.run_shell(
+            '\n'.join([
+                f'RUNTIME="$FIXTURE/runtime"',
+                'log_line() { :; }',
+                f'. "{CARRIER.as_posix()}/engineconf.sh"',
+                '_ta_enhanced_bin() { printf "%s\\n" "$FIXTURE/fake-ta"; }',
+                setup,
+                '_keybox_health_line',
+                'exit $?',
+            ]) + '\n',
+            env=env,
+        )
+
+    def test_health_probe_returns_three_failure_classes(self):
+        result = self.health_probe()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.strip(), '1 10 google_rkp')
+
+        result = self.health_probe('timeout() { return 124; }')
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+
+        result = self.health_probe('timeout() { return 137; }')
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+
+        result = self.health_probe('timeout() { return 7; }')
+        self.assertEqual(result.returncode, 3, result.stdout + result.stderr)
+
+        self.write('fake-ta', '#!/bin/sh\nexit 0\n')
+        (self.root / 'fake-ta').chmod(0o755)
+        result = self.health_probe()
+        self.assertEqual(result.returncode, 3, result.stdout + result.stderr)
+
+        result = self.health_probe(env={'PATH': self.root.as_posix()})
+        self.assertEqual(result.returncode, 3, result.stdout + result.stderr)
+
+    def route_decision(self, health_rc, keybox=True):
+        if not keybox:
+            (self.root / 'runtime/keybox.xml').unlink()
+        self.write('log', '')
+        return self.run_shell('\n'.join([
+            'RUNTIME="$FIXTURE/runtime"',
+            'log_line() { printf "%s\\n" "$*" >> "$FIXTURE/log"; }',
+            f'. "{CARRIER.as_posix()}/engineconf.sh"',
+            f'_keybox_health_line() {{ return {health_rc}; }}',
+            '_route_decision',
+        ]) + '\n')
+
+    def test_route_decision_maps_probe_timeout_and_failure_to_off(self):
+        result = self.route_decision(2)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.strip(), 'off health-probe-timeout')
+        self.assertIn('WARN target.txt: keybox health probe timed out', (self.root / 'log').read_text())
+
+        result = self.route_decision(3)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.strip(), 'off health-probe-failed')
+        self.assertIn('WARN target.txt: keybox health probe failed', (self.root / 'log').read_text())
+
+    def test_route_decision_keeps_first_boot_unknown_semantics(self):
+        result = self.route_decision(1)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue(result.stdout.startswith('unknown no-health'), result.stdout)
+
+        result = self.route_decision(1, keybox=False)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.strip(), 'off no-health+no-keybox')
+
+
+class FeedHealthStatusTests(unittest.TestCase):
+    setUp = CarrierTests.setUp
+    write = CarrierTests.write
+    run_shell = CarrierTests.run_shell
+    feed = CarrierTests.feed
+    status = CarrierTests.status
+
+    def test_feed_maps_health_probe_failure_classes(self):
+        cases = [
+            (1, 'validator-unavailable'),
+            (2, 'health-probe-timeout'),
+            (3, 'health-probe-failed'),
+        ]
+        for rc, expected in cases:
+            with self.subTest(rc=rc):
+                result = self.feed(f'_keybox_health_line() {{ return {rc}; }}')
+                self.assertNotEqual(result.returncode, 0)
+                self.assertEqual(self.status(), expected)
 
 
 if __name__ == '__main__':

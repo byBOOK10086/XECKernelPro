@@ -1,5 +1,6 @@
 package me.weishu.kernelsu.data.theme
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.content.res.Resources
 import java.util.Locale
@@ -38,6 +39,7 @@ object ThemeText {
 
     data class Entry(val key: String, val original: String)
 
+    @SuppressLint("DiscouragedApi")
     fun catalog(context: Context): List<Entry> {
         val resources = originalResources(context.resources)
         return editableKeys(resources).mapNotNull { key ->
@@ -46,6 +48,7 @@ object ThemeText {
         }.sortedBy { it.original }
     }
 
+    @SuppressLint("DiscouragedApi")
     fun validate(context: Context, values: Map<String, String>) {
         validateShape(values)
         val resources = originalResources(context.resources)

@@ -128,7 +128,7 @@ fun AboutScreenMiuix(
                     }
                     Text(
                         text = state.appName,
-                        fontSize = 24.sp,
+                        fontSize = Xc.type.stat,
                         fontWeight = FontWeight.SemiBold,
                         color = Xc.colors.text,
                         textAlign = TextAlign.Center,
@@ -136,7 +136,7 @@ fun AboutScreenMiuix(
                     )
                     Text(
                         text = state.versionName,
-                        fontSize = 13.sp,
+                        fontSize = Xc.type.sub,
                         color = Xc.colors.textMuted,
                         textAlign = TextAlign.Center,
                         modifier = Modifier.padding(top = 2.dp),
@@ -172,13 +172,13 @@ fun AboutScreenMiuix(
                     Column(modifier = Modifier.padding(12.dp)) {
                         Text(
                             text = stringResource(R.string.about_agpl_title),
-                            fontSize = 15.sp,
+                            fontSize = Xc.type.body,
                             fontWeight = FontWeight.Medium,
                             color = Xc.colors.text,
                         )
                         Text(
                             text = stringResource(R.string.about_agpl_notice),
-                            fontSize = 13.sp,
+                            fontSize = Xc.type.sub,
                             lineHeight = 18.sp,
                             color = Xc.colors.textMuted,
                             modifier = Modifier.padding(top = 4.dp),

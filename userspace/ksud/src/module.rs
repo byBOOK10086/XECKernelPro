@@ -250,13 +250,13 @@ pub enum ScriptWait {
     Until(Instant),
 }
 
-struct SigchldBlock {
+pub struct SigchldBlock {
     set: libc::sigset_t,
     previous: libc::sigset_t,
 }
 
 impl SigchldBlock {
-    fn block() -> std::io::Result<Self> {
+    pub(crate) fn block() -> std::io::Result<Self> {
         // Initialize both sets before passing them to libc.
         let mut set = unsafe { std::mem::zeroed() };
         let mut previous = unsafe { std::mem::zeroed() };
@@ -268,6 +268,10 @@ impl SigchldBlock {
             }
         }
         Ok(Self { set, previous })
+    }
+
+    pub const fn previous_mask(&self) -> libc::sigset_t {
+        self.previous
     }
 
     fn wait_until(&self, pid: libc::pid_t, deadline: Instant) -> std::io::Result<bool> {
@@ -1147,10 +1151,8 @@ pub fn handle_updated_modules() -> Result<()> {
             // (installer.sh + Rust cleanup) explicitly clears it, and carrying
             // it forward makes freshly-flashed modules appear "disabled by
             // default" — the user's #1 complaint about ZY modules.
-            for marker in [defs::REMOVE_FILE_NAME, defs::DISABLE_FILE_NAME] {
-                if guard_exists(&module_dir.join(marker))? {
-                    ensure_file_exists(updated_module.join(marker))?;
-                }
+            if guard_exists(&module_dir.join(defs::REMOVE_FILE_NAME))? {
+                ensure_file_exists(updated_module.join(defs::REMOVE_FILE_NAME))?;
             }
             if let Err(e) = activate_updated_module(updated_module, &module_dir) {
                 // One broken journal must not block activating the other modules;

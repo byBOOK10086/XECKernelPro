@@ -192,14 +192,14 @@ fun WallpaperScreenMiuix(
                         Column(modifier = Modifier.padding(14.dp)) {
                             Text(
                                 text = stringResource(R.string.wallpaper_note_title),
-                                fontSize = 15.sp,
+                                fontSize = Xc.type.body,
                                 fontWeight = FontWeight.SemiBold,
                                 color = Xc.colors.text,
                             )
                             Spacer(Modifier.height(6.dp))
                             Text(
                                 text = stringResource(R.string.wallpaper_note),
-                                fontSize = 13.sp,
+                                fontSize = Xc.type.sub,
                                 lineHeight = 18.sp,
                                 color = Xc.colors.textSecondary,
                             )
@@ -275,14 +275,14 @@ private fun WallpaperSlotCard(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = title,
-                        fontSize = 15.sp,
+                        fontSize = Xc.type.body,
                         fontWeight = FontWeight.SemiBold,
                         color = Xc.colors.text,
                     )
                     Spacer(Modifier.height(2.dp))
                     Text(
                         text = summary,
-                        fontSize = 13.sp,
+                        fontSize = Xc.type.sub,
                         color = Xc.colors.textSecondary,
                     )
                 }
@@ -379,7 +379,7 @@ private fun WallpaperThumbnail(name: String) {
             } else {
                 Text(
                     text = stringResource(R.string.wallpaper_builtin_short),
-                    fontSize = 12.sp,
+                    fontSize = Xc.type.caption,
                     color = Xc.colors.textMuted,
                     textAlign = TextAlign.Center,
                     modifier = Modifier.padding(horizontal = 4.dp),
@@ -417,20 +417,20 @@ private fun WallpaperBlurCard(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = stringResource(R.string.wallpaper_blur_title),
-                        fontSize = 15.sp,
+                        fontSize = Xc.type.body,
                         fontWeight = FontWeight.SemiBold,
                         color = Xc.colors.text,
                     )
                     Text(
                         text = stringResource(R.string.wallpaper_blur_summary),
-                        fontSize = 13.sp,
+                        fontSize = Xc.type.sub,
                         lineHeight = 18.sp,
                         color = Xc.colors.textSecondary,
                     )
                 }
                 Text(
                     text = "${(local * 100).roundToInt()}%",
-                    fontSize = 15.sp,
+                    fontSize = Xc.type.body,
                     fontWeight = FontWeight.SemiBold,
                     color = Xc.colors.text,
                 )

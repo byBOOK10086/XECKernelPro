@@ -74,7 +74,7 @@ XECKernel Ultra 是 [KernelSU](https://github.com/tiann/KernelSU) 的独立维�
 - **官网** —— [42.193.123.248](http://42.193.123.248/)：同一批产物的国内镜像，另有 GKI AnyKernel3 卡刷包。
 - **应用内更新** —— 管理器检查更新直接读项目服务器的 `/apk/version.json`，不依赖 GitHub 可达。
 
-最新正式发布的 APK 是 **v31478**（具体 tag/sha 见 Release 页面；逐版说明见 [CHANGELOG.md](CHANGELOG.md)）。v31468 针对第三版审计：上传账号口令不再编入 APK（已轮换 31467 泄露口令并删除旧 GitHub secrets，账号改为在「设置 → 上传账号」运行时录入、Android Keystore AES-GCM 加密保存；`scripts/check_apk_secrets.py` 在 CI 扫描 APK/DEX）；TEE 证明改为钉扎 Google / Google RKP 根 SPKI 并逐级验签，校验 32 字节挑战，要求 TEE/StrongBox 安全级别；TA daemon 默认不再联网拉 keybox，且任何联网/写入前复核 `.keybox-user-managed` 与真实 `.boot_gate`；`versionName` 与发布 tag 对齐；并处理审计 M/L 项（exec 策略开机重放、`su` 环境清理、自动更新重试、version.json sha256、CI 触发、死代码清理等）。**由于 XEC Hub 与 OpenList 服务端目前仍只提供 HTTP，在线登录/短码/上传与云端 keybox 刷新在配置 HTTPS 端点前仍会明确不可用**；离线加密码、直链、公告/索引/版本检查与随包密钥箱不受影响。详见[第三版审计回应](docs/audit-response-2026-12-17-v3.md)。
+当前版本是 **v31496**（`version.properties` 中 `versionCode=31496`；具体 tag/sha 见 Release 页面，逐版说明见 [CHANGELOG.md](CHANGELOG.md)）。v31468 针对第三版审计：上传账号口令不再编入 APK（已轮换 31467 泄露口令并删除旧 GitHub secrets，账号改为在「设置 → 上传账号」运行时录入、Android Keystore AES-GCM 加密保存；`scripts/check_apk_secrets.py` 在 CI 扫描 APK/DEX）；TEE 证明改为钉扎 Google / Google RKP 根 SPKI 并逐级验签，校验 32 字节挑战，要求 TEE/StrongBox 安全级别；TA daemon 默认不再联网拉 keybox，且任何联网/写入前复核 `.keybox-user-managed` 与真实 `.boot_gate`；`versionName` 与发布 tag 对齐；并处理审计 M/L 项（exec 策略开机重放、`su` 环境清理、自动更新重试、version.json sha256、CI 触发、死代码清理等）。**XEC Hub 与 OpenList 服务端目前仍只提供明文 HTTP，因此在线登录/短码/上传在配置 HTTPS 端点前仍明确不可用。密钥箱 feed 策略现已只允许 HTTPS：`CloudLinks` 中的历史明文 keybox 镜像地址会被拦截为 `feed-https_required`，不会再发起明文请求；随包/离线密钥箱继续可用，替换为 HTTPS 地址后自动云端换箱即可恢复。** 详见[第三版审计回应](docs/audit-response-2026-12-17-v3.md)。
 
 ## 从源码构建
 
@@ -101,6 +101,10 @@ cd manager && ./gradlew :app:assembleDebug
 ```
 
 CI（`.github/workflows/build-xecpro.yml`）会构建八份 `kernelsu.ko`、SUSFS 可加载模块、`xudc`、`ksuinit`、`xecinit` 与管理器，然后重新打包并用品牌密钥签名。debug 包是 debuggable 的、签名与正式版相同，只适合测试设备。
+
+## 翻译
+
+英文（`values/strings.xml`）与简体中文（`values-zh-rCN/strings.xml`，保持全键对齐）是主语言目录。其余 `values-*` 语言为上游/社区的部分翻译，缺失键逐条回退英文，不做机器填充。`python3 scripts/check_translations.py`（CI 执行）会拒绝重复键、基线已不存在的陈旧键以及任何缺失的简体中文键，并报告各语言覆盖率（`--list-partial` 可列出所有部分翻译）。
 
 ## 检测、Play Integrity，以及我们不承诺的事
 

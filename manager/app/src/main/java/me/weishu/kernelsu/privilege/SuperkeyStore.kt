@@ -4,6 +4,7 @@ import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
+import androidx.core.content.edit
 import java.security.KeyStore
 import java.security.SecureRandom
 import javax.crypto.Cipher
@@ -76,10 +77,10 @@ object SuperkeyStore {
         cipher.init(Cipher.ENCRYPT_MODE, keystoreKey())
         val iv = cipher.iv
         val enc = cipher.doFinal(key.toByteArray(Charsets.UTF_8))
-        prefs(context).edit()
-            .putString(KEY_CIPHER, Base64.encodeToString(enc, Base64.NO_WRAP))
-            .putString(KEY_IV, Base64.encodeToString(iv, Base64.NO_WRAP))
-            .apply()
+        prefs(context).edit {
+            putString(KEY_CIPHER, Base64.encodeToString(enc, Base64.NO_WRAP))
+            putString(KEY_IV, Base64.encodeToString(iv, Base64.NO_WRAP))
+        }
     }
 
     fun loadLocal(context: Context): String? = runCatching {
@@ -92,7 +93,7 @@ object SuperkeyStore {
     }.getOrNull()
 
     fun clearLocal(context: Context) {
-        prefs(context).edit().clear().apply()
+        prefs(context).edit { clear() }
     }
 
     // ---- 内核同步 ----

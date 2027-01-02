@@ -2,10 +2,8 @@ package me.weishu.kernelsu.ui.screen.module
 
 import android.content.Context
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.graphics.ImageDecoder
 import android.net.Uri
-import android.os.Build
 import android.util.LruCache
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -26,6 +24,8 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.edit
+import androidx.core.net.toUri
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import me.weishu.kernelsu.ui.design.token.XcNeon
@@ -77,14 +77,16 @@ object ModuleBackgrounds {
         } catch (_: SecurityException) {
             // 某些 provider 不给持久授权：本次会话内仍可用，重启后消失，可接受。
         }
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .edit().putString(moduleId, uri.toString()).apply()
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit {
+            putString(moduleId, uri.toString())
+        }
         backgrounds[moduleId] = uri.toString()
     }
 
     fun clear(context: Context, moduleId: String) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .edit().remove(moduleId).apply()
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit {
+            remove(moduleId)
+        }
         backgrounds.remove(moduleId)
         bitmapCache.remove(moduleId)
     }
@@ -103,44 +105,31 @@ object ModuleBackgrounds {
 
     internal suspend fun decode(context: Context, uri: String): Bitmap? = withContext(Dispatchers.IO) {
         runCatching {
-            val src = Uri.parse(uri)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                val source = ImageDecoder.createSource(context.contentResolver, src)
-                // 以 1024px 宽为上限等比降采样（ImageDecoder 的 allocator 默认硬件位图，
-                // 这里强制软位图，便于后续可能的像素操作与低内存设备兼容）。
-                ImageDecoder.decodeBitmap(source, object : ImageDecoder.OnHeaderDecodedListener {
-                    // Android 的参数序：decoder 在前，info/source 在后。
-                    override fun onHeaderDecoded(
-                        decoder: ImageDecoder,
-                        info: ImageDecoder.ImageInfo,
-                        decoderSource: ImageDecoder.Source,
-                    ) {
-                        val w = info.size.width
-                        val h = info.size.height
-                        val maxDim = maxOf(w, h)
-                        if (maxDim > TARGET_WIDTH * 2) {
-                            val ratio = (TARGET_WIDTH * 2f) / maxDim
-                            // setTargetSize(int,int) 挂在 ImageDecoder 上，
-                            // 不在 ImageInfo 上（官方回调内用法 decoder.setTargetSize）。
-                            decoder.setTargetSize(
-                                (w * ratio).toInt().coerceAtLeast(1),
-                                (h * ratio).toInt().coerceAtLeast(1),
-                            )
-                        }
+            val src = uri.toUri()
+            val source = ImageDecoder.createSource(context.contentResolver, src)
+            // 以 1024px 宽为上限等比降采样（ImageDecoder 的 allocator 默认硬件位图，
+            // 这里强制软位图，便于后续可能的像素操作与低内存设备兼容）。
+            ImageDecoder.decodeBitmap(source, object : ImageDecoder.OnHeaderDecodedListener {
+                // Android 的参数序：decoder 在前，info/source 在后。
+                override fun onHeaderDecoded(
+                    decoder: ImageDecoder,
+                    info: ImageDecoder.ImageInfo,
+                    decoderSource: ImageDecoder.Source,
+                ) {
+                    val w = info.size.width
+                    val h = info.size.height
+                    val maxDim = maxOf(w, h)
+                    if (maxDim > TARGET_WIDTH * 2) {
+                        val ratio = (TARGET_WIDTH * 2f) / maxDim
+                        // setTargetSize(int,int) 挂在 ImageDecoder 上，
+                        // 不在 ImageInfo 上（官方回调内用法 decoder.setTargetSize）。
+                        decoder.setTargetSize(
+                            (w * ratio).toInt().coerceAtLeast(1),
+                            (h * ratio).toInt().coerceAtLeast(1),
+                        )
                     }
-                })
-            } else {
-                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                context.contentResolver.openInputStream(src)?.use {
-                    BitmapFactory.decodeStream(it, null, bounds)
                 }
-                var sample = 1
-                while (bounds.outWidth / (sample * 2) >= TARGET_WIDTH) sample *= 2
-                val opts = BitmapFactory.Options().apply { inSampleSize = sample }
-                context.contentResolver.openInputStream(src)?.use {
-                    BitmapFactory.decodeStream(it, null, opts)
-                }
-            }
+            })
         }.getOrNull()
     }
 }
@@ -205,7 +194,7 @@ fun rememberBackgroundBitmap(uri: String?): ImageBitmap? {
     if (uri.isNullOrEmpty()) return null
     val context = LocalContext.current
     val bitmap by produceState<Bitmap?>(initialValue = null, uri) {
-        val current = uri ?: return@produceState
+        val current = uri
         val cached = ModuleBackgrounds.bitmapCache.get(current)
         if (cached != null) {
             value = cached

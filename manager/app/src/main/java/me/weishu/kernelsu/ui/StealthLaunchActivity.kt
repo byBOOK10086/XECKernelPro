@@ -1,5 +1,7 @@
 package me.weishu.kernelsu.ui
 
+import android.annotation.SuppressLint
+
 /**
  * 隐身入口的常开落点：xudc stealth 守卫 am start 到这里。
  *
@@ -8,4 +10,5 @@ package me.weishu.kernelsu.ui
  * 的实测教训）。这个 Activity 不带 LAUNCHER filter、永不停用，直接继承
  * MainActivity，没有转发没有闪屏，行为与从图标打开一致。
  */
+@SuppressLint("CustomSplashScreen")
 class StealthLaunchActivity : MainActivity()

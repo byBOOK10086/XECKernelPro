@@ -1,5 +1,7 @@
 package me.weishu.kernelsu.ui.screen.tools
 
+import me.weishu.kernelsu.ui.design.token.Xc
+
 import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
@@ -105,7 +107,7 @@ fun KeyboxPoolDialog(onDismiss: () -> Unit) {
                 .verticalScroll(rememberScrollState()).padding(vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Text(stringResource(R.string.keybox_pool_limits), fontSize = 13.sp)
+            Text(stringResource(R.string.keybox_pool_limits), fontSize = Xc.type.sub)
             // 计数只算池子：自带箱子单独一行，混进来会出现「11 / 10」。
             Text(if (loading) stringResource(R.string.keybox_pool_loading)
                 else stringResource(R.string.keybox_pool_count, pool?.candidates?.size ?: 0))
@@ -118,10 +120,10 @@ fun KeyboxPoolDialog(onDismiss: () -> Unit) {
                 ) {
                     Text(stringResource(R.string.keybox_pool_row,
                         if (selected == item.id) "[x]" else "[ ]", item.id.take(12), item.keyCount))
-                    Text(stringResource(R.string.keybox_pool_import_source, item.sourceUrl), fontSize = 13.sp)
+                    Text(stringResource(R.string.keybox_pool_import_source, item.sourceUrl), fontSize = Xc.type.sub)
                     Text(stringResource(R.string.keybox_pool_window,
-                        poolTime(item.validFrom), poolTime(item.expiresAt)), fontSize = 12.sp)
-                    Text(stringResource(R.string.keybox_pool_checked), fontSize = 12.sp)
+                        poolTime(item.validFrom), poolTime(item.expiresAt)), fontSize = Xc.type.caption)
+                    Text(stringResource(R.string.keybox_pool_checked), fontSize = Xc.type.caption)
                 }
             }
             pool?.candidates?.forEach { item ->
@@ -133,18 +135,18 @@ fun KeyboxPoolDialog(onDismiss: () -> Unit) {
                 ) {
                     Text(stringResource(R.string.keybox_pool_row,
                         if (selected == item.id) "[x]" else "[ ]", item.id.take(12), item.keyCount))
-                    Text(item.source, fontSize = 13.sp)
-                    Text(item.sourceUrl, fontSize = 11.sp)
-                    Text(stringResource(R.string.keybox_pool_fetched, poolTime(item.fetchedAt)), fontSize = 12.sp)
+                    Text(item.source, fontSize = Xc.type.sub)
+                    Text(item.sourceUrl, fontSize = Xc.type.nav)
+                    Text(stringResource(R.string.keybox_pool_fetched, poolTime(item.fetchedAt)), fontSize = Xc.type.caption)
                     Text(stringResource(R.string.keybox_pool_modified,
-                        item.sourceModifiedAt ?: stringResource(R.string.keybox_pool_unknown)), fontSize = 12.sp)
+                        item.sourceModifiedAt ?: stringResource(R.string.keybox_pool_unknown)), fontSize = Xc.type.caption)
                     Text(stringResource(R.string.keybox_pool_window,
-                        poolTime(item.validFrom), poolTime(item.expiresAt)), fontSize = 12.sp)
-                    Text(stringResource(R.string.keybox_pool_checked), fontSize = 12.sp)
+                        poolTime(item.validFrom), poolTime(item.expiresAt)), fontSize = Xc.type.caption)
+                    Text(stringResource(R.string.keybox_pool_checked), fontSize = Xc.type.caption)
                 }
             }
-            pool?.notices?.forEach { Text(it, fontSize = 12.sp) }
-            status?.let { Text(it, fontSize = 13.sp) }
+            pool?.notices?.forEach { Text(it, fontSize = Xc.type.caption) }
+            status?.let { Text(it, fontSize = Xc.type.sub) }
             TextButton(
                 text = stringResource(if (importing) R.string.keybox_pool_importing else R.string.keybox_pool_import),
                 enabled = !applying && !importing,
@@ -159,7 +161,7 @@ fun KeyboxPoolDialog(onDismiss: () -> Unit) {
                     }
                 },
             )
-            Text(stringResource(R.string.keybox_pool_import_hint), fontSize = 12.sp)
+            Text(stringResource(R.string.keybox_pool_import_hint), fontSize = Xc.type.caption)
         }
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             TextButton(

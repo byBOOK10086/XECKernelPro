@@ -20,13 +20,33 @@ _gate_prop() { getprop "$1" 2>/dev/null | tr -d '\r'; }
 # bootstate 会把 ro.boot.* 全部改写成 locked/green，如果这里只看 getprop，
 # 我们自己的回锁伪装就会被当成"伪回锁"而永远跳过引擎——31462 真机冷启动
 # 就是这样把 keymint 停掉的。先信 boot_gate，再退回属性判断。
-_gate_boot_gate_unlocked() {
-    local file=/data/adb/ksu/.boot_gate boot_id gate_boot unlocked
+_gate_boot_gate_verdict() {
+    local file boot_id_path gate_boot unlocked boot_id
+    file=${XEC_BOOT_GATE_FILE:-/data/adb/ksu/.boot_gate}
+    boot_id_path=${XEC_BOOT_ID_FILE:-/proc/sys/kernel/random/boot_id}
     [ -f "$file" ] || return 1
-    gate_boot=$(sed -n 's/^boot_id=//p' "$file" 2>/dev/null | head -n 1)
-    unlocked=$(sed -n 's/^unlocked=//p' "$file" 2>/dev/null | head -n 1)
-    boot_id=$(cat /proc/sys/kernel/random/boot_id 2>/dev/null | tr -d '\r')
-    [ -n "$boot_id" ] && [ "$gate_boot" = "$boot_id" ] && [ "$unlocked" = "1" ]
+    gate_boot=$(sed -n 's/^boot_id=//p' "$file" 2>/dev/null | head -n 1 | tr -d '\r')
+    unlocked=$(sed -n 's/^unlocked=//p' "$file" 2>/dev/null | head -n 1 | tr -d '\r')
+    boot_id=$(cat "$boot_id_path" 2>/dev/null | tr -d '\r\n')
+    [ -n "$boot_id" ] && [ "$gate_boot" = "$boot_id" ] || return 1
+    case "$unlocked" in
+        0) printf 'locked\n'; return 0 ;;
+        1) printf 'unlocked\n'; return 0 ;;
+        *) return 1 ;;
+    esac
+}
+
+_gate_properties_allow_unlocked() {
+    local flash verified vbmeta
+    flash=$(_gate_prop ro.boot.flash.locked | tr -d '[:space:]')
+    verified=$(_gate_prop ro.boot.verifiedbootstate | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')
+    vbmeta=$(_gate_prop ro.boot.vbmeta.device_state | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')
+    [ "$flash" = "0" ] || return 1
+    case "$verified" in
+        orange|red) ;;
+        *) return 1 ;;
+    esac
+    [ -z "$vbmeta" ] || [ "$vbmeta" = "unlocked" ]
 }
 
 # --- 1+2) 报"已锁"的一律跳过 ----------------------------------------------
@@ -36,12 +56,12 @@ _gate_boot_gate_unlocked() {
 #   真锁（免解锁 / 临时 root）→ 本来不该注入软件 TEE；
 #   伪回锁（真解锁但伪装成锁）→ 可信根已不是 Google，写箱子只会更不匹配。
 _gate_reports_locked() {
-    # 本次 boot 的 boot_gate 已证明真实启动三件套是 unlocked：说明 locked/green
-    # 只可能是我们自己的 bootstate 伪装，放行。
-    _gate_boot_gate_unlocked && return 1
-    [ "$(_gate_prop ro.boot.flash.locked)" = "1" ] || return 1
-    [ "$(_gate_prop ro.boot.verifiedbootstate)" = "green" ] || return 1
-    return 0
+    local verdict
+    if verdict=$(_gate_boot_gate_verdict); then
+        [ "$verdict" = "locked" ]
+        return $?
+    fi
+    ! _gate_properties_allow_unlocked
 }
 
 # 主判定：成功返回 0（可以启动），跳过返回 1 并打印理由

@@ -40,6 +40,8 @@ import me.weishu.kernelsu.ui.util.getKsuDaemonPath
 import me.weishu.kernelsu.ui.util.getRootShell
 import me.weishu.kernelsu.ui.util.getSELinuxStatusRaw
 import me.weishu.kernelsu.ui.util.KsuCli
+import me.weishu.kernelsu.ui.util.RootProvider
+import me.weishu.kernelsu.ui.util.lastRootProvider
 import me.weishu.kernelsu.ui.util.module.LatestVersionInfo
 import me.weishu.kernelsu.ui.util.resolveDeviceName
 import me.weishu.kernelsu.ui.util.rootAvailable
@@ -168,7 +170,9 @@ class HomeViewModel(
                     )
                 }
                 publishWidgetState(_uiState.value)
-                scheduleTeeAssessment(baseState.isRootAvailable)
+                scheduleTeeAssessment(
+                    baseState.isRootAvailable && !baseState.externalRoot && !baseState.externalKernelSu,
+                )
                 scheduleVersionCheck(force = versionCheckPending)
             } finally {
                 // 失败也要收指示器：宁可让用户看到"没刷出来"，也不要一直转圈。
@@ -344,6 +348,9 @@ class HomeViewModel(
         val managerUAPIVersion = Natives.managerUAPIVersion
         val lkmMode = ksuVersion?.let { if (kernelVersion.isGKI()) Natives.isLkmMode else null }
         val isRootAvailable = deep && rootAvailable()
+        val externalRoot = deep && isRootAvailable && runCatching {
+            Natives.version <= 0 || lastRootProvider() == RootProvider.EXTERNAL
+        }.getOrDefault(true)
         // 守护组件 / SUSFS / SELinux 三条探测合并成**一次** root shell 往返。
         // 旧实现是 4 条独立命令（daemon + version + variant + getenforce），冷启动
         // 每条都要等 shell 队头，合计能把首页首次完整状态拖慢数秒。
@@ -372,6 +379,7 @@ class HomeViewModel(
             isLkmBundled = lkmMode == true && Natives.isLkmBundled,
             isManager = isManager,
             externalKernelSu = externalKernelSu,
+            externalRoot = externalRoot && !externalKernelSu,
             isManagerPrBuild = BuildConfig.IS_PR_BUILD,
             isKernelPrBuild = Natives.isPrBuild,
             requiresNewKernel = isManager && Natives.managerUAPIVersion > Natives.kernelUAPIVersion,

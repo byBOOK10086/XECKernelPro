@@ -41,6 +41,7 @@ import androidx.compose.animation.togetherWith
 import androidx.navigation3.ui.NavDisplayTransitionEffects
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.res.painterResource
+import androidx.core.graphics.drawable.toDrawable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -343,7 +344,7 @@ open class MainActivity : ComponentActivity() {
                     // 这里每次重组都把窗口底刷成当前档的纸色，资源值只当兜底。
                     val windowBackdrop = Xc.colors.backdrop
                     SideEffect {
-                        window.setBackgroundDrawable(ColorDrawable(windowBackdrop.toArgb()))
+                        window.setBackgroundDrawable(windowBackdrop.toArgb().toDrawable())
                     }
                     KernelSUTheme(appSettings = appSettings, globalBackgroundActive = globalBackgroundActive) {
                         // 对话框的玻璃要采"整个窗口"的图层，所以 backdrop 只能建在根层：

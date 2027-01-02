@@ -96,7 +96,7 @@ object ProfileUpdater {
         val response = client.newCall(Request.Builder().url(url).build()).execute()
         response.use {
             if (!it.isSuccessful) return null
-            return it.body?.bytes()
+            return it.body.bytes()
         }
     }
 

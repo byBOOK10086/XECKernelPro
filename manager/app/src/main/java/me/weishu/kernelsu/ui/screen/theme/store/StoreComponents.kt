@@ -102,7 +102,7 @@ fun StoreSearchPill(
         Spacer(Modifier.width(7.dp))
         Text(
             text = text.ifEmpty { hint },
-            fontSize = 13.sp,
+            fontSize = Xc.type.sub,
             color = if (text.isEmpty()) Xc.colors.textMuted else Xc.colors.text,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -165,7 +165,7 @@ fun StoreSectionHeader(
     ) {
         Text(
             text = title,
-            fontSize = 17.sp,
+            fontSize = Xc.type.body,
             fontWeight = FontWeight.Bold,
             color = Xc.colors.text,
             maxLines = 1,
@@ -180,7 +180,7 @@ fun StoreSectionHeader(
                     .padding(start = 8.dp, end = 2.dp, top = 3.dp, bottom = 3.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(text = actionLabel, fontSize = 12.sp, color = Xc.colors.textMuted)
+                Text(text = actionLabel, fontSize = Xc.type.caption, color = Xc.colors.textMuted)
                 Icon(
                     imageVector = Icons.Rounded.ChevronRight,
                     contentDescription = null,
@@ -202,7 +202,7 @@ fun StoreBadge(
 ) {
     Text(
         text = text,
-        fontSize = 10.sp,
+        fontSize = Xc.type.nav,
         fontWeight = FontWeight.Medium,
         color = contentColor,
         maxLines = 1,
@@ -239,7 +239,7 @@ fun StoreChipsRow(
             val selected = chip.id == selectedId
             Text(
                 text = chip.label,
-                fontSize = 13.sp,
+                fontSize = Xc.type.sub,
                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
                 color = if (selected) Xc.colors.accent else Xc.colors.textSecondary,
                 maxLines = 1,
@@ -284,7 +284,7 @@ fun StoreTabChips(
             ) {
                 Text(
                     text = chip.label,
-                    fontSize = 15.sp,
+                    fontSize = Xc.type.body,
                     fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                     color = if (selected) Xc.colors.text else Xc.colors.textMuted,
                     maxLines = 1,
@@ -311,7 +311,7 @@ fun StoreTagPill(
 ) {
     Text(
         text = text,
-        fontSize = 10.sp,
+        fontSize = Xc.type.nav,
         color = Xc.colors.textSecondary,
         maxLines = 1,
         modifier = modifier
@@ -406,7 +406,7 @@ fun StoreBannerCarousel(
                     ) {
                         Text(
                             text = banner.title.ifEmpty { theme?.name.orEmpty() },
-                            fontSize = 17.sp,
+                            fontSize = Xc.type.body,
                             fontWeight = FontWeight.Bold,
                             color = Color.White,
                             maxLines = 1,
@@ -424,7 +424,7 @@ fun StoreBannerCarousel(
                     if (subtitle.isNotEmpty()) {
                         Text(
                             text = subtitle,
-                            fontSize = 12.sp,
+                            fontSize = Xc.type.caption,
                             color = Color.White.copy(alpha = 0.86f),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -511,7 +511,7 @@ fun StoreShortcutRow(
                 }
                 Text(
                     text = entry.label,
-                    fontSize = 11.sp,
+                    fontSize = Xc.type.nav,
                     color = Xc.colors.textSecondary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -569,7 +569,7 @@ fun StoreShelfCard(
                         } else {
                             stringResource(R.string.themes_installed)
                         },
-                        fontSize = 10.sp,
+                        fontSize = Xc.type.nav,
                         fontWeight = FontWeight.Medium,
                         color = Color.White,
                         maxLines = 1,
@@ -579,7 +579,7 @@ fun StoreShelfCard(
         }
         Text(
             text = theme.name,
-            fontSize = 13.sp,
+            fontSize = Xc.type.sub,
             fontWeight = FontWeight.SemiBold,
             color = Xc.colors.text,
             maxLines = 1,
@@ -588,7 +588,7 @@ fun StoreShelfCard(
         )
         Text(
             text = themeShelfSubtitle(theme),
-            fontSize = 11.sp,
+            fontSize = Xc.type.nav,
             color = Xc.colors.textMuted,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -704,7 +704,7 @@ fun StoreThemeCard(
         }
         Text(
             text = theme.name,
-            fontSize = 13.sp,
+            fontSize = Xc.type.sub,
             fontWeight = FontWeight.SemiBold,
             color = Xc.colors.text,
             maxLines = 1,
@@ -719,7 +719,7 @@ fun StoreThemeCard(
         ) {
             Text(
                 text = theme.author.ifEmpty { formatDate(theme.updatedAt) },
-                fontSize = 11.sp,
+                fontSize = Xc.type.nav,
                 color = Xc.colors.textMuted,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -728,7 +728,7 @@ fun StoreThemeCard(
             if (theme.downloads > 0) {
                 Text(
                     text = formatCount(theme.downloads),
-                    fontSize = 11.sp,
+                    fontSize = Xc.type.nav,
                     color = Xc.colors.textMuted,
                 )
             }
@@ -799,7 +799,7 @@ fun StoreActionChip(
         }
         Text(
             text = label,
-            fontSize = 11.sp,
+            fontSize = Xc.type.nav,
             fontWeight = FontWeight.Medium,
             color = Xc.colors.accent,
             maxLines = 1,
@@ -855,7 +855,7 @@ fun StoreRankRow(
         ) {
             Text(
                 text = theme.name,
-                fontSize = 15.sp,
+                fontSize = Xc.type.body,
                 fontWeight = FontWeight.SemiBold,
                 color = Xc.colors.text,
                 maxLines = 1,
@@ -870,7 +870,7 @@ fun StoreRankRow(
                         null
                     },
                 ).joinToString(" · "),
-                fontSize = 11.sp,
+                fontSize = Xc.type.nav,
                 color = Xc.colors.textMuted,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -891,7 +891,7 @@ fun StoreRankRow(
                         )
                         Text(
                             text = String.format(java.util.Locale.US, "%.1f", theme.rating),
-                            fontSize = 11.sp,
+                            fontSize = Xc.type.nav,
                             color = Xc.colors.textSecondary,
                         )
                     }
@@ -951,7 +951,7 @@ fun StoreProgressRing(
         }
         Text(
             text = "$clamped%",
-            fontSize = 11.sp,
+            fontSize = Xc.type.nav,
             fontWeight = FontWeight.Medium,
             color = labelColor,
         )
@@ -1060,10 +1060,10 @@ fun StoreSkeletonGrid(rows: Int = 3) {
 @Composable
 fun StoreEmptyState(
     title: String,
+    modifier: Modifier = Modifier,
     subtitle: String? = null,
     actionLabel: String? = null,
     onAction: (() -> Unit)? = null,
-    modifier: Modifier = Modifier,
 ) {
     Column(
         modifier = modifier
@@ -1088,7 +1088,7 @@ fun StoreEmptyState(
         Spacer(Modifier.height(12.dp))
         Text(
             text = title,
-            fontSize = 15.sp,
+            fontSize = Xc.type.body,
             fontWeight = FontWeight.Medium,
             color = Xc.colors.textSecondary,
             textAlign = TextAlign.Center,
@@ -1097,7 +1097,7 @@ fun StoreEmptyState(
             Spacer(Modifier.height(4.dp))
             Text(
                 text = subtitle,
-                fontSize = 12.sp,
+                fontSize = Xc.type.caption,
                 color = Xc.colors.textMuted,
                 textAlign = TextAlign.Center,
             )
@@ -1146,7 +1146,7 @@ fun StoreErrorState(
         Spacer(Modifier.height(12.dp))
         Text(
             text = title,
-            fontSize = 15.sp,
+            fontSize = Xc.type.body,
             fontWeight = FontWeight.Medium,
             color = Xc.colors.textSecondary,
             textAlign = TextAlign.Center,
@@ -1155,7 +1155,7 @@ fun StoreErrorState(
             Spacer(Modifier.height(4.dp))
             Text(
                 text = detail,
-                fontSize = 12.sp,
+                fontSize = Xc.type.caption,
                 color = Xc.colors.textMuted,
                 textAlign = TextAlign.Center,
                 maxLines = 3,
@@ -1179,7 +1179,7 @@ fun StoreErrorState(
                 tint = Xc.colors.textSecondary,
                 modifier = Modifier.size(14.dp),
             )
-            Text(text = actionLabel, fontSize = 13.sp, color = Xc.colors.textSecondary)
+            Text(text = actionLabel, fontSize = Xc.type.sub, color = Xc.colors.textSecondary)
         }
     }
 }
@@ -1195,13 +1195,13 @@ fun StoreMetaRow(label: String, value: String) {
     ) {
         Text(
             text = label,
-            fontSize = 12.sp,
+            fontSize = Xc.type.caption,
             color = Xc.colors.textMuted,
             modifier = Modifier.width(88.dp),
         )
         Text(
             text = value,
-            fontSize = 12.sp,
+            fontSize = Xc.type.caption,
             color = Xc.colors.textSecondary,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
@@ -1235,7 +1235,7 @@ fun StoreFavoriteButton(
             text = stringResource(
                 if (isFavorite) R.string.store_action_saved else R.string.store_action_save
             ),
-            fontSize = 10.sp,
+            fontSize = Xc.type.nav,
             color = tint,
             maxLines = 1,
             modifier = Modifier.padding(top = 2.dp),
@@ -1304,7 +1304,7 @@ fun StoreActionButton(
             }
             Text(
                 text = label,
-                fontSize = 13.sp,
+                fontSize = Xc.type.sub,
                 fontWeight = FontWeight.SemiBold,
                 color = contentColor,
                 maxLines = 1,

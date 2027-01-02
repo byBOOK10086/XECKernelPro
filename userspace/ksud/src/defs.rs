@@ -107,6 +107,7 @@ pub const VERSION_NAME: &str = env!("VERSION_NAME");
 /// 兼容层已经**整体删除**（产品硬约束：内核态设备上不允许出现任何 Magisk 的东西，
 /// 见 `utils::purge_magisk_impersonation` 的说明），这个常量现在只剩一个用途：
 /// 开机时把这个标记连同它的空目录一起清掉。
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
 pub const MAGISK_LEGACY_MARKER: &str = ".xecpro-compat";
 
 #[cfg(target_os = "android")]
@@ -120,9 +121,11 @@ pub use android::*;
 
 /// magic mount 的 worker 镜像目录。必须在 tmpfs 上：/data 这时还没准备好，
 /// 而且 /data 上的挂载会被 init 追踪，卸载/重挂都会出问题。
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
 pub const MAGIC_WORK_DIR: &str = "/dev/.xecpro_magic";
 
 /// 挂载态 root（<5.10）的工作目录：允许列表、su socket、载荷与日志都放这里。
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
 pub const XECPRO_DIR: &str = "/data/adb/xecpro";
 
 /// 挂载态 root 的用户态工具目录（`xudc`、`su` 垫片、busybox 都在这儿）。
@@ -130,4 +133,5 @@ pub const XECPRO_DIR: &str = "/data/adb/xecpro";
 /// 内核态用 `/data/adb/ksu/bin`（KernelSU 既有布局，Zygisk Next 之类正是按它认
 /// "内核态 root"），挂载态**一个字节都不碰它** —— 两个形态在设备上互不出现对方
 /// 的痕迹，这是产品硬约束（见 `root_mode.rs` 与 `utils::purge_magisk_impersonation`）。
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
 pub const XECPRO_BIN_DIR: &str = const_format::concatcp!(XECPRO_DIR, "/bin");

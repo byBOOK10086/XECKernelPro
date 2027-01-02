@@ -101,7 +101,7 @@ fun XDialogTitle(
                 modifier = Modifier.padding(top = 4.dp),
                 text = summary,
                 color = Xc.colors.textSecondary,
-                fontSize = 13.sp,
+                fontSize = Xc.type.sub,
             )
         }
     }

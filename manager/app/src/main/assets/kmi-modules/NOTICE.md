@@ -17,3 +17,21 @@ retain copyright, and the upstream license terms apply.
 The source links point to the exact upstream revisions, including any submodule
 pins. The XECKernel integration and packaging scripts are available in the
 [XECKernelPro repository](https://github.com/byBOOK10086/XECKernelPro).
+
+Installation model: the pinned ZIPs are installed unmodified as standard
+modules under `/data/adb/modules/rezygisk` and `/data/adb/modules/hma_oss_zygisk`
+by running their own upstream `customize.sh` via ksud's `installer.sh`
+(`BOOTMODE=false`). ReZygisk is enabled by default; users can disable, update
+or uninstall it from the module page, and removal does not trigger automatic
+reinstallation. Standard module SELinux labels are kept as shipped, and upstream
+`sepolicy.rule` is normalised at install time for KernelSU-family policy
+(type `ksu` mapped to `xecpro`, nonexistent `magisk` rules omitted, and the
+minimum supplemental socket/label rules needed by ReZygisk's daemon sockets
+under SELinux Enforcing). `/data/adb` stays at mode 0700 so ordinary
+applications cannot read module files or directory contents.
+
+License compatibility: XECKernel's own original code is AGPL-3.0-or-later;
+ReZygisk's tagged README declares AGPL-3.0 (with GPLv3 LICENSE and webroot
+AGPL-3.0), and HMA-OSS is AGPL-3.0. GPLv3 and AGPLv3 are explicitly compatible
+under AGPL-3.0 section 13; unmodified upstream archives remain under their
+respective upstream terms and copyrights.

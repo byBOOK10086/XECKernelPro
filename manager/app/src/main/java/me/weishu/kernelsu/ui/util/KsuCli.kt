@@ -10,7 +10,6 @@ import android.os.Looper
 import android.os.Parcelable
 import android.os.SystemClock
 import android.provider.OpenableColumns
-import android.system.Os
 import android.util.Log
 import android.widget.Toast
 import com.topjohnwu.superuser.CallbackList
@@ -57,11 +56,25 @@ data class FlashResult(val code: Int, val err: String, val showReboot: Boolean) 
     constructor(result: Shell.Result) : this(result, result.isSuccess)
 }
 
+data class CommandCaptureResult(
+    val code: Int,
+    val out: String,
+    val err: String,
+    val timedOut: Boolean = false,
+) {
+    val isSuccess: Boolean get() = code == 0 && !timedOut
+}
+
 // Actual own-driver capability, independent of the installation route and of
 // legacy/external KSU identity. Manager crowning can also happen after startup.
 private data class RootShellCapabilities(val ownXecAvailable: Boolean, val ownXecManager: Boolean)
 private val rootProviderPolicy = RootProviderPolicy()
 private data class RootShellCandidate(val shell: Shell, val provider: RootProvider)
+
+@Volatile
+private var lastVerifiedRootProvider: RootProvider = RootProvider.NONE
+
+internal fun lastRootProvider(): RootProvider = lastVerifiedRootProvider
 
 private fun rootShellCapabilities(): RootShellCapabilities {
     val available = runCatching { Natives.version > 0 }.getOrDefault(false)
@@ -173,6 +186,30 @@ object KsuCli {
         } catch (e: Exception) {
             Log.w(TAG, "xudc capture failed", e)
             ""
+        }
+    }
+
+    fun runCaptureResult(
+        globalMnt: Boolean,
+        timeoutMs: Long,
+        block: () -> CommandCaptureResult,
+    ): CommandCaptureResult {
+        val future = commandExecutor.submit<CommandCaptureResult> {
+            runCatching(block).getOrElse { error ->
+                Log.w(TAG, "xudc result capture failed", error)
+                CommandCaptureResult(code = -1, out = "", err = error.message.orEmpty())
+            }
+        }
+        return try {
+            future.get(timeoutMs, TimeUnit.MILLISECONDS)
+        } catch (_: TimeoutException) {
+            Log.w(TAG, "xudc result capture timed out, dropping root shell")
+            future.cancel(true)
+            invalidateRootShell(globalMnt)
+            CommandCaptureResult(code = -1, out = "", err = "timeout", timedOut = true)
+        } catch (e: Exception) {
+            Log.w(TAG, "xudc result capture failed", e)
+            CommandCaptureResult(code = -1, out = "", err = e.message.orEmpty())
         }
     }
 
@@ -357,6 +394,7 @@ object KsuCli {
         val shell = candidate?.shell
         if (candidate != null && shell != null && shell.isAlive && shell.isRoot &&
             rootProviderPolicy.accepts(candidate.provider)) {
+            if (slot === normalSlot) lastVerifiedRootProvider = candidate.provider
             val reuseExternal = candidate.provider == RootProvider.EXTERNAL &&
                 slot.candidate?.provider == RootProvider.EXTERNAL && cached?.isRoot == true
             if (reuseExternal) {
@@ -383,6 +421,7 @@ object KsuCli {
         val delay = (NON_ROOT_RETRY_MS shl slot.retryCount.coerceAtMost(4))
             .coerceAtMost(NON_ROOT_RETRY_MAX_MS)
         slot.retryCount = (slot.retryCount + 1).coerceAtMost(8)
+        if (slot === normalSlot) lastVerifiedRootProvider = RootProvider.NONE
         // 冷却从**探测结束**开始算：探测本身耗掉的时间不该吃掉窗口。
         slot.retryAtElapsedMs = SystemClock.elapsedRealtime() + delay
         if (slot === normalSlot) _rootReady.value = cached?.isRoot == true
@@ -599,6 +638,24 @@ fun captureKsud(args: String, globalMnt: Boolean = false, timeoutMs: Long = 20_0
             .joinToString("\n")
             .trim()
     }
+
+fun captureKsudResult(
+    args: String,
+    globalMnt: Boolean = false,
+    timeoutMs: Long = 20_000L,
+): CommandCaptureResult = KsuCli.runCaptureResult(globalMnt, timeoutMs) {
+    val out = ArrayList<String>()
+    val err = ArrayList<String>()
+    val result = getRootShell(globalMnt).newJob()
+        .add("${getKsuDaemonPath()} $args")
+        .to(out, err)
+        .exec()
+    CommandCaptureResult(
+        code = result.code,
+        out = out.joinToString("\n").trim(),
+        err = err.joinToString("\n").trim(),
+    )
+}
 
 suspend fun getFeatureStatus(feature: String): String = withContext(Dispatchers.IO) {
     val shell = getRootShell()
@@ -1253,12 +1310,21 @@ suspend fun isAbDevice(): Boolean = withContext(Dispatchers.IO) {
 }
 
 suspend fun getDefaultPartition(): String = withContext(Dispatchers.IO) {
+    val fromKsud = runKsudNoRoot("boot-info default-partition").firstOrNull()
+        ?.takeIf { it in setOf("boot", "init_boot", "vendor_boot") }
+    if (fromKsud != null) {
+        return@withContext fromKsud
+    }
     val shell = getRootShell()
     if (shell.isRoot) {
         val cmd = "boot-info default-partition"
         ShellUtils.fastCmd(shell, "${getKsuDaemonPath()} $cmd").trim()
+            .takeIf { it in setOf("boot", "init_boot", "vendor_boot") }
+            ?: "boot"
     } else {
-        if (!Os.uname().release.contains("android12-")) "init_boot" else "boot"
+        // Without ksud we cannot inspect /dev/block/by-name; boot is the only
+        // partition guaranteed to exist. The root-gated probe refreshes this.
+        "boot"
     }
 }
 
@@ -1381,15 +1447,69 @@ fun teeEngineEnabled(): Boolean {
     return result.out.joinToString(" ").trim() != "off"
 }
 
+enum class TeeSwitchFailureStage(val wireName: String) {
+    LOCK("lock"),
+    GUARD("guard"),
+    STOP("stop"),
+    EXTERNAL("external"),
+    RUNTIME("runtime"),
+    KEYSTORE("keystore"),
+    TREES("trees"),
+    ROLLBACK("rollback"),
+    UNKNOWN("unknown"),
+    ;
+
+    companion object {
+        fun parse(value: String): TeeSwitchFailureStage? = entries.firstOrNull {
+            it.wireName == value.trim().lowercase()
+        }
+    }
+}
+
+sealed class TeeEngineSwitchResult {
+    data object Success : TeeEngineSwitchResult()
+    data class Failure(val stage: TeeSwitchFailureStage) : TeeEngineSwitchResult()
+    data object Timeout : TeeEngineSwitchResult()
+}
+
+fun parseTeeEngineSwitchResult(
+    enabled: Boolean,
+    code: Int,
+    out: String,
+    err: String,
+    timedOut: Boolean = false,
+): TeeEngineSwitchResult {
+    if (timedOut) return TeeEngineSwitchResult.Timeout
+    val expected = if (enabled) "tee=on" else "tee=off"
+    val lines = (out + "\n" + err).lineSequence().map { it.trim() }.filter { it.isNotEmpty() }
+    if (code == 0 && out.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.toList() == listOf(expected)) {
+        return TeeEngineSwitchResult.Success
+    }
+    val stage = lines
+        .flatMap { it.split(Regex("\\s+")) }
+        .firstOrNull { it.startsWith("tee_error=") }
+        ?.substringAfter("tee_error=")
+        ?.let(TeeSwitchFailureStage::parse)
+        ?: TeeSwitchFailureStage.UNKNOWN
+    return TeeEngineSwitchResult.Failure(stage)
+}
+
 /**
  * 关闭会等待 OMK/TA 退出并重启 keystore2，最坏需要几十秒，所以单独给 90 秒上限；
- * 超时会丢弃卡住的 root shell。只认 CLI 回显的 `tee=on` / `tee=off`，避免把
- * 非零退出或空输出误判成成功。
+ * 超时会丢弃卡住的 root shell。只认退出码为 0 且输出精确为 `tee=on/off` 的成功，
+ * 失败时解析 `tee_error=<stage>` 给 UI 定位卡在哪一步。
  */
-fun applyTeeEngineSwitch(enabled: Boolean): Boolean = runCatching {
+fun applyTeeEngineSwitch(enabled: Boolean): TeeEngineSwitchResult = runCatching {
     val state = if (enabled) "on" else "off"
-    captureKsud("builtin tee $state", timeoutMs = 90_000L) == "tee=$state"
-}.getOrDefault(false)
+    val result = captureKsudResult("builtin tee $state", timeoutMs = 90_000L)
+    parseTeeEngineSwitchResult(
+        enabled = enabled,
+        code = result.code,
+        out = result.out,
+        err = result.err,
+        timedOut = result.timedOut,
+    )
+}.getOrElse { TeeEngineSwitchResult.Failure(TeeSwitchFailureStage.UNKNOWN) }
 
 /** TEE 开关由 `builtin tee on/off` 即时执行；此函数供需要整机重启的其他操作复用。 */
 suspend fun rebootDevice(reason: String = ""): Boolean = withContext(Dispatchers.IO) {

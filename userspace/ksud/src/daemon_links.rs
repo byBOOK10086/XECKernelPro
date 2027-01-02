@@ -2,7 +2,7 @@ use std::{
     fs,
     io::{self, ErrorKind},
     os::unix::fs::symlink,
-    path::Path,
+    path::{Path, PathBuf},
 };
 
 pub fn create_alias(daemon: &Path, alias: &Path) -> io::Result<()> {
@@ -64,6 +64,49 @@ pub fn remove_alias(daemon: &Path, alias: &Path) -> io::Result<()> {
         Err(error) if error.kind() == ErrorKind::NotFound => Ok(()),
         result => result,
     }
+}
+
+pub fn ensure_owned_alias(daemon: &Path, alias: &Path) -> io::Result<()> {
+    if let Some(parent) = alias.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    match fs::symlink_metadata(alias) {
+        Ok(meta) if !meta.file_type().is_symlink() => return Ok(()),
+        Ok(_) => {
+            if fs::read_link(alias).is_ok_and(|target| points_to_daemon(daemon, alias, &target)) {
+                return Ok(());
+            }
+        }
+        Err(error) if error.kind() == ErrorKind::NotFound => {}
+        Err(error) => return Err(error),
+    }
+
+    let parent = alias.parent().unwrap_or_else(|| Path::new("."));
+    let temp_dir = tempfile::Builder::new()
+        .prefix(".daemon-link-")
+        .tempdir_in(parent)?;
+    let replacement = temp_dir.path().join("alias");
+    symlink(daemon, &replacement)?;
+    fs::rename(&replacement, alias)
+}
+
+pub fn ensure_bin_links_to_daemon(daemon: &Path, bin_dir: &Path) -> io::Result<()> {
+    for name in ["ksud", "resetprop"] {
+        ensure_owned_alias(daemon, &bin_dir.join(name))?;
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "android")]
+pub fn reconcile_own_bin_links_if_ours() -> io::Result<()> {
+    if !crate::ksucalls::probe_own_driver() {
+        return Ok(());
+    }
+    let daemon = PathBuf::from(crate::defs::DAEMON_PATH);
+    if !daemon.exists() {
+        return Ok(());
+    }
+    ensure_bin_links_to_daemon(&daemon, Path::new(crate::defs::BINARY_DIR))
 }
 
 #[cfg(test)]
@@ -144,6 +187,43 @@ mod tests {
         assert!(is_independent(&daemon, &alias)?);
         remove_alias(&daemon, &alias)?;
         assert_eq!(fs::read(&alias)?, b"independent executable");
+        Ok(())
+    }
+
+    #[test]
+    fn repoints_symlink_from_external_daemon_to_own_daemon() -> io::Result<()> {
+        let root = tempfile::tempdir()?;
+        let daemon = root.path().join("xudc");
+        let external = root.path().join("ksud");
+        let bin_dir = root.path().join("bin");
+        fs::create_dir_all(&bin_dir)?;
+        fs::write(&daemon, b"xudc")?;
+        fs::write(&external, b"external ksud")?;
+        symlink(&external, bin_dir.join("ksud"))?;
+        symlink(&external, bin_dir.join("resetprop"))?;
+
+        ensure_bin_links_to_daemon(&daemon, &bin_dir)?;
+
+        assert_eq!(fs::read_link(bin_dir.join("ksud"))?, daemon);
+        assert_eq!(fs::read_link(bin_dir.join("resetprop"))?, daemon);
+        assert_eq!(fs::read(&external)?, b"external ksud");
+        assert!(!is_independent(&daemon, &bin_dir.join("ksud"))?);
+        Ok(())
+    }
+
+    #[test]
+    fn owned_alias_keeps_regular_file_and_creates_missing_link() -> io::Result<()> {
+        let root = tempfile::tempdir()?;
+        let daemon = root.path().join("xudc");
+        let regular = root.path().join("ksud");
+        let missing = root.path().join("bin/ksud");
+        fs::write(&regular, b"standalone binary")?;
+
+        ensure_owned_alias(&daemon, &regular)?;
+        assert_eq!(fs::read(&regular)?, b"standalone binary");
+        ensure_owned_alias(&daemon, &missing)?;
+        assert_eq!(fs::read_link(&missing)?, daemon);
+        ensure_owned_alias(&daemon, &missing)?;
         Ok(())
     }
 }

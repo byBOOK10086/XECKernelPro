@@ -164,7 +164,7 @@ fun StoreDetailPage(state: StoreState, actions: StoreActions, themeId: String) {
             item(key = "meta-footer") {
                 Text(
                     text = stringResource(R.string.store_detail_checksum, theme.sha256.take(16)),
-                    fontSize = 11.sp,
+                    fontSize = Xc.type.nav,
                     color = Xc.colors.textMuted,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -205,7 +205,7 @@ fun StoreDetailPage(state: StoreState, actions: StoreActions, themeId: String) {
                     previewPager.currentPage + 1,
                     images.size,
                 ),
-                fontSize = 11.sp,
+                fontSize = Xc.type.nav,
                 color = Xc.colors.textMuted,
                 modifier = Modifier
                     .fillMaxWidth()
@@ -245,7 +245,7 @@ private fun DetailHero(
             ) {
                 Text(
                     text = theme.name,
-                    fontSize = 20.sp,
+                    fontSize = Xc.type.h1,
                     fontWeight = FontWeight.Bold,
                     color = Xc.colors.textSecondary,
                 )
@@ -317,7 +317,7 @@ private fun DetailHero(
         if (images.size > 1) {
             Text(
                 text = "${pagerState.currentPage + 1} / ${images.size}",
-                fontSize = 11.sp,
+                fontSize = Xc.type.nav,
                 color = Color.White,
                 maxLines = 1,
                 modifier = Modifier
@@ -379,7 +379,7 @@ private fun DetailHeader(theme: StoreTheme) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
                 text = theme.name,
-                fontSize = 21.sp,
+                fontSize = Xc.type.h1,
                 fontWeight = FontWeight.Bold,
                 color = Xc.colors.text,
                 maxLines = 2,
@@ -429,7 +429,7 @@ private fun DetailHeader(theme: StoreTheme) {
             ) {
                 Text(
                     text = initial,
-                    fontSize = 11.sp,
+                    fontSize = Xc.type.nav,
                     fontWeight = FontWeight.SemiBold,
                     color = Xc.colors.accent,
                 )
@@ -440,7 +440,7 @@ private fun DetailHeader(theme: StoreTheme) {
                 } else {
                     stringResource(R.string.store_source_builtin)
                 },
-                fontSize = 12.sp,
+                fontSize = Xc.type.caption,
                 color = Xc.colors.textSecondary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -451,7 +451,7 @@ private fun DetailHeader(theme: StoreTheme) {
             if (theme.updatedAt.isNotEmpty()) {
                 Text(
                     text = formatDate(theme.updatedAt),
-                    fontSize = 12.sp,
+                    fontSize = Xc.type.caption,
                     color = Xc.colors.textMuted,
                 )
             }
@@ -498,14 +498,14 @@ private fun StatCell(value: String, label: String, modifier: Modifier = Modifier
     Column(modifier = modifier, horizontalAlignment = Alignment.CenterHorizontally) {
         Text(
             text = value,
-            fontSize = 16.sp,
+            fontSize = Xc.type.body,
             fontWeight = FontWeight.Bold,
             color = Xc.colors.text,
             maxLines = 1,
         )
         Text(
             text = label,
-            fontSize = 11.sp,
+            fontSize = Xc.type.nav,
             color = Xc.colors.textMuted,
             maxLines = 1,
             modifier = Modifier.padding(top = 2.dp),
@@ -597,13 +597,13 @@ private fun DetailText(
     ) {
         Text(
             text = title,
-            fontSize = 15.sp,
+            fontSize = Xc.type.body,
             fontWeight = FontWeight.Bold,
             color = Xc.colors.text,
         )
         Text(
             text = body,
-            fontSize = 13.sp,
+            fontSize = Xc.type.sub,
             color = Xc.colors.textSecondary,
             maxLines = if (expanded) Int.MAX_VALUE else 3,
             overflow = TextOverflow.Ellipsis,
@@ -614,7 +614,7 @@ private fun DetailText(
                 text = stringResource(
                     if (expanded) R.string.store_detail_collapse else R.string.store_detail_expand
                 ),
-                fontSize = 12.sp,
+                fontSize = Xc.type.caption,
                 color = Xc.colors.accent,
                 modifier = Modifier
                     .padding(top = 4.dp)

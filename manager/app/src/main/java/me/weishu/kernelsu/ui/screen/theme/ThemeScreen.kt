@@ -14,6 +14,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.Dispatchers
@@ -39,6 +40,7 @@ fun ThemeScreen() {
     val viewModel = viewModel<ThemeViewModel>()
     val state by viewModel.ui.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val resources = LocalResources.current
     val navigator = LocalNavigator.current
     val scope = rememberCoroutineScope()
 
@@ -70,7 +72,7 @@ fun ThemeScreen() {
         scope.launch {
             val bytes = withContext(Dispatchers.IO) { viewModel.exportBytes(id) }
             if (bytes == null) {
-                toast(context.getString(R.string.themes_export_failed, "empty"))
+                toast(resources.getString(R.string.themes_export_failed, "empty"))
                 return@launch
             }
             val ok = withContext(Dispatchers.IO) {
@@ -81,9 +83,9 @@ fun ThemeScreen() {
             }
             toast(
                 if (ok) {
-                    context.getString(R.string.themes_export_done, pendingExportName)
+                    resources.getString(R.string.themes_export_done, pendingExportName)
                 } else {
-                    context.getString(R.string.themes_export_failed, "write failed")
+                    resources.getString(R.string.themes_export_failed, "write failed")
                 }
             )
         }
@@ -98,13 +100,13 @@ fun ThemeScreen() {
                 runCatching { context.contentResolver.openInputStream(uri)?.use { it.readBytes() } }.getOrNull()
             }
             if (bytes == null) {
-                toast(context.getString(R.string.themes_import_failed, "read failed"))
+                toast(resources.getString(R.string.themes_import_failed, "read failed"))
                 return@launch
             }
             viewModel.importPackage(bytes) { ok, message ->
                 toast(
-                    if (ok) context.getString(R.string.themes_import_done, message.orEmpty())
-                    else context.getString(R.string.themes_import_failed, message.orEmpty())
+                    if (ok) resources.getString(R.string.themes_import_done, message.orEmpty())
+                    else resources.getString(R.string.themes_import_failed, message.orEmpty())
                 )
             }
         }
@@ -149,14 +151,14 @@ fun ThemeScreen() {
         onApply = { id ->
             viewModel.apply(id) { ok, message ->
                 toast(
-                    if (ok) context.getString(R.string.themes_applied, id)
-                    else context.getString(R.string.themes_apply_failed, message.orEmpty())
+                    if (ok) resources.getString(R.string.themes_applied, id)
+                    else resources.getString(R.string.themes_apply_failed, message.orEmpty())
                 )
             }
         },
         onRestoreDefault = {
             viewModel.restoreDefault { ok ->
-                if (ok) toast(context.getString(R.string.themes_restored))
+                if (ok) toast(resources.getString(R.string.themes_restored))
             }
         },
         onDelete = viewModel::delete,
@@ -207,13 +209,13 @@ fun ThemeScreen() {
         onSaveEditor = {
             val problem = viewModel.validateEditor()
             when (problem) {
-                "id" -> toast(context.getString(R.string.theme_editor_invalid_id))
-                "name" -> toast(context.getString(R.string.theme_editor_name_required))
+                "id" -> toast(resources.getString(R.string.theme_editor_invalid_id))
+                "name" -> toast(resources.getString(R.string.theme_editor_name_required))
                 "empty" -> Unit
                 else -> viewModel.saveEditor { ok, message ->
                     toast(
-                        if (ok) context.getString(R.string.theme_editor_saved, message.orEmpty())
-                        else context.getString(R.string.theme_editor_save_failed, message.orEmpty())
+                        if (ok) resources.getString(R.string.theme_editor_saved, message.orEmpty())
+                        else resources.getString(R.string.theme_editor_save_failed, message.orEmpty())
                     )
                 }
             }
@@ -225,7 +227,7 @@ fun ThemeScreen() {
                     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                     clipboard.setPrimaryClip(ClipData.newPlainText("xectheme", message.orEmpty()))
                 } else {
-                    toast(context.getString(R.string.themes_publish_failed, message.orEmpty()))
+                    toast(resources.getString(R.string.themes_publish_failed, message.orEmpty()))
                 }
             }
         },

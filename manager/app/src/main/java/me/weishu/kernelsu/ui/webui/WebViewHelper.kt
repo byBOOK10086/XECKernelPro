@@ -11,6 +11,7 @@ import android.net.Uri
 import android.os.Build
 import android.webkit.JsPromptResult
 import android.webkit.JsResult
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
@@ -57,7 +58,7 @@ fun Activity.setTaskDescription(label: String) {
     }
 }
 
-@SuppressLint("SetJavaScriptEnabled")
+@SuppressLint("MissingOnRenderProcessGone", "SetJavaScriptEnabled")
 internal suspend fun prepareWebView(
     activity: Activity,
     moduleId: String,
@@ -119,6 +120,11 @@ internal suspend fun prepareWebView(
 
             // WebViewClient
             webView.webViewClient = object : WebViewClient() {
+                override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+                    webUIState.onRendererGone(view, activity.getString(R.string.webview_renderer_exited))
+                    return true
+                }
+
                 override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
                     val url = request.url
 

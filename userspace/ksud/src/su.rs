@@ -2,7 +2,7 @@ use crate::{
     defs, ksucalls,
     utils::{self, umask},
 };
-use anyhow::{Context, Ok, Result, anyhow, bail};
+use anyhow::{Context, Result, anyhow, bail};
 use getopts::Options;
 use libc::c_int;
 use log::error;

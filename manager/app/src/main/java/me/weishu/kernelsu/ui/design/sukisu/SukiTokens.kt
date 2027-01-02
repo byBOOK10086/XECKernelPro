@@ -53,6 +53,8 @@ data class SukiColors(
     val navBg: Color,
     /** 字标里的 "Ultra"。 */
     val brandBlue: Color,
+    /** Ink drawn on translucent navigation glass rather than an opaque tint. */
+    val glassInk: Color,
 )
 
 /** 浅色档（设计稿口径）。 */
@@ -75,6 +77,7 @@ val SukiLightColors = SukiColors(
     dangerTint = Color(0xFFFBECEA),
     navBg = Color(0xFFEEF0EC),
     brandBlue = Color(0xFF4166BF),
+    glassInk = Color(0xFF1C1F24),
 )
 
 /**
@@ -103,6 +106,7 @@ val SukiDarkColors = SukiColors(
     dangerTint = Color(0xFF2A1816),
     navBg = Color(0xFF1B201F),
     brandBlue = Color(0xFF7E9FE0),
+    glassInk = Color(0xFFE8EDEB),
 )
 
 /**

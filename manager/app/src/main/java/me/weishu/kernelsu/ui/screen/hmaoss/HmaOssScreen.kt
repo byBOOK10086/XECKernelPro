@@ -17,6 +17,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -34,6 +35,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.json.JSONObject
 import me.weishu.kernelsu.R
 import me.weishu.kernelsu.data.model.Module
 import me.weishu.kernelsu.data.repository.ModuleRepositoryImpl
@@ -42,8 +44,10 @@ import me.weishu.kernelsu.ui.design.panel.Xc8Panel
 import me.weishu.kernelsu.ui.design.panel.Xc8Row
 import me.weishu.kernelsu.ui.navigation3.LocalNavigator
 import me.weishu.kernelsu.ui.util.awaitRootShell
+import me.weishu.kernelsu.ui.util.captureKsud
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
+import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.TopAppBar
@@ -56,6 +60,44 @@ private const val HMA_PACKAGE = "org.frknkrc44.hma_oss"
 private const val HMA_MODULE_ID = "hma_oss_zygisk"
 private const val REZYGISK_MODULE_ID = "rezygisk"
 
+private data class ZygiskRuntimeStatus(
+    val installed: Boolean,
+    val enabled: Boolean,
+    val yielded: Boolean,
+    val monitorActive: Boolean,
+    val daemonActive: Boolean,
+    val zygoteInjected: Boolean,
+    val fullyActive: Boolean,
+    val version: String,
+    val loadedModules: List<String>,
+) {
+    companion object {
+        fun parse(raw: String): ZygiskRuntimeStatus? = runCatching {
+            val obj = JSONObject(raw)
+            val monitor = obj.optJSONObject("monitor")
+            val daemon = obj.optJSONObject("daemon")
+            val zygote = obj.optJSONObject("zygote")
+            val modulesArr = obj.optJSONArray("modules")
+            val modules = buildList {
+                if (modulesArr != null) {
+                    for (i in 0 until modulesArr.length()) add(modulesArr.optString(i))
+                }
+            }
+            ZygiskRuntimeStatus(
+                installed = obj.optBoolean("installed"),
+                enabled = obj.optBoolean("enabled"),
+                yielded = obj.optBoolean("yielded"),
+                monitorActive = monitor?.optBoolean("active") == true,
+                daemonActive = daemon?.optBoolean("active") == true,
+                zygoteInjected = zygote?.optBoolean("injected") == true,
+                fullyActive = obj.optBoolean("fullyActive"),
+                version = obj.optString("version"),
+                loadedModules = modules,
+            )
+        }.getOrNull()
+    }
+}
+
 @Composable
 fun HmaOssScreen() {
     val context = LocalContext.current
@@ -67,14 +109,26 @@ fun HmaOssScreen() {
     var appInfo by remember { mutableStateOf<PackageInfo?>(null) }
     var checkingModules by remember { mutableStateOf(true) }
     var modules by remember { mutableStateOf<List<Module>?>(null) }
+    var runtimeStatus by remember { mutableStateOf<ZygiskRuntimeStatus?>(null) }
+    var actionRunning by remember { mutableStateOf(false) }
+    var refreshTick by remember { mutableIntStateOf(0) }
+    val zygiskOkMsg = stringResource(R.string.zygisk_action_ok)
+    val zygiskFailMsg = stringResource(R.string.zygisk_action_failed)
 
-    LifecycleResumeEffect(context) {
+    LifecycleResumeEffect(context, refreshTick) {
         val refresh = scope.launch {
             appInfo = withContext(Dispatchers.IO) { context.packageManager.findHmaApp() }
             checkingApp = false
 
             val hasRoot = awaitRootShell(timeoutMs = 2_500L).isRoot
             modules = if (hasRoot) repository.getModules().getOrNull() else null
+            runtimeStatus = if (hasRoot) {
+                withContext(Dispatchers.IO) {
+                    ZygiskRuntimeStatus.parse(captureKsud("zygisk status", timeoutMs = 10_000L))
+                }
+            } else {
+                null
+            }
             checkingModules = false
         }
         onPauseOrDispose { refresh.cancel() }
@@ -118,6 +172,82 @@ fun HmaOssScreen() {
             item {
                 Column(modifier = Modifier.padding(vertical = 12.dp)) {
                     Xc8Panel {
+                        val activeText = when {
+                            runtimeStatus?.fullyActive == true ->
+                                stringResource(R.string.zygisk_runtime_active)
+                            runtimeStatus?.yielded == true || runtimeStatus?.installed == false ->
+                                stringResource(R.string.zygisk_runtime_yielded)
+                            else -> stringResource(R.string.zygisk_runtime_inactive)
+                        }
+                        val yes = stringResource(R.string.zygisk_comp_ok)
+                        val no = stringResource(R.string.zygisk_comp_bad)
+                        Xc8Row(
+                            title = stringResource(R.string.zygisk_runtime_title),
+                            subtitle = if (runtimeStatus == null) {
+                                stringResource(R.string.hma_oss_checking)
+                            } else {
+                                val s = runtimeStatus!!
+                                "$activeText · ${s.version}\n" + stringResource(
+                                    R.string.zygisk_runtime_details,
+                                    if (s.monitorActive) yes else no,
+                                    if (s.daemonActive) yes else no,
+                                    if (s.zygoteInjected) yes else no,
+                                )
+                            },
+                        )
+                        Xc8Row(
+                            title = stringResource(R.string.zygisk_loaded_modules),
+                            subtitle = runtimeStatus?.loadedModules?.takeIf { it.isNotEmpty() }
+                                ?.joinToString(", ") ?: stringResource(R.string.zygisk_none_loaded),
+                        )
+                        Xc8Row(
+                            title = stringResource(
+                                if (actionRunning) R.string.zygisk_action_running
+                                else R.string.zygisk_ensure_now,
+                            ),
+                            subtitle = stringResource(R.string.zygisk_ensure_summary),
+                            enabled = !actionRunning,
+                            onClick = {
+                                actionRunning = true
+                                scope.launch {
+                                    val ok = withContext(Dispatchers.IO) {
+                                        captureKsud("zygisk ensure", timeoutMs = 90_000L)
+                                            .trim() == "true"
+                                    }
+                                    actionRunning = false
+                                    refreshTick++
+                                    Toast.makeText(
+                                        context,
+                                        if (ok) zygiskOkMsg else zygiskFailMsg,
+                                        Toast.LENGTH_SHORT,
+                                    ).show()
+                                }
+                            },
+                        )
+                        Xc8Row(
+                            title = stringResource(
+                                if (actionRunning) R.string.zygisk_action_running
+                                else R.string.zygisk_switch_rezygisk,
+                            ),
+                            subtitle = stringResource(R.string.zygisk_switch_rezygisk_summary),
+                            enabled = !actionRunning,
+                            onClick = {
+                                actionRunning = true
+                                scope.launch {
+                                    val ok = withContext(Dispatchers.IO) {
+                                        captureKsud("zygisk switch rezygisk", timeoutMs = 120_000L)
+                                            .trim() == "true"
+                                    }
+                                    actionRunning = false
+                                    refreshTick++
+                                    Toast.makeText(
+                                        context,
+                                        if (ok) zygiskOkMsg else zygiskFailMsg,
+                                        Toast.LENGTH_SHORT,
+                                    ).show()
+                                }
+                            },
+                        )
                         Xc8Row(
                             title = stringResource(R.string.hma_oss_app),
                             subtitle = if (checkingApp) {

@@ -138,13 +138,13 @@ private fun CurrentThemeCard(state: StoreState, actions: StoreActions) {
             ) {
                 Text(
                     text = stringResource(R.string.store_current_theme),
-                    fontSize = 11.sp,
+                    fontSize = Xc.type.nav,
                     color = Xc.colors.accent,
                     maxLines = 1,
                 )
                 Text(
                     text = current?.name ?: stringResource(R.string.store_current_theme_none),
-                    fontSize = 16.sp,
+                    fontSize = Xc.type.body,
                     fontWeight = FontWeight.Bold,
                     color = Xc.colors.text,
                     maxLines = 1,
@@ -157,7 +157,7 @@ private fun CurrentThemeCard(state: StoreState, actions: StoreActions) {
                     } else {
                         stringResource(R.string.store_current_theme_hint)
                     },
-                    fontSize = 11.sp,
+                    fontSize = Xc.type.nav,
                     color = Xc.colors.textMuted,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
@@ -175,7 +175,7 @@ private fun CurrentThemeCard(state: StoreState, actions: StoreActions) {
         }
         Text(
             text = installedCountLabel(state.installedThemes.size),
-            fontSize = 11.sp,
+            fontSize = Xc.type.nav,
             color = Xc.colors.textMuted,
             maxLines = 1,
             modifier = Modifier.padding(top = 9.dp),
@@ -353,7 +353,7 @@ private fun DownloadRow(
         ) {
             Text(
                 text = theme.name,
-                fontSize = 14.sp,
+                fontSize = Xc.type.sub,
                 fontWeight = FontWeight.SemiBold,
                 color = Xc.colors.text,
                 maxLines = 1,
@@ -361,7 +361,7 @@ private fun DownloadRow(
             )
             Text(
                 text = downloadStateLabel(download),
-                fontSize = 11.sp,
+                fontSize = Xc.type.nav,
                 color = when (download) {
                     is StoreDownloadState.Failed -> Xc.colors.danger
                     is StoreDownloadState.Installed -> Xc.colors.success
@@ -465,13 +465,13 @@ private fun SourceDialog(state: StoreState, actions: StoreActions) {
     ) {
         Text(
             text = stringResource(R.string.store_source_title),
-            fontSize = 15.sp,
+            fontSize = Xc.type.body,
             fontWeight = FontWeight.SemiBold,
             color = Xc.colors.text,
         )
         Text(
             text = stringResource(R.string.store_source_hint),
-            fontSize = 12.sp,
+            fontSize = Xc.type.caption,
             color = Xc.colors.textMuted,
             modifier = Modifier.padding(top = 2.dp, bottom = 8.dp),
         )

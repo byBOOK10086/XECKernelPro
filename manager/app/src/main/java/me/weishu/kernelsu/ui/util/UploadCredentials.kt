@@ -4,6 +4,8 @@ import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
+import androidx.core.content.edit
+import me.weishu.kernelsu.core.editAndCommit
 import org.json.JSONObject
 import java.security.KeyStore
 import javax.crypto.Cipher
@@ -76,10 +78,10 @@ object UploadCredentials {
                 .put("pass", pass)
                 .toString()
             val encrypted = cipher.doFinal(payload.toByteArray(Charsets.UTF_8))
-            prefs(context).edit()
-                .putString(KEY_CIPHER, Base64.encodeToString(encrypted, Base64.NO_WRAP))
-                .putString(KEY_IV, Base64.encodeToString(cipher.iv, Base64.NO_WRAP))
-                .commit()
+            prefs(context).editAndCommit {
+                putString(KEY_CIPHER, Base64.encodeToString(encrypted, Base64.NO_WRAP))
+                putString(KEY_IV, Base64.encodeToString(cipher.iv, Base64.NO_WRAP))
+            }
         }.getOrDefault(false)
     }
 
@@ -109,7 +111,10 @@ object UploadCredentials {
 
     /** 清除已保存的账号口令密文（不删除 Keystore 密钥，下次保存可复用）。 */
     fun clear(context: Context) {
-        prefs(context).edit().remove(KEY_CIPHER).remove(KEY_IV).commit()
+        prefs(context).edit(commit = true) {
+            remove(KEY_CIPHER)
+            remove(KEY_IV)
+        }
     }
 
     private fun prefs(context: Context) =

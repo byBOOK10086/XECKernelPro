@@ -1,6 +1,7 @@
 package me.weishu.kernelsu.kpatch
 
 import android.content.Context
+import androidx.core.content.edit
 import java.io.File
 import me.weishu.kernelsu.privilege.SuperkeyStore
 
@@ -39,7 +40,7 @@ object KPatch {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         prefs.getString(KEY_SUPERKEY, null)?.let { legacy ->
             SuperkeyStore.saveLocal(context, legacy)
-            prefs.edit().remove(KEY_SUPERKEY).apply()
+            prefs.edit { remove(KEY_SUPERKEY) }
             return legacy
         }
         SuperkeyStore.loadLocal(context)?.let { return it }

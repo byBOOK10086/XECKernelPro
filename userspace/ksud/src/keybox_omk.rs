@@ -1224,9 +1224,8 @@ mod tests {
         let key_content_start = key_start + "<PrivateKey format=\"pem\">".len();
         let key_end = BUNDLED_OMK.find("</PrivateKey>").expect("private key end");
         let modified = format!(
-            "{}{}{}",
+            "{}\n{no_params_pem}\n{}",
             &BUNDLED_OMK[..key_content_start],
-            format!("\n{no_params_pem}\n"),
             &BUNDLED_OMK[key_end..]
         );
         let derived = derive_omk_details(&modified).expect("SEC1 without params derives");

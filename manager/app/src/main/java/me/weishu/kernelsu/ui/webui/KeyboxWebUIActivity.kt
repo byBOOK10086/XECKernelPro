@@ -1,14 +1,18 @@
 package me.weishu.kernelsu.ui.webui
 
 import android.annotation.SuppressLint
-import android.app.Activity
 import android.os.Bundle
 import android.webkit.JavascriptInterface
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.enableEdgeToEdge
 import androidx.webkit.WebViewAssetLoader
+import androidx.core.graphics.drawable.toDrawable
 import com.topjohnwu.superuser.ShellUtils
 import me.weishu.kernelsu.R
 import me.weishu.kernelsu.ui.screen.tools.KeyboxAutoUpdater
@@ -35,25 +39,30 @@ import java.util.concurrent.Executors
  * 不在 `/data/adb/modules`，管理器不会给它挂 WebUI 入口；把面板放在管理器里
  * 既保持了「引擎零残留」，也让入口固定在设置 → Keybox 签发。
  */
-@SuppressLint("SetJavaScriptEnabled")
-class KeyboxWebUIActivity : Activity() {
+@SuppressLint("MissingOnRenderProcessGone", "SetJavaScriptEnabled")
+class KeyboxWebUIActivity : ComponentActivity() {
     private lateinit var webView: WebView
     private val worker = Executors.newSingleThreadExecutor()
     private val busy = java.util.concurrent.atomic.AtomicBoolean(false)
     @Volatile private var closed = false
+    private var webViewReleased = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         title = getString(R.string.settings_keybox_issue)
         val dark = intent.getBooleanExtra(EXTRA_DARK, false)
         val bar = if (dark) 0xFF111318.toInt() else 0xFFF6F7FA.toInt()
-        window.statusBarColor = bar
-        window.navigationBarColor = bar
-        window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(bar))
-        androidx.core.view.WindowCompat.getInsetsController(window, window.decorView).apply {
-            isAppearanceLightStatusBars = !dark
-            isAppearanceLightNavigationBars = !dark
-        }
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.auto(
+                android.graphics.Color.TRANSPARENT,
+                android.graphics.Color.TRANSPARENT,
+            ) { dark },
+            navigationBarStyle = SystemBarStyle.auto(
+                android.graphics.Color.TRANSPARENT,
+                android.graphics.Color.TRANSPARENT,
+            ) { dark },
+        )
+        window.setBackgroundDrawable(bar.toDrawable())
         val loader = WebViewAssetLoader.Builder()
             .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(this))
             .build()
@@ -68,6 +77,11 @@ class KeyboxWebUIActivity : Activity() {
             settings.blockNetworkLoads = true
             isSaveEnabled = false
             webViewClient = object : WebViewClient() {
+                override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+                    releaseAfterRendererExit(view)
+                    return true
+                }
+
                 override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?) = true
                 @Deprecated("Legacy WebView callback")
                 override fun shouldOverrideUrlLoading(view: WebView?, url: String?) = true
@@ -84,9 +98,36 @@ class KeyboxWebUIActivity : Activity() {
     }
 
     override fun onDestroy() {
-        closed = true
-        worker.shutdownNow()
+        synchronized(worker) {
+            closed = true
+            worker.shutdownNow()
+        }
+        releaseWebView()
         super.onDestroy()
+    }
+
+    private fun releaseAfterRendererExit(view: WebView?) {
+        if (!::webView.isInitialized || (view != null && view !== webView)) return
+        val firstExit = !closed
+        synchronized(worker) {
+            closed = true
+            worker.shutdownNow()
+        }
+        releaseWebView(view)
+        if (firstExit) {
+            android.widget.Toast.makeText(applicationContext, R.string.webview_renderer_exited, android.widget.Toast.LENGTH_SHORT).show()
+            finish()
+        }
+    }
+
+    private fun releaseWebView(expected: WebView? = null) {
+        if (webViewReleased || !::webView.isInitialized) return
+        if (expected != null && expected !== webView) return
+        webViewReleased = true
+        webView.removeJavascriptInterface("XecKeybox")
+        webView.stopLoading()
+        (webView.parent as? android.view.ViewGroup)?.removeView(webView)
+        webView.destroy()
     }
 
     private fun denied() = WebResourceResponse("text/plain", "UTF-8", ByteArrayInputStream(ByteArray(0)))

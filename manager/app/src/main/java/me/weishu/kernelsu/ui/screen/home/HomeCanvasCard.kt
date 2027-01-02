@@ -200,7 +200,7 @@ private fun SampleStatus() {
         Spacer(Modifier.width(8.dp))
         Text(
             stringResource(R.string.home_hero_ready), color = Xc.colors.textMuted,
-            fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp,
+            fontSize = Xc.type.caption, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp,
         )
     }
     Spacer(Modifier.height(8.dp))
@@ -210,7 +210,7 @@ private fun SampleStatus() {
     )
     Text(
         "LKM · SELinux ${selinuxLabel("Enforcing")}", color = Xc.colors.textSecondary,
-        fontSize = 13.sp, lineHeight = 18.sp, modifier = Modifier.padding(top = 4.dp),
+        fontSize = Xc.type.sub, lineHeight = 18.sp, modifier = Modifier.padding(top = 4.dp),
     )
 }
 
@@ -246,7 +246,7 @@ private fun SampleStats() {
                 }
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    stringResource(item.label), color = Xc.colors.textMuted, fontSize = 13.sp,
+                    stringResource(item.label), color = Xc.colors.textMuted, fontSize = Xc.type.sub,
                     maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
             }

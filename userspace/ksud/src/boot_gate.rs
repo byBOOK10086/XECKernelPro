@@ -14,7 +14,7 @@
 //! unaffected by this gate.
 
 use const_format::concatcp;
-use log::{info, warn};
+use log::{debug, info, warn};
 use std::fs;
 use std::path::Path;
 
@@ -39,7 +39,20 @@ impl State {
 }
 
 fn prop(name: &str) -> String {
-    crate::utils::getprop(name).unwrap_or_default()
+    crate::utils::getprop(name).unwrap_or_else(|| {
+        debug!("boot_gate: property {name} is absent");
+        String::new()
+    })
+}
+
+fn read_boot_source(path: &str) -> String {
+    match fs::read_to_string(path) {
+        Ok(contents) => contents,
+        Err(error) => {
+            debug!("boot_gate: cannot read {path}: {error}");
+            String::new()
+        }
+    }
 }
 
 use crate::boot_gate_policy::{raw_unlock_triple, unlock_verdict};
@@ -61,8 +74,8 @@ pub fn capture() -> State {
         // 属性区可能已经被 ROM/PIF/其他模块改写成 locked/green。原始 bootconfig
         // 与 cmdline 在本函数调用时还没被 bootstate 改写，拿它们再做一次真值校验；
         // 只有原始三元组完整满足 unlocked 才翻案，真锁设备仍保持 locked。
-        let bootconfig = fs::read_to_string("/proc/bootconfig").unwrap_or_default();
-        let cmdline = fs::read_to_string("/proc/cmdline").unwrap_or_default();
+        let bootconfig = read_boot_source("/proc/bootconfig");
+        let cmdline = read_boot_source("/proc/cmdline");
         if let Some((raw_flash, raw_verified, raw_vbmeta)) =
             raw_unlock_triple(&bootconfig, &cmdline)
         {
@@ -108,8 +121,16 @@ pub fn capture() -> State {
 /// verdict from a different boot id all mean locked: the conservative side is
 /// "engines off", never "engines on".
 pub fn state() -> State {
-    let Ok(text) = fs::read_to_string(GATE_PATH) else {
-        return State::Locked;
+    let text = match fs::read_to_string(GATE_PATH) {
+        Ok(text) => text,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            debug!("boot_gate: captured state is absent; keeping engines locked");
+            return State::Locked;
+        }
+        Err(error) => {
+            warn!("boot_gate: cannot read {GATE_PATH}: {error}; keeping engines locked");
+            return State::Locked;
+        }
     };
     let mut unlocked = false;
     let mut boot_id = String::new();
@@ -127,8 +148,13 @@ pub fn state() -> State {
 }
 
 fn current_boot_id() -> String {
-    fs::read_to_string("/proc/sys/kernel/random/boot_id")
-        .map_or_default(|value| value.trim().to_string())
+    match fs::read_to_string("/proc/sys/kernel/random/boot_id") {
+        Ok(value) => value.trim().to_string(),
+        Err(error) => {
+            warn!("boot_gate: cannot read boot_id: {error}; keeping engines locked");
+            String::new()
+        }
+    }
 }
 
 /// True only when the engine table may run on this boot.

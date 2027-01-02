@@ -65,6 +65,8 @@ def _git(root: pathlib.Path, *args: str) -> str:
         cwd=root,
         capture_output=True,
         text=True,
+        encoding='utf-8',
+        errors='replace',
         check=True,
     ).stdout
 
@@ -139,7 +141,7 @@ def check_release(root: pathlib.Path, current: int, tag: str, expected_sha: str,
         raise ValueError('release requires exactly one APK artifact')
     apk = apks[0]
     badging = subprocess.run([aapt2, 'dump', 'badging', str(apk)], capture_output=True,
-                             text=True, encoding='utf-8', check=True).stdout
+                             text=True, encoding='utf-8', errors='replace', check=True).stdout
     validate_apk(apk.name, badging, current, expected_tag=tag)
     return release_versions(json.loads(pathlib.Path(releases_json).read_text(encoding='utf-8')), tag)
 

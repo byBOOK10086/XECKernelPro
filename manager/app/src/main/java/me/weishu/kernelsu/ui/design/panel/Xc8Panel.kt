@@ -64,7 +64,7 @@ fun Xc8SectionLabel(
     ) {
         Text(
             text = text,
-            fontSize = 12.sp,
+            fontSize = Xc.type.caption,
             fontWeight = FontWeight.SemiBold,
             letterSpacing = 1.2.sp,
             color = Xc.colors.textMuted,
@@ -159,7 +159,7 @@ fun Xc8Row(
                     Modifier.clickable(
                         interactionSource = interaction,
                         indication = null,
-                        onClick = { onClick?.invoke() },
+                        onClick = { onClick() },
                     )
                 }
             )
@@ -184,7 +184,7 @@ fun Xc8Row(
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = title,
-                fontSize = 15.sp,
+                fontSize = Xc.type.body,
                 lineHeight = 22.sp,
                 color = effectiveTitleColor,
                 maxLines = 1,
@@ -194,7 +194,7 @@ fun Xc8Row(
                 Spacer(Modifier.height(2.dp))
                 Text(
                     text = subtitle,
-                    fontSize = 13.sp,
+                    fontSize = Xc.type.sub,
                     lineHeight = 18.sp,
                     color = subtitleColor,
                     maxLines = 2,
@@ -220,7 +220,7 @@ fun Xc8Value(text: String, modifier: Modifier = Modifier, tint: Color = Xc.color
     Text(
         text = text,
         modifier = modifier,
-        fontSize = 15.sp,
+        fontSize = Xc.type.body,
         color = tint,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
@@ -264,7 +264,7 @@ fun Xc8Tag(text: String, modifier: Modifier = Modifier, tone: Xc8Tone = Xc8Tone.
             .clip(Xc.shapes.xs)
             .background(background)
             .padding(horizontal = 7.dp, vertical = 2.dp),
-        fontSize = 12.sp,
+        fontSize = Xc.type.caption,
         color = foreground,
         maxLines = 1,
     )
@@ -285,7 +285,7 @@ fun Xc8Note(text: String, modifier: Modifier = Modifier) {
     ) {
         Text(
             text = text,
-            fontSize = 12.sp,
+            fontSize = Xc.type.caption,
             lineHeight = 16.sp,
             color = Xc.colors.textMuted,
             modifier = Modifier.padding(start = RowPaddingH, end = RowPaddingH, top = 2.dp, bottom = 10.dp),
@@ -299,14 +299,14 @@ fun Xc8KeyValueCell(label: String, value: String, modifier: Modifier = Modifier)
     Column(modifier = modifier.padding(horizontal = RowPaddingH, vertical = 9.dp)) {
         Text(
             text = label,
-            fontSize = 12.sp,
+            fontSize = Xc.type.caption,
             color = Xc.colors.textMuted,
             maxLines = 1,
         )
         Spacer(Modifier.height(2.dp))
         Text(
             text = value,
-            fontSize = 13.sp,
+            fontSize = Xc.type.sub,
             fontWeight = FontWeight.Medium,
             color = Xc.colors.text,
             maxLines = 1,
@@ -372,7 +372,7 @@ fun Xc8Button(
             .padding(horizontal = 14.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Text(text = text, fontSize = 13.sp, color = contentColor, maxLines = 1)
+        Text(text = text, fontSize = Xc.type.sub, color = contentColor, maxLines = 1)
     }
 }
 
@@ -398,12 +398,12 @@ fun Xc8PageHeading(
     ) {
         Column(modifier = Modifier.weight(1f)) {
             if (kicker != null) {
-                Text(text = kicker, fontSize = 12.sp, color = Xc.colors.textMuted, maxLines = 1)
+                Text(text = kicker, fontSize = Xc.type.caption, color = Xc.colors.textMuted, maxLines = 1)
                 Spacer(Modifier.height(2.dp))
             }
             Text(
                 text = title,
-                fontSize = 24.sp,
+                fontSize = Xc.type.stat,
                 fontWeight = FontWeight.SemiBold,
                 color = Xc.colors.text,
                 maxLines = 1,
@@ -413,7 +413,7 @@ fun Xc8PageHeading(
                 Spacer(Modifier.height(4.dp))
                 Text(
                     text = subtitle,
-                    fontSize = 13.sp,
+                    fontSize = Xc.type.sub,
                     lineHeight = 17.sp,
                     color = Xc.colors.textSecondary,
                 )

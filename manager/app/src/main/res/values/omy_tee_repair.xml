@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools">
     <string name="omy_tee_repair_title">TEE diagnosis and repair</string>
     <string name="omy_tee_repair_read_only">Diagnosis is read-only. Opening this dialog or refreshing does not start a repair. Boot properties are reported values, not proof of hardware attestation.</string>
     <string name="omy_tee_repair_diagnosing">Reading engine, keybox and vendor tool status…</string>
@@ -7,7 +7,7 @@
     <string name="omy_tee_repair_no">No</string>
     <string name="omy_tee_repair_unknown">Unknown</string>
     <string name="omy_tee_repair_engine">OMY engine: %1$s\nEnabled: %2$s · PID: %3$d · Injected: %4$s</string>
-    <string name="omy_tee_repair_keybox">Keybox present: %1$s · %2$d bytes\nKeybox validation passed: %3$s</string>
+    <string name="omy_tee_repair_keybox" tools:ignore="PluralsCandidate">Keybox present: %1$s · %2$d bytes\nKeybox validation passed: %3$s</string>
     <string name="omy_tee_repair_targets">Targets: %1$d · FORGE: %2$d · PATCH: %3$d · AUTO: %4$d</string>
     <string name="omy_tee_repair_boot">Reported boot state: %1$s\nFlash locked: %2$s · Device state: %3$s</string>
     <string name="omy_tee_repair_software_hint">OMY software restoration fetches a keybox, restores and starts the bundled software engine, gives it priority over external copies, and requests automatic startup. It does not rewrite the vendor TEE or restore hardware trust. Startup after reboot depends on daemon support. This can take several minutes.</string>

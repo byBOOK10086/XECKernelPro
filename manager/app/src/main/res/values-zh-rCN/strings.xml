@@ -2,9 +2,12 @@
 <resources xmlns:tools="http://schemas.android.com/tools">
     <string name="home">主页</string>
     <string name="home_not_installed">未安装</string>
-    <string name="home_hero_external_status">ROOT 已就绪 · 外部内核</string>
-    <string name="home_hero_external_title">内核运行中 · 外部 KernelSU</string>
-    <string name="home_hero_external_subtitle">这台机器的内核跑的是外部 KernelSU，没有把本管理器认成它的管理器。Root 可以用，但 SUSFS、TEE 这类内核级功能需要换成我们自己的内核。</string>
+    <string name="home_hero_external_status">外部 Root · 非 XECKernel</string>
+    <string name="home_hero_external_title">外部内核运行中 · 非 XECKernel</string>
+    <string name="home_hero_external_subtitle">这台机器当前跑的是外部 KernelSU 内核，XEC 驱动与内置功能未生效。点击可刷入 XECKernel。</string>
+    <string name="home_hero_external_root_title">外部 Root 运行中</string>
+    <string name="home_hero_external_root_status">外部 Root · 非 XECKernel 环境</string>
+    <string name="home_hero_external_root_subtitle">当前 Root 来自其他内核或管理器，XEC 驱动与内核级功能未生效。点击可刷入 XECKernel。</string>
     <string name="home_click_to_install">点击安装</string>
     <string name="home_working">正在运行</string>
     <string name="home_working_version">版本：%s</string>
@@ -436,6 +439,15 @@ XEC 项目组
     <string name="settings_tee_engine">内置 TEE/TS 引擎</string>
     <string name="settings_tee_engine_summary">在 keystore2 里模拟密钥证明链。关掉只取消这层模拟——root、模块、隐藏全部照常；关闭后 OMK 立即停止，无需重启，下一轮开机也不启动。</string>
     <string name="settings_tee_engine_failed">内置 TEE/TS 引擎开关修改失败</string>
+    <string name="settings_tee_engine_failed_lock">等待其他引擎操作结束时超时，开关未修改</string>
+    <string name="settings_tee_engine_failed_guard">记录引擎关闭状态失败，开关未修改</string>
+    <string name="settings_tee_engine_failed_stop">停止 OMK/TA 进程失败，开关未修改</string>
+    <string name="settings_tee_engine_failed_external">压制外部引擎模块失败，开关未修改</string>
+    <string name="settings_tee_engine_failed_runtime">暂存运行期文件失败，开关未修改</string>
+    <string name="settings_tee_engine_failed_keystore">重启 keystore2 失败，开关未修改</string>
+    <string name="settings_tee_engine_failed_trees">暂存内置引擎树失败，开关未修改</string>
+    <string name="settings_tee_engine_failed_rollback">关闭失败且回滚不完整，请查看引擎诊断</string>
+    <string name="settings_tee_engine_failed_timeout">TEE 引擎开关超时，已保持原状态</string>
     <string name="settings_tee_engine_started">TEE 引擎已启动</string>
     <string name="settings_tee_engine_stopped">TEE 引擎已停止</string>
     <string name="settings_tee_diag">TEE 诊断与修复</string>
@@ -448,6 +460,89 @@ XEC 项目组
     <string name="settings_tee_diag_rkp">厂商 RKP 重签（当前 keybox）</string>
     <string name="settings_tee_diag_close">关闭</string>
     <string name="settings_tee_diag_repair_failed">修复未完成：%1$s</string>
+    <string name="settings_tee_diag_section_engine">引擎与注入</string>
+    <string name="settings_tee_diag_section_keybox">Keybox 与 OMK</string>
+    <string name="settings_tee_diag_section_route">路由与启动状态</string>
+    <string name="settings_tee_diag_section_external">外部引擎</string>
+    <string name="settings_tee_diag_section_results">最近操作</string>
+    <string name="settings_tee_diag_engine">内置引擎</string>
+    <string name="settings_tee_diag_enabled">已启用</string>
+    <string name="settings_tee_diag_disabled">已停用</string>
+    <string name="settings_tee_diag_needs_attention">需要处理</string>
+    <string name="settings_tee_diag_engine_pid">密钥引擎进程</string>
+    <string name="settings_tee_diag_pid">PID %1$d</string>
+    <string name="settings_tee_diag_not_running">未运行</string>
+    <string name="settings_tee_diag_injection">keystore2 注入</string>
+    <string name="settings_tee_diag_injected">已注入</string>
+    <string name="settings_tee_diag_not_injected">未注入</string>
+    <string name="settings_tee_diag_unknown">未知</string>
+    <string name="settings_tee_diag_daemon">密钥守护进程</string>
+    <string name="settings_tee_diag_daemon_missing">二进制缺失</string>
+    <string name="settings_tee_diag_keybox">Keybox</string>
+    <string name="settings_tee_diag_keybox_present">已安装</string>
+    <string name="settings_tee_diag_keybox_missing">缺失</string>
+    <string name="settings_tee_diag_keybox_valid">校验通过</string>
+    <string name="settings_tee_diag_keybox_invalid">校验失败</string>
+    <string name="settings_tee_diag_check_result">校验结果</string>
+    <string name="settings_tee_diag_days_left">剩余 %1$d 天</string>
+    <plurals name="settings_tee_diag_expired_days">
+        <item quantity="other">已过期 %1$d 天</item>
+    </plurals>
+    <string name="settings_tee_diag_keybox_identity">设备 / 根类型</string>
+    <string name="settings_tee_diag_keybox_revocation">吊销状态</string>
+    <string name="settings_tee_diag_omk">OMK 一致性</string>
+    <string name="settings_tee_diag_omk_consistent">一致</string>
+    <string name="settings_tee_diag_omk_inconsistent">不一致</string>
+    <string name="settings_tee_diag_omk_unknown">无法判定</string>
+    <string name="settings_tee_diag_omk_detail">live %1$s · carrier %2$s · OMK %3$s</string>
+    <string name="settings_tee_diag_omk_method">判定方式：%1$s</string>
+    <string name="settings_tee_diag_detector_route">检测器路由</string>
+    <string name="settings_tee_diag_targets">注入目标</string>
+    <string name="settings_tee_diag_targets_value" tools:ignore="PluralsCandidate">共 %1$d 个 · FORGE %2$d · PATCH %3$d · AUTO %4$d</string>
+    <string name="settings_tee_diag_boot_state">启动属性</string>
+    <string name="settings_tee_diag_rkp_tool">RKP 工具</string>
+    <string name="settings_tee_diag_cache_age">证明缓存</string>
+    <string name="settings_tee_diag_cache_ms">%1$d 毫秒</string>
+    <string name="settings_tee_diag_errors">探测错误</string>
+    <string name="settings_tee_diag_log">引擎日志</string>
+    <string name="settings_tee_diag_log_show">查看</string>
+    <string name="settings_tee_diag_log_hide">收起</string>
+    <string name="settings_tee_diag_result_ok">通过</string>
+    <string name="settings_tee_diag_result_failed">失败</string>
+    <string name="settings_tee_diag_attestation_result">硬件证明</string>
+    <string name="settings_tee_diag_rkp_result">厂商 RKP 重签</string>
+    <string name="settings_tee_diag_external_none">没有被内置引擎压制的外部引擎</string>
+    <string name="settings_tee_diag_external_loading">正在读取外部引擎状态…</string>
+    <string name="settings_tee_diag_external_restorable">可恢复</string>
+    <string name="settings_tee_diag_external_blocked">路径被占用</string>
+    <string name="settings_tee_diag_external_kind_marker">已写入压制标记</string>
+    <string name="settings_tee_diag_external_kind_moved">已移走备份</string>
+    <string name="settings_tee_diag_external_restore">恢复外部引擎</string>
+    <string name="settings_tee_diag_external_confirm">恢复只会解除内置引擎对第三方模块的压制，不会自动关闭内置引擎。两者同时启用时仍由内置引擎优先。</string>
+    <string name="settings_tee_diag_external_confirm_action">确认恢复</string>
+    <string name="settings_tee_diag_cancel">取消</string>
+    <string name="settings_tee_diag_external_busy">正在恢复外部引擎…</string>
+    <string name="settings_tee_diag_external_done_all">恢复成功：%1$d 项</string>
+    <string name="settings_tee_diag_external_done_partial" tools:ignore="PluralsCandidate">部分完成：已恢复 %1$d 项，未恢复 %2$d 项</string>
+    <string name="settings_tee_diag_external_done_none" tools:ignore="PluralsCandidate">恢复未完成：%1$d 项未恢复</string>
+    <string name="settings_tee_diag_external_outcome_restored">已恢复</string>
+    <string name="settings_tee_diag_external_outcome_conflict">冲突</string>
+    <string name="settings_tee_diag_external_outcome_failed">失败</string>
+    <string name="settings_tee_diag_external_reason_target_exists">原模块路径已有新内容，未覆盖。</string>
+    <string name="settings_tee_diag_external_reason_marker_missing">压制标记已不存在，未做任何修改。</string>
+    <string name="settings_tee_diag_external_reason_backup_missing">备份已缺失，未恢复任何内容。</string>
+    <string name="settings_tee_diag_external_reason_moved_back">已从备份恢复原模块。</string>
+    <string name="settings_tee_diag_external_reason_disable_removed">已删除压制标记和内置写入的 disable 文件。</string>
+    <string name="settings_tee_diag_external_reason_disable_kept">已删除压制标记，保留用户自定义的 disable 文件。</string>
+    <string name="settings_tee_diag_external_reason_no_disable">已删除压制标记；此前没有 disable 文件。</string>
+    <string name="settings_tee_diag_external_reason_io_error">读写失败。</string>
+    <string name="settings_tee_diag_external_reason_incomplete">压制记录不完整。</string>
+    <string name="settings_tee_diag_reason_detail">%1$s · %2$s</string>
+    <string name="settings_tee_diag_error_timeout">命令超时。</string>
+    <string name="settings_tee_diag_error_command">命令执行失败。</string>
+    <string name="settings_tee_diag_error_malformed">命令返回了无法解析的响应。</string>
+    <string name="settings_tee_diag_error_inconsistent">恢复报告前后矛盾，已拒绝采信。</string>
+    <string name="settings_tee_diag_error_detail">%1$s（%2$s）</string>
     <string name="settings_susfs">内置 SUSFS</string>
     <string name="settings_susfs_summary">控制内置 SUSFS 规则和随包模块加载。修改后立即重启；关闭后不再下发内置规则。不会移除编入内核的 SUSFS 代码，也不控制第三方模块。</string>
     <string name="settings_reboot_failed">设置已保存，但自动重启失败，请手动重启设备使其生效。</string>
@@ -504,7 +599,7 @@ XEC 项目组
     <string name="remote_hub_auth_title_login">登录 XEC 模块仓库</string>
     <string name="remote_hub_auth_title_register">注册 XEC 模块仓库账号</string>
     <string name="remote_hub_note">远程模块存在风险。账号用于记录分发与使用行为（用户名、时间、IP），注册即表示知悉并同意。</string>
-    <string name="remote_hub_username">用户名（2-32 字符）</string>
+    <string name="remote_hub_username">用户名（2–32 字符）</string>
     <string name="remote_hub_password">密码（至少 6 位）</string>
     <string name="remote_hub_submit_login">登录</string>
     <string name="remote_hub_submit_register">注册并登录</string>
@@ -517,8 +612,8 @@ XEC 项目组
     <string name="remote_hub_expire_days">有效期（天，0=永久）</string>
     <string name="remote_hub_generate">生成短码</string>
     <string name="remote_hub_code_label">短码（发给接收者）</string>
-    <string name="remote_hub_bad_uses">可使用次数需为 1-9999</string>
-    <string name="remote_hub_bad_days">有效期需为 0-3650 天</string>
+    <string name="remote_hub_bad_uses">可使用次数需为 1–9999</string>
+    <string name="remote_hub_bad_days">有效期需为 0–3650 天</string>
     <string name="remote_upload_done">已上传 %1$d 个文件（未签名，接收端只能保存到下载目录），设置次数后点「生成短码」。</string>
     <string name="remote_recv_hint">粘贴分享者给你的短码（XEC- 开头，需登录），旧加密码或直链也兼容。只有携带 XEC 发布签名的链接会被自动刷入；未签名链接只校验 SHA-256 并保存到 Download/XECKernelRemote，请到「模块」页手动选择安装。</string>
     <string name="remote_recv_link_placeholder">粘贴加密码或直链</string>
@@ -604,7 +699,6 @@ XEC 项目组
     <string name="terminal_execute">执行</string>
     <string name="terminal_delete">删除</string>
     <string name="terminal_permissions">权限</string>
-    <string name="terminal_copy_path">复制路径</string>
     <string name="terminal_perm_owner">属主</string>
     <string name="terminal_perm_group">属组</string>
     <string name="terminal_perm_others">其他</string>
@@ -644,7 +738,6 @@ XEC 项目组
     <string name="terminal_fm_new_file">新建文件</string>
     <string name="terminal_fm_rename">重命名</string>
     <string name="terminal_fm_delete">删除</string>
-    <string name="terminal_fm_delete_confirm">确定删除 %1$d 项？此操作不可撤销。</string>
     <string name="terminal_fm_perms">权限</string>
     <string name="terminal_fm_properties">属性</string>
     <string name="terminal_fm_share">分享</string>
@@ -657,7 +750,6 @@ XEC 项目组
     <string name="terminal_fm_install">安装</string>
     <string name="terminal_fm_installed">安装完成</string>
     <string name="terminal_fm_extract">解压到当前目录</string>
-    <string name="terminal_fm_copy_path">复制路径</string>
     <string name="terminal_fm_home">根目录</string>
     <string name="terminal_fm_bookmark">固定书签</string>
     <string name="terminal_fm_open_terminal">在此打开终端</string>
@@ -671,7 +763,6 @@ XEC 项目组
     <string name="terminal_fm_hidden_off">不显示隐藏</string>
     <string name="terminal_fm_recursive">递归应用到子项</string>
     <string name="terminal_fm_apply">应用</string>
-    <string name="terminal_fm_path">路径</string>
     <string name="terminal_fm_type">类型</string>
     <string name="terminal_fm_type_dir">目录</string>
     <string name="terminal_fm_type_file">文件</string>
@@ -868,7 +959,6 @@ XEC 项目组
 
     <!-- XEC Score / Liquid Home -->
     <string name="xec_score_title" tools:ignore="MissingTranslation">XEC SCORE · 设备健康度</string>
-    <string name="xec_score_guard" tools:ignore="MissingTranslation">已守护 %1$d 天</string>
     <string name="xec_score_share" tools:ignore="MissingTranslation">分享设备卡</string>
     <string name="xec_score_share_chooser" tools:ignore="MissingTranslation">分享 XEC 设备卡</string>
     <string name="xec_score_out_of" tools:ignore="MissingTranslation">满分 100</string>
@@ -972,6 +1062,22 @@ XEC 项目组
     <string name="hma_oss_update_pending">安装或更新将在重启后生效</string>
     <string name="hma_oss_remove_pending">卸载将在重启后生效</string>
     <string name="hma_oss_app_open_failed">无法打开 HMA-OSS</string>
+    <string name="zygisk_runtime_title">Zygisk 运行状态</string>
+    <string name="zygisk_runtime_active">已正常运行</string>
+    <string name="zygisk_runtime_inactive">未运行</string>
+    <string name="zygisk_runtime_yielded">已为其他 Zygisk 框架让位</string>
+    <string name="zygisk_runtime_details">监控: %1$s · 守护: %2$s · Zygote: %3$s</string>
+    <string name="zygisk_comp_ok">正常</string>
+    <string name="zygisk_comp_bad">异常</string>
+    <string name="zygisk_loaded_modules">正在服务的 Zygisk 模块</string>
+    <string name="zygisk_none_loaded">暂未上报模块</string>
+    <string name="zygisk_ensure_now">立即检查并修复 Zygisk</string>
+    <string name="zygisk_ensure_summary">幂等检查监控进程、守护进程与 Zygote 注入；运行正常时不会重启或打扰现有进程。</string>
+    <string name="zygisk_switch_rezygisk">立即启用 ReZygisk 标准模块</string>
+    <string name="zygisk_switch_rezygisk_summary">优雅重启 Zygote 并交由 ReZygisk 注入（会关闭正在运行的应用界面，不会重启手机）。</string>
+    <string name="zygisk_action_running">正在执行…</string>
+    <string name="zygisk_action_ok">Zygisk 已完全运行</string>
+    <string name="zygisk_action_failed">操作未成功，请查看上方运行状态</string>
     <!-- 模式牌（root 方式显示）自定义：关键词系统生成不可改，可改前后缀/底图/字体/颜色 -->
     <string name="mode_badge_section_title">模式牌（root 方式显示）</string>
     <string name="mode_badge_section_hint">中间的 LKM / GKI 等模式词由系统生成，不能修改；可以自定义它前后的话、底图和字体，例如「无敌GKI环境」</string>
@@ -1133,8 +1239,8 @@ XEC 项目组
     <string name="ext_modules_tee_summary">安装内核模块用于密钥处理的 TEE 引擎模块，与管理器一起构建和分发。</string>
     <string name="ext_modules_ta_title">TA 增强</string>
     <string name="ext_modules_ta_summary">安装与 TEE 引擎配合使用的可信应用（TA）增强模块，与管理器一起构建和分发。</string>
-    <string name="ext_modules_zygisk_title">Zygisk（内置 ReZygisk）</string>
-    <string name="ext_modules_zygisk_summary">内置 ReZygisk 默认停用：它的 ptrace 监控与 SELinux 类型会被 Maple 报「检测到 Zygisk 类模块正在工作 / 非系统 SELinux 上下文」。需要 Zygisk（如 Vector）时，用 root 创建 /data/adb/ksu/kmi-modules/.enable-zygisk 后重启。</string>
+    <string name="ext_modules_zygisk_title">Zygisk（ReZygisk 标准模块）</string>
+    <string name="ext_modules_zygisk_summary">ReZygisk 以标准模块方式安装到 /data/adb/modules 并默认启用，集成后即可直接使用。可在「模块」页面启停、升级或卸载（手动卸载后不会自动重装）；刷入其他 Zygisk 框架（如 Zygisk Next）时会自动让位。</string>
     <string name="ext_modules_source_own">由本项目构建并分发（GPL-3.0）</string>
     <string name="ext_modules_source_third_party">第三方 · AGPL-3.0-or-later · 由其作者维护 · 本应用不分发</string>
     <string name="ext_modules_download_and_install">下载并安装</string>
@@ -1324,4 +1430,5 @@ XEC 项目组
     <!-- M-4：更新通道完整性（展示发布方摘要；安装前 APK 必须与之一致）。 -->
     <string name="home_update_sha256">SHA-256：%1$s\n\n安装前请确认下载的 APK 与该摘要一致。</string>
     <string name="home_update_sha256_missing">当前更新源未提供 SHA-256 摘要；安装前请到官方发布页核对 APK。</string>
+    <string name="webview_renderer_exited">页面渲染进程意外退出，已安全关闭当前页面。</string>
 </resources>

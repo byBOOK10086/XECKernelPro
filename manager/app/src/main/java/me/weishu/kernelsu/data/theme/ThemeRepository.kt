@@ -2,6 +2,7 @@ package me.weishu.kernelsu.data.theme
 
 import android.content.Context
 import androidx.core.content.edit
+import androidx.core.graphics.createBitmap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -258,7 +259,7 @@ object ThemeRepository {
 
     /** The store requires a JPEG preview, including themes containing only fonts/text. */
     private fun createPreview(context: Context, entry: Entry): ByteArray {
-        val bitmap = android.graphics.Bitmap.createBitmap(720, 405, android.graphics.Bitmap.Config.ARGB_8888)
+        val bitmap = createBitmap(720, 405)
         try {
             val canvas = android.graphics.Canvas(bitmap)
             canvas.drawColor(ThemeCodec.parseColor(entry.spec.dark["backdrop"]) ?: android.graphics.Color.rgb(20, 24, 30))

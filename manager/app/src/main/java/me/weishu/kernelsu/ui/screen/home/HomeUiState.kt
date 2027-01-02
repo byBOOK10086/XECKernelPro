@@ -19,6 +19,11 @@ data class HomeUiState(
      * 只看 `ksuVersion == null` 会把"root 明明能用"误报成"内核未运行"。
      */
     val externalKernelSu: Boolean = false,
+    /**
+     * Root shell 可用，但来自其他内核或管理器（例如刷入 FinaSU 后 FinaSU 的 su 提供了 root），
+     * 我们自己的 XEC 驱动并不在工作（`Natives.version == 0`）。
+     */
+    val externalRoot: Boolean = false,
     val isManagerPrBuild: Boolean,
     val isKernelPrBuild: Boolean,
     val requiresNewKernel: Boolean,
@@ -81,6 +86,7 @@ data class HomeUiState(
     internal val statusPresentation = HomeStatusPresentation(
         ksuVersion = ksuVersion,
         externalKernelSu = externalKernelSu,
+        externalRoot = externalRoot,
         isRootAvailable = isRootAvailable,
         rootProbeSettled = rootProbeSettled,
     )

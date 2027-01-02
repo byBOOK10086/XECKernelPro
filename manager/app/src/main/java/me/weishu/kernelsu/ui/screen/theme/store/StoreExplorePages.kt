@@ -80,7 +80,7 @@ fun StoreBrowsePage(state: StoreState, actions: StoreActions) {
         val items = state.browseItems
         Text(
             text = stringResource(R.string.store_result_count, items.size),
-            fontSize = 11.sp,
+            fontSize = Xc.type.nav,
             color = Xc.colors.textMuted,
             modifier = Modifier.padding(start = 16.dp, top = 6.dp, bottom = 2.dp),
         )
@@ -151,14 +151,14 @@ fun StoreRankPage(state: StoreState, actions: StoreActions) {
         ) {
             Text(
                 text = stringResource(R.string.store_tab_rank),
-                fontSize = 22.sp,
+                fontSize = Xc.type.h1,
                 fontWeight = FontWeight.Bold,
                 color = Xc.colors.text,
                 maxLines = 1,
             )
             Text(
                 text = stringResource(R.string.store_rank_subtitle),
-                fontSize = 12.sp,
+                fontSize = Xc.type.caption,
                 color = Xc.colors.textMuted,
                 maxLines = 2,
                 modifier = Modifier.padding(top = 2.dp),

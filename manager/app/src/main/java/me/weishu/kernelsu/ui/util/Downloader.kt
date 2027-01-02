@@ -293,7 +293,7 @@ internal fun pickLatestApk(releases: org.json.JSONArray): LatestVersionInfo {
             versionCode = code
             downloadUrl = asset.getString("browser_download_url")
             changelog = release.optString("body")
-            sha256 = normalizeSha256(asset.optString("digest")?.removePrefix("sha256:")).orEmpty()
+            sha256 = normalizeSha256(asset.optString("digest").removePrefix("sha256:")).orEmpty()
         }
     }
 

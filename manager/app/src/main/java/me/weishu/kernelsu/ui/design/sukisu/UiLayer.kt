@@ -1,6 +1,7 @@
 package me.weishu.kernelsu.ui.design.sukisu
 
 import android.content.Context
+import androidx.core.content.edit
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -52,11 +53,9 @@ object UiLayerStore {
     }
 
     fun write(context: Context, layer: UiLayer) {
-        context.applicationContext
-            .getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .edit()
-            .putString(KEY, layer.name)
-            .apply()
+        context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit {
+            putString(KEY, layer.name)
+        }
         flow.value = layer
     }
 

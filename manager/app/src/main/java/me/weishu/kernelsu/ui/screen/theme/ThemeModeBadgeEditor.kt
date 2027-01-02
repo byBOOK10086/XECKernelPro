@@ -94,22 +94,22 @@ fun ThemeModeBadgeEditorDialog(
             singleLine = true,
         )
         if (colorError) {
-            Text(text = stringResource(R.string.theme_editor_color_invalid), color = Xc.colors.danger, fontSize = 12.sp)
+            Text(text = stringResource(R.string.theme_editor_color_invalid), color = Xc.colors.danger, fontSize = Xc.type.caption)
         }
-        Text(text = stringResource(R.string.theme_editor_badge_image), color = Xc.colors.textSecondary, fontSize = 13.sp,
+        Text(text = stringResource(R.string.theme_editor_badge_image), color = Xc.colors.textSecondary, fontSize = Xc.type.sub,
             modifier = Modifier.padding(top = 12.dp))
         Text(text = state.editor.badgeImageLabel ?: stringResource(R.string.theme_editor_badge_not_set),
-            color = Xc.colors.text, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp))
+            color = Xc.colors.text, fontSize = Xc.type.sub, modifier = Modifier.padding(top = 4.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth().padding(top = 4.dp)) {
             TextButton(text = stringResource(R.string.theme_editor_badge_choose_image), onClick = actions.onPickBadgeImage,
                 enabled = !state.busy, modifier = Modifier.weight(1f))
             TextButton(text = stringResource(R.string.theme_editor_badge_clear), onClick = actions.onClearBadgeImage,
                 enabled = !state.busy && badge.image != null, modifier = Modifier.weight(1f))
         }
-        Text(text = stringResource(R.string.theme_editor_badge_font), color = Xc.colors.textSecondary, fontSize = 13.sp,
+        Text(text = stringResource(R.string.theme_editor_badge_font), color = Xc.colors.textSecondary, fontSize = Xc.type.sub,
             modifier = Modifier.padding(top = 8.dp))
         Text(text = state.editor.badgeFontLabel ?: stringResource(R.string.theme_editor_badge_not_set),
-            color = Xc.colors.text, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp))
+            color = Xc.colors.text, fontSize = Xc.type.sub, modifier = Modifier.padding(top = 4.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth().padding(top = 4.dp)) {
             TextButton(text = stringResource(R.string.theme_editor_font_pick), onClick = actions.onPickBadgeFont,
                 enabled = !state.busy, modifier = Modifier.weight(1f))
@@ -158,7 +158,7 @@ private fun BadgeStepper(
     Row(modifier = Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(modifier = Modifier.weight(1f)) {
             Text(text = title, color = Xc.colors.text)
-            Text(text = value, color = Xc.colors.textSecondary, fontSize = 12.sp)
+            Text(text = value, color = Xc.colors.textSecondary, fontSize = Xc.type.caption)
         }
         IconButton(onClick = onDecrease, enabled = decreaseEnabled) { Icon(Icons.Rounded.Remove, null) }
         IconButton(onClick = onIncrease, enabled = increaseEnabled) { Icon(Icons.Rounded.Add, null) }

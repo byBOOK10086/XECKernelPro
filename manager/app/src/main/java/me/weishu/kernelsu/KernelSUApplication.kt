@@ -5,6 +5,7 @@ import android.content.pm.ApplicationInfo
 import android.os.Build
 import android.os.UserManager
 import android.system.Os
+import androidx.core.content.edit
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelStoreOwner
 import me.weishu.kernelsu.data.repository.SettingsRepositoryImpl
@@ -73,11 +74,11 @@ open class KernelSUApplication : Application(), ViewModelStoreOwner {
         // 2026-11-18 磁吸磁贴板已下线：删掉它写进 settings 的布局/颜色记忆，
         // 界面恢复成原先的卡片首页，不再"记得"任何磁吸状态。
         runCatching {
-            getSharedPreferences("settings", android.content.Context.MODE_PRIVATE).edit()
-                .remove("home_layout_tiles")
-                .remove("home_tile_layout_v2")
-                .remove("home_tile_roles")
-                .apply()
+            getSharedPreferences("settings", android.content.Context.MODE_PRIVATE).edit {
+                remove("home_layout_tiles")
+                remove("home_tile_layout_v2")
+                remove("home_tile_roles")
+            }
         }
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {

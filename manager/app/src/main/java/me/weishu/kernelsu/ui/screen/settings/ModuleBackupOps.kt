@@ -2,6 +2,7 @@ package me.weishu.kernelsu.ui.screen.settings
 
 import android.content.Context
 import android.net.Uri
+import android.os.storage.StorageManager
 import com.topjohnwu.superuser.Shell
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
@@ -47,6 +48,11 @@ object ModuleBackupOps {
     class Refused(message: String) : IllegalStateException(message)
 
     private fun stamp(): String = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+
+    private fun allocatableBytes(context: Context): Long = runCatching {
+        context.getSystemService(StorageManager::class.java)
+            .getAllocatableBytes(StorageManager.UUID_DEFAULT)
+    }.getOrDefault(0L)
 
     private fun exec(shell: Shell, cmd: String): Shell.Result =
         shell.newJob().add(cmd).to(ArrayList<String>(), ArrayList<String>()).exec()
@@ -94,7 +100,7 @@ object ModuleBackupOps {
 
     /** 这次恢复最多允许多大：2 GiB，且不超过当前可用空间的一半（别把 /data 写满）。 */
     private fun archiveCap(context: Context): Long {
-        val free = context.cacheDir.usableSpace
+        val free = allocatableBytes(context)
         val half = if (free > 0) free / 2 else MAX_ARCHIVE_BYTES
         return minOf(MAX_ARCHIVE_BYTES, maxOf(half, 1L * 1024 * 1024))
     }
@@ -138,7 +144,7 @@ object ModuleBackupOps {
             val needKb = exec(shell, "du -sk '$MODULES_DIR' 2>/dev/null").out
                 .firstOrNull()?.let { firstNumber(it) }
             if (needKb != null && needKb > 0) {
-                val freeKb = context.cacheDir.usableSpace / 1024L
+                val freeKb = allocatableBytes(context) / 1024L
                 if (needKb > freeKb) {
                     return@withContext Result.failure(
                         Refused(

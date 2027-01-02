@@ -3,6 +3,7 @@ package me.weishu.kernelsu.ui.screen.tools
 import android.content.Context
 import android.content.SharedPreferences
 import android.util.Log
+import androidx.core.content.edit
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
@@ -79,7 +80,7 @@ internal object KeyboxAutoUpdater {
         prefs(context).getBoolean(KEY_AUTO_ENABLED, true)
 
     fun setAutoEnabled(context: Context, enabled: Boolean) {
-        prefs(context).edit().putBoolean(KEY_AUTO_ENABLED, enabled).apply()
+        prefs(context).edit { putBoolean(KEY_AUTO_ENABLED, enabled) }
     }
 
     /** 自动更新间隔（小时），限制在 1~168；没设置过按 6 小时。 */
@@ -87,15 +88,15 @@ internal object KeyboxAutoUpdater {
         prefs(context).getInt(KEY_INTERVAL_HOURS, DEFAULT_INTERVAL_HOURS).coerceIn(1, 168)
 
     fun setIntervalHours(context: Context, hours: Int) {
-        prefs(context).edit().putInt(KEY_INTERVAL_HOURS, hours.coerceIn(1, 168)).apply()
+        prefs(context).edit { putInt(KEY_INTERVAL_HOURS, hours.coerceIn(1, 168)) }
     }
 
     /** 用户在密钥池里手动应用了一份云端箱子；从此允许自动跟随更新。 */
     fun onManualApply(context: Context, id: String) {
-        prefs(context).edit()
-            .putBoolean(KEY_USER_MANAGED, true)
-            .putString(KEY_LAST_APPLIED, id)
-            .apply()
+        prefs(context).edit {
+            putBoolean(KEY_USER_MANAGED, true)
+            putString(KEY_LAST_APPLIED, id)
+        }
     }
 
     /**
@@ -106,11 +107,11 @@ internal object KeyboxAutoUpdater {
      * 失效。清掉 last_auto_sha 是为了防止旧记录碰巧与新箱同哈希时又把授权算回来。
      */
     fun onCustomImport(context: Context, id: String) {
-        prefs(context).edit()
-            .putBoolean(KEY_USER_MANAGED, false)
-            .putString(KEY_LAST_APPLIED, id)
-            .remove(KEY_LAST_AUTO_SHA)
-            .apply()
+        prefs(context).edit {
+            putBoolean(KEY_USER_MANAGED, false)
+            putString(KEY_LAST_APPLIED, id)
+            remove(KEY_LAST_AUTO_SHA)
+        }
     }
 
     /** 最近一次自动更新的可见结果（固定 token + 时间），供 WebUI 日志/状态展示。 */
@@ -244,7 +245,7 @@ internal object KeyboxAutoUpdater {
         if (live?.sha256 == newestSha) {
             // Already the exact box we would install; remember it so a later
             // upstream rotation can distinguish it from a user-custom box.
-            prefs.edit().putString(KEY_LAST_AUTO_SHA, newestSha).apply()
+            prefs.edit { putString(KEY_LAST_AUTO_SHA, newestSha) }
             markChecked(prefs, now)
             return Outcome.None
         }
@@ -279,10 +280,10 @@ internal object KeyboxAutoUpdater {
             Log.w(TAG, "auto apply failed at $failure")
             return Outcome.Failed(failure)
         }
-        prefs.edit()
-            .putString(KEY_LAST_APPLIED, newest.id)
-            .putString(KEY_LAST_AUTO_SHA, newestSha)
-            .apply()
+        prefs.edit {
+            putString(KEY_LAST_APPLIED, newest.id)
+            putString(KEY_LAST_AUTO_SHA, newestSha)
+        }
         // Applying writes the carrier's user-managed marker; keep the explicit
         // preference in sync so subsequent rotations continue automatically.
         if (!manual) onManualApply(context, newest.id)
@@ -293,20 +294,20 @@ internal object KeyboxAutoUpdater {
 
     /** 检查成功（含“已是最新/无需自动应用”）：本进程不再重复，下一次按完整间隔。 */
     private fun markChecked(prefs: SharedPreferences, now: Long) {
-        prefs.edit().putLong(KEY_LAST_CHECK, now).apply()
+        prefs.edit { putLong(KEY_LAST_CHECK, now) }
         checkedThisProcess = true
     }
 
     /** 失败/被拦/无可选箱：只推迟 [FAILURE_RETRY_MS]，同一进程内到点可重试。 */
     private fun markRetryWindow(prefs: SharedPreferences, now: Long, intervalMs: Long) {
-        prefs.edit().putLong(KEY_LAST_CHECK, now - intervalMs + FAILURE_RETRY_MS).apply()
+        prefs.edit { putLong(KEY_LAST_CHECK, now - intervalMs + FAILURE_RETRY_MS) }
     }
 
     private fun recordOutcome(prefs: SharedPreferences, outcome: String, atMs: Long) {
-        prefs.edit()
-            .putString(KEY_LAST_OUTCOME, outcome)
-            .putLong(KEY_LAST_OUTCOME_AT, atMs)
-            .apply()
+        prefs.edit {
+            putString(KEY_LAST_OUTCOME, outcome)
+            putLong(KEY_LAST_OUTCOME_AT, atMs)
+        }
     }
 
     private fun sha256(bytes: ByteArray): String =
@@ -320,10 +321,10 @@ internal object KeyboxAutoUpdater {
     private fun cache(context: Context, prefs: SharedPreferences, candidate: KeyboxPoolRepository.Candidate) {
         val dir = File(context.filesDir, CACHE_DIR).apply { mkdirs() }
         File(dir, CACHE_FILE).writeBytes(candidate.bytes())
-        prefs.edit()
-            .putString(KEY_CACHED_ID, candidate.id)
-            .putLong(KEY_CACHED_EXPIRES, candidate.expiresAt)
-            .apply()
+        prefs.edit {
+            putString(KEY_CACHED_ID, candidate.id)
+            putLong(KEY_CACHED_EXPIRES, candidate.expiresAt)
+        }
     }
 
     private fun prefs(context: Context) =

@@ -1,6 +1,7 @@
 package me.weishu.kernelsu.privilege
 
 import android.content.Context
+import androidx.core.content.edit
 import me.weishu.kernelsu.Natives
 
 /**
@@ -36,13 +37,13 @@ object ExecPolicyStore {
             .filter { it.isNotEmpty() }
             .take(MAX_ENTRIES)
         if (!push(uid, cleaned)) return false
-        val editor = prefs(context).edit()
-        if (cleaned.isEmpty()) {
-            editor.remove(uid.toString())
-        } else {
-            editor.putString(uid.toString(), cleaned.joinToString("\n"))
+        prefs(context).edit {
+            if (cleaned.isEmpty()) {
+                remove(uid.toString())
+            } else {
+                putString(uid.toString(), cleaned.joinToString("\n"))
+            }
         }
-        editor.apply()
         return true
     }
 

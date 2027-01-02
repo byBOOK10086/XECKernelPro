@@ -23,10 +23,16 @@ import me.weishu.kernelsu.ui.screen.settings.SettingsUiState
 import me.weishu.kernelsu.ui.screen.settings.TeeAttestation
 import me.weishu.kernelsu.ui.screen.settings.TeeDiagnostics
 import me.weishu.kernelsu.ui.theme.ColorMode
+import me.weishu.kernelsu.ui.util.ExternalEngineRestoreResult
+import me.weishu.kernelsu.ui.util.ExternalEngineStatusResult
 import me.weishu.kernelsu.ui.util.TeeEngineStartup
 import me.weishu.kernelsu.ui.util.UploadCredentials
+import me.weishu.kernelsu.ui.util.TeeEngineSwitchResult
+import me.weishu.kernelsu.ui.util.TeeSwitchFailureStage
 import me.weishu.kernelsu.ui.util.applyTeeEngineSwitch
+import me.weishu.kernelsu.ui.util.querySuppressedExternalEngines
 import me.weishu.kernelsu.ui.util.rebootDevice
+import me.weishu.kernelsu.ui.util.restoreSuppressedExternalEngines
 import me.weishu.kernelsu.ui.util.teeEngineEnabled
 
 class SettingsViewModel(
@@ -383,15 +389,35 @@ class SettingsViewModel(
     fun setTeeEngineEnabled(enabled: Boolean) {
         if (!ensureSuperkey()) return
         viewModelScope.launch(Dispatchers.IO) {
-            if (!applyTeeEngineSwitch(enabled)) {
-                withContext(Dispatchers.Main) {
-                    Toast.makeText(
-                        ksuApp,
-                        R.string.settings_tee_engine_failed,
-                        Toast.LENGTH_LONG
-                    ).show()
+            when (val result = applyTeeEngineSwitch(enabled)) {
+                TeeEngineSwitchResult.Success -> Unit
+                TeeEngineSwitchResult.Timeout -> {
+                    withContext(Dispatchers.Main) {
+                        Toast.makeText(
+                            ksuApp,
+                            R.string.settings_tee_engine_failed_timeout,
+                            Toast.LENGTH_LONG
+                        ).show()
+                    }
+                    return@launch
                 }
-                return@launch
+                is TeeEngineSwitchResult.Failure -> {
+                    val message = when (result.stage) {
+                        TeeSwitchFailureStage.LOCK -> R.string.settings_tee_engine_failed_lock
+                        TeeSwitchFailureStage.GUARD -> R.string.settings_tee_engine_failed_guard
+                        TeeSwitchFailureStage.STOP -> R.string.settings_tee_engine_failed_stop
+                        TeeSwitchFailureStage.EXTERNAL -> R.string.settings_tee_engine_failed_external
+                        TeeSwitchFailureStage.RUNTIME -> R.string.settings_tee_engine_failed_runtime
+                        TeeSwitchFailureStage.KEYSTORE -> R.string.settings_tee_engine_failed_keystore
+                        TeeSwitchFailureStage.TREES -> R.string.settings_tee_engine_failed_trees
+                        TeeSwitchFailureStage.ROLLBACK -> R.string.settings_tee_engine_failed_rollback
+                        TeeSwitchFailureStage.UNKNOWN -> R.string.settings_tee_engine_failed
+                    }
+                    withContext(Dispatchers.Main) {
+                        Toast.makeText(ksuApp, message, Toast.LENGTH_LONG).show()
+                    }
+                    return@launch
+                }
             }
             _uiState.update { it.copy(isTeeEngineEnabled = enabled) }
             if (!enabled) {
@@ -417,6 +443,7 @@ class SettingsViewModel(
     }
 
     private var changingSusfs = false
+    private var externalRefreshGeneration = 0L
 
     fun openTeeDiagnostics() {
         _uiState.update {
@@ -426,6 +453,8 @@ class SettingsViewModel(
                 teeRepairMessage = null,
                 teeAttestationSummary = null,
                 teeVendorRepairMessage = null,
+                externalRestoreReport = null,
+                externalRestoreError = null,
             )
         }
         refreshTeeDiagnostics()
@@ -438,6 +467,7 @@ class SettingsViewModel(
     fun refreshTeeDiagnostics() {
         if (_uiState.value.teeDiagnosticsBusy) return
         _uiState.update { it.copy(teeDiagnosticsBusy = true) }
+        refreshExternalEngines()
         viewModelScope.launch(Dispatchers.IO) {
             val snapshot = runCatching { TeeDiagnostics.probe(fresh = true) }.getOrNull()
             val rkpAvailable = runCatching { RkpRepair.probeTool() }.getOrNull() != null
@@ -448,6 +478,68 @@ class SettingsViewModel(
                     teeVendorRepairAvailable = rkpAvailable,
                 )
             }
+        }
+    }
+
+    /**
+     * 外部引擎状态独立于 TEE 快照加载：即使体检脚本失败，也要单独把外部压制状态
+     * 查清楚，UI 才能给出恢复入口。generation 用于丢弃恢复操作之前发起的旧查询。
+     */
+    private fun refreshExternalEngines() {
+        val generation = ++externalRefreshGeneration
+        _uiState.update { it.copy(externalEnginesBusy = true, externalEnginesError = null) }
+        viewModelScope.launch(Dispatchers.IO) {
+            val result = querySuppressedExternalEngines()
+            if (generation != externalRefreshGeneration) return@launch
+            _uiState.update { state ->
+                when (result) {
+                    is ExternalEngineStatusResult.Available -> state.copy(
+                        externalEngines = result.suppressed,
+                        externalEnginesLoaded = true,
+                        externalEnginesBusy = false,
+                        externalEnginesError = null,
+                    )
+                    is ExternalEngineStatusResult.Failed -> state.copy(
+                        externalEngines = emptyList(),
+                        externalEnginesLoaded = true,
+                        externalEnginesBusy = false,
+                        externalEnginesError = result.error,
+                    )
+                }
+            }
+        }
+    }
+
+    /**
+     * 显式解除内置引擎对第三方 TEE 模块的压制。恢复只解除压制，不会关闭内置引擎；
+     * 完成后重新查询状态，并保留逐项结果供 UI 展示部分失败与冲突。
+     */
+    fun restoreExternalEngines() {
+        if (_uiState.value.externalRestoreBusy) return
+        _uiState.update {
+            it.copy(
+                externalRestoreBusy = true,
+                externalRestoreReport = null,
+                externalRestoreError = null,
+            )
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            val result = restoreSuppressedExternalEngines()
+            _uiState.update { state ->
+                when (result) {
+                    is ExternalEngineRestoreResult.Success -> state.copy(
+                        externalRestoreBusy = false,
+                        externalRestoreReport = result.report,
+                        externalRestoreError = null,
+                    )
+                    is ExternalEngineRestoreResult.Failed -> state.copy(
+                        externalRestoreBusy = false,
+                        externalRestoreReport = null,
+                        externalRestoreError = result.error,
+                    )
+                }
+            }
+            refreshExternalEngines()
         }
     }
 

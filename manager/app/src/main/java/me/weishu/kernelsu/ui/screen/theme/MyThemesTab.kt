@@ -91,6 +91,7 @@ fun MyThemesTab(
                     busy = state.busy,
                     actions = actions,
                     backdrop = backdrop,
+                    modifier = Modifier.animateItem(),
                 )
             }
         }
@@ -117,7 +118,7 @@ private fun ActiveThemeCard(
             if (state.activeId != null) {
                 Text(
                     text = state.activeName ?: state.activeId,
-                    fontSize = 15.sp,
+                    fontSize = Xc.type.body,
                     fontWeight = FontWeight.SemiBold,
                     color = Xc.colors.text,
                 )
@@ -131,7 +132,7 @@ private fun ActiveThemeCard(
             } else {
                 Text(
                     text = stringResource(R.string.settings_themes_default),
-                    fontSize = 13.sp,
+                    fontSize = Xc.type.sub,
                     color = Xc.colors.textMuted,
                 )
             }
@@ -180,7 +181,7 @@ private fun EmptyHint() {
     ) {
         Text(
             text = stringResource(R.string.themes_empty),
-            fontSize = 15.sp,
+            fontSize = Xc.type.body,
             color = Xc.colors.textMuted,
         )
     }
@@ -199,11 +200,12 @@ private fun ThemeEntryCard(
     busy: Boolean,
     actions: ThemeActions,
     backdrop: LayerBackdrop?,
+    modifier: Modifier = Modifier,
 ) {
     val spec = entry.spec
     var confirmDelete by remember { mutableStateOf(false) }
 
-    Xc8Panel(modifier = Modifier.fillMaxWidth()) {
+    Xc8Panel(modifier = modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(14.dp)) {
             Row(verticalAlignment = Alignment.Top) {
                 ThemePreviewThumb(entry)
@@ -214,20 +216,20 @@ private fun ThemeEntryCard(
                 ) {
                     Text(
                         text = spec.name,
-                        fontSize = 15.sp,
+                        fontSize = Xc.type.body,
                         fontWeight = FontWeight.SemiBold,
                         color = Xc.colors.text,
                     )
                     if (spec.author.isNotEmpty()) {
                         Text(
                             text = stringResource(R.string.themes_by, spec.author),
-                            fontSize = 13.sp,
+                            fontSize = Xc.type.sub,
                             color = Xc.colors.textSecondary,
                         )
                     }
                     Text(
                         text = "v" + spec.version,
-                        fontSize = 12.sp,
+                        fontSize = Xc.type.caption,
                         color = Xc.colors.textMuted,
                     )
                     // 三个色块就是这张卡片的"外观摘要"：深色强调色 / 深色底 / 浅色底。

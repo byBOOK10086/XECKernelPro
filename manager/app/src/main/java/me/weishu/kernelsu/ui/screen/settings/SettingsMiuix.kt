@@ -214,7 +214,7 @@ fun SettingPagerMiuix(
                                         text = stringResource(R.string.settings_miuix),
                                         modifier = Modifier.padding(end = 4.dp),
                                         color = Xc.colors.textSecondary,
-                                        fontSize = 13.sp,
+                                        fontSize = Xc.type.sub,
                                     )
                                     Xc8Chevron()
                                 },
@@ -652,13 +652,13 @@ private fun PanelOpacityRow(percent: Int, onChange: (Int) -> Unit) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
                 text = stringResource(id = R.string.settings8_panel_opacity),
-                fontSize = 15.sp,
+                fontSize = Xc.type.body,
                 color = Xc.colors.text,
                 modifier = Modifier.weight(1f),
             )
             Text(
                 text = "${(local * 100).roundToInt()}%",
-                fontSize = 15.sp,
+                fontSize = Xc.type.body,
                 color = Xc.colors.textSecondary,
             )
         }
@@ -712,7 +712,7 @@ private fun UploadAccountDialogMiuix(
             Text(
                 text = stringResource(R.string.settings_upload_account_no_base),
                 color = Xc.colors.danger,
-                fontSize = 13.sp,
+                fontSize = Xc.type.sub,
                 lineHeight = 18.sp,
             )
         }
@@ -736,7 +736,7 @@ private fun UploadAccountDialogMiuix(
             Text(
                 text = message,
                 color = Xc.colors.danger,
-                fontSize = 13.sp,
+                fontSize = Xc.type.sub,
                 lineHeight = 18.sp,
             )
         }

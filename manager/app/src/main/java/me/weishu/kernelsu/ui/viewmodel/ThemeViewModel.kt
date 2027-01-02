@@ -2,6 +2,7 @@ package me.weishu.kernelsu.ui.viewmodel
 
 import android.content.Context
 import android.net.Uri
+import androidx.core.net.toUri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
@@ -718,7 +719,7 @@ class ThemeViewModel : ViewModel() {
      */
     private fun readImage(reference: String): ByteArray? = runCatching {
         if (reference.startsWith("content://")) {
-            context.contentResolver.openInputStream(Uri.parse(reference))?.use { it.readBytes() }
+            context.contentResolver.openInputStream(reference.toUri())?.use { it.readBytes() }
         } else {
             val file = File(reference)
             if (file.isFile) file.readBytes() else null

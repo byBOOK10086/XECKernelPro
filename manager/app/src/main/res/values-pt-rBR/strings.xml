@@ -1,5 +1,5 @@
 ﻿<?xml version="1.0" encoding="utf-8"?>
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools">
     <string name="home">Início</string>
     <string name="home_not_installed">Não instalado</string>
     <string name="home_click_to_install">Clique para instalar</string>
@@ -47,7 +47,7 @@
     <string name="home_support_title">Apoie-nos</string>
     <string name="home_support_content">XECKernel Ultra sempre foi e sempre será, gratuito e de código aberto. No entanto, você pode nos ajudar enviando uma pequena doação.</string>
     <string name="about_source_code"><![CDATA[Veja o código-fonte no %1$s<br/>Junte-se ao nosso canal do %2$s]]></string>
-    <string name="profile" translatable="false">Perfil do Aplicativo</string>
+<string name="profile">Perfil do Aplicativo</string>
     <string name="profile_default">Padrão</string>
     <string name="profile_template">Modelo</string>
     <string name="profile_custom">Personalizado</string>
@@ -168,36 +168,10 @@
     <string name="module_repos_sort_name">Nome</string>
     <string name="module_repos_sort_stars">Estrelas</string>
     <string name="module_repos_source_code">Código-fonte</string>
-    <string name="module_repo_update_available">Atualizar</string>
-    <string name="module_repo_installed">Instalado</string>
-    <string name="module_repo_using_cache">Não foi possível atualizar o repositório; exibindo a última cópia baixada</string>
-    <string name="module_repo_unsupported_schema">O repositório de módulos usa um formato mais recente. Atualize o KernelSU Manager.</string>
-    <string name="module_repo_load_failed">Falha ao carregar o repositório de módulos</string>
-    <string name="module_repo_empty">Nenhum módulo disponível</string>
-    <string name="module_repo_not_in_index">Este módulo não está no índice do repositório no momento e não pode ser instalado por aqui.</string>
-    <string name="module_repo_no_readme">Sem README</string>
-    <string name="module_repo_health_stale">O repositório não conseguiu sincronizar este módulo recentemente; as informações podem estar desatualizadas.</string>
-    <string name="module_repo_immutable_release">Release imutável do GitHub</string>
-    <string name="module_repo_source_commit">Commit %s</string>
-    <string name="module_repo_license">Licença</string>
-    <string name="module_repo_homepage">Página inicial</string>
-    <string name="module_repo_support">Suporte</string>
-    <string name="module_repo_integrity">Integridade</string>
-    <string name="module_repo_integrity_desc">Os downloads vêm apenas de releases imutáveis do GitHub e são verificados em relação ao tamanho e ao SHA-256 registrados antes da instalação.</string>
     <string name="module_repo_download_verify_failed">%s falhou na verificação de integridade (divergência de tamanho ou SHA-256) e foi excluído</string>
     <string name="module_repo_download_url_blocked">Download bloqueado: apenas downloads de releases do GitHub são permitidos</string>
-    <string name="module_repo_readme_failed">Não foi possível carregar o README</string>
-    <string name="module_repo_tags">Tags</string>
-    <string name="module_repo_stars">Estrelas no GitHub</string>
-    <string name="module_repo_attestation">Procedência da build (atestação)</string>
-    <string name="module_repo_release_page">Página do release</string>
-    <string name="module_update_unverifiable">A atualização de %s não pôde ser verificada no repositório de módulos e não foi baixada</string>
     <string name="reboot_soft">Reinicialização suave</string>
     <string name="metamodule_uninstall_confirm">Tem certeza que deseja desinstalar o módulo %s? Esta ação afetará todos os módulos, e certos recursos fornecidos pelo metamódulo (como a montagem) deixarão de funcionar.</string>
-    <string name="module_preinit_no_space">preinit ignorado: espaço insuficiente em /metadata</string>
-    <string name="module_preinit_error">preinit ignorado: diretório de preinit inválido</string>
-    <string name="module_preinit_bootloop">preinit desativado após falhas repetidas de inicialização</string>
-    <string name="module_preinit_unsupported">preinit ignorado: não suportado pelo kernel atual</string>
     <string name="jailbreak_mode">Modo Jailbreak</string>
     <string name="jailbreak_reboot_warning">Você está no modo Jailbreak. Reiniciar fará você perder o acesso root, e será necessário refazer o jailbreak após o dispositivo iniciar. Reiniciar mesmo assim?</string>
     <string name="safe_mode_module_disabled">A instalação de módulos está desativada no modo de segurança</string>
@@ -208,12 +182,6 @@
     <string name="app_profile_affects_following_apps">Afeta os seguintes apps</string>
     <string name="settings_enable_predictive_back">Gesto de voltar preditivo</string>
     <string name="settings_enable_predictive_back_summary">Ativa o suporte ao gesto de voltar preditivo.</string>
-    <string name="settings_enable_swipe_dismiss">Gesto de voltar deslizando</string>
-    <string name="settings_enable_swipe_dismiss_summary">Deslize a partir da borda para retornar à página anterior.</string>
-    <string name="settings_pager_gesture_mode">Modo de gesto do paginador</string>
-    <string name="settings_pager_gesture_native">Padrão</string>
-    <string name="settings_pager_gesture_cross_axis">Eixo cruzado</string>
-    <string name="settings_pager_gesture_ios_like">Estilo iOS</string>
     <string name="settings_module_check_update">Verificar atualizações de módulos</string>
     <string name="home_pr_build_warning">Esta é uma build de depuração de PR. NÃO a use em produção!</string>
     <string name="home_pr_kernel_warning">O kernel foi compilado com suporte a assinatura de PR. Este não é um kernel de produção!</string>
@@ -232,7 +200,6 @@
     <string name="settings_sulog_summary">Registra eventos relacionados ao Root nos arquivos sulog do KernelSU</string>
     <string name="feature_status_unsupported_summary">O kernel não suporta este recurso</string>
     <string name="feature_status_managed_summary">Este recurso é gerenciado por um módulo</string>
-    <string name="feature_status_forced_summary">Este recurso é forçado pela configuração de inicialização</string>
     <string name="settings_mode_enable_by_default">Ativar (Padrão)</string>
     <string name="settings_mode_disable_until_reboot">Desativar até reiniciar</string>
     <string name="settings_mode_disable_always">Sempre desativar</string>
@@ -257,9 +224,6 @@
     <string name="settings_ui_mode_summary">Escolha o estilo da interface.</string>
     <string name="settings_page_scale">Escala da página</string>
     <string name="settings_page_scale_summary">Ajuste a escala global de exibição.</string>
-    <string name="settings_module_description_max_lines">Máximo de linhas da descrição do módulo</string>
-    <string name="settings_module_description_max_lines_summary">Descrições que excederem essa quantidade de linhas serão recolhidas automaticamente.</string>
-    <string name="unit_lines">Linhas</string>
     <string name="settings_color_spec">Especificação de cor</string>
     <string name="settings_color_style">Estilo de cor</string>
     <string name="color_blue">Azul</string>
@@ -301,7 +265,7 @@
     <string name="settings_floating_bottom_bar_summary">Usa uma barra inferior flutuante no estilo Apple.</string>
     <string name="show_only_primary_user_apps">Mostrar apenas apps do usuário principal</string>
     <string name="settings_auto_jailbreak">Jailbreak automático</string>
-    <string name="settings_auto_jailbreak_summary">Usa o Magica automaticamente para escalar privilégios quando o SELinux Permissivo é detectado na inicialização. Requer conceder permissão de inicialização automática a este app.</string>
+    <string name="settings_auto_jailbreak_summary" tools:ignore="Typos">Usa o Magica automaticamente para escalar privilégios quando o SELinux Permissivo é detectado na inicialização. Requer conceder permissão de inicialização automática a este app.</string>
     <string name="settings_soft_reboot">Reinicialização suave em vez de reiniciar</string>
     <string name="settings_soft_reboot_summary">Usa a reinicialização suave em vez de uma reinicialização completa ao instalar, atualizar ou alternar módulos.</string>
     <string name="allow_shell">Sempre conceder Root ao Shell</string>
@@ -320,8 +284,6 @@
     <string name="download_cancel">Cancelar</string>
     <string name="download_install">Instalar</string>
     <string name="settings_adb_root_summary">Executa o daemon adbd com privilégios de Root</string>
-    <string name="settings_shell_su_adb_only">Restringir o root do shell ao ADB</string>
-    <string name="settings_shell_su_adb_only_summary">Verificação extra quando o Shell recebe root: apenas processos gerados pelo adbd ou por um processo root do KernelSU (por exemplo, um módulo ADB) podem usá-lo, impedindo que apps que obtêm privilégios de shell escalem para root</string>
     <string name="menu_sort">Ordenar</string>
     <string name="sort_by_name">Nome do aplicativo</string>
     <string name="sort_by_package_name">Nome do pacote</string>
@@ -334,41 +296,4 @@
     <string name="nav_rail_collapse">Recolher barra de navegação</string>
     <string name="settings_navigation_badge">Selo de navegação</string>
     <string name="settings_navigation_badge_summary">Mostra a contagem de apps autorizados e módulos ativados na barra de navegação</string>
-    <string name="module_repo_script_badge">Script</string>
-    <string name="script_run">Executar</string>
-    <string name="script_run_title">Executar script</string>
-    <string name="script_preparing">Verificando e extraindo…</string>
-    <string name="script_error_title">Não é possível executar este script</string>
-    <string name="script_error_unverified">Este download não pôde ser verificado. Baixe-o novamente.</string>
-    <string name="script_error_verify_failed">Divergência de tamanho ou SHA-256. O arquivo foi excluído, baixe-o novamente.</string>
-    <string name="script_error_not_oneshot">Este ZIP não é um script de execução única (o module.prop não declara oneshot=true).</string>
-    <string name="script_error_id_mismatch">O id no module.prop não corresponde a esta entrada do registro.</string>
-    <string name="script_error_invalid_id">O module.prop tem um id ausente ou inválido.</string>
-    <string name="script_error_missing_prop">O module.prop está ausente.</string>
-    <string name="script_error_missing_action">O action.sh está ausente.</string>
-    <string name="script_error_unsafe">O ZIP contém entradas inseguras (caminhos absolutos, \"..\", links simbólicos ou arquivos especiais).</string>
-    <string name="script_error_too_large">O ZIP é grande demais para ser extraído (limite: 64 MiB).</string>
-    <string name="script_error_corrupt">O ZIP está danificado ou usa um formato não suportado.</string>
-    <string name="script_error_params">O params.json é inválido: %s</string>
-    <string name="script_error_generic">Falha ao preparar o script: %s</string>
-    <string name="script_notice">Este script é executado uma vez com privilégios de root; nada é instalado. Revise o código-fonte antes de executá-lo.</string>
-    <string name="script_local_notice">Este ZIP é um script de execução única. Você pode executá-lo uma vez sem instalá-lo ou instalá-lo como módulo mesmo assim.</string>
-    <string name="script_install_anyway">Instalar como módulo mesmo assim</string>
-    <string name="script_params">Parâmetros</string>
-    <string name="script_source">Código-fonte do action.sh</string>
-    <string name="script_source_truncated">(truncado)</string>
-    <string name="script_last_run">Última execução: %1$s, código de saída %2$d</string>
-    <string name="script_last_run_version">Última execução: %1$s (versionCode %2$d), código de saída %3$d</string>
-    <string name="script_never_run">Ainda não executado neste dispositivo</string>
-    <string name="script_run_confirm">Executar \"%s\" com privilégios de root agora?</string>
-    <string name="script_result_success">O script foi concluído com sucesso.</string>
-    <string name="script_result_not_applicable">Este script não é aplicável a este dispositivo (código de saída 2).</string>
-    <string name="script_result_failed">O script falhou com o código de saída %d.</string>
-    <string name="script_param_required">Este campo é obrigatório</string>
-    <string name="script_param_too_long">No máximo %d caracteres</string>
-    <string name="script_param_invalid_characters">Quebras de linha não são permitidas</string>
-    <string name="script_param_not_integer">Insira um número inteiro</string>
-    <string name="script_param_below_min">Deve ser no mínimo %d</string>
-    <string name="script_param_above_max">Deve ser no máximo %d</string>
-    <string name="script_param_invalid">Valor inválido</string>
 </resources>

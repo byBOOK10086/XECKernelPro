@@ -1,10 +1,10 @@
-use anyhow::{Context, Error, Ok, Result, bail};
+use anyhow::{Context, Error, Result, bail};
 use rustix::fs::{Mode, OFlags, open};
 use rustix::process::setpgid;
 use rustix::stdio::{dup2_stderr, dup2_stdin, dup2_stdout};
 use std::{
     ffi::{CStr, CString, c_char, c_void},
-    fs::{File, OpenOptions, create_dir_all, remove_file, write},
+    fs::{File, OpenOptions, create_dir_all, remove_file},
     io::{
         ErrorKind::{AlreadyExists, NotFound},
         Write,
@@ -91,15 +91,27 @@ pub fn ensure_binary<T: AsRef<Path>>(
     contents: &[u8],
     preserve_existing: bool,
 ) -> Result<()> {
-    let parent = path.as_ref().parent().ok_or_else(|| {
-        anyhow::anyhow!(
-            "{} does not have parent directory",
-            path.as_ref().to_string_lossy()
-        )
+    let path = path.as_ref();
+    if contents.is_empty() {
+        bail!("refusing to install empty binary: {}", path.display());
+    }
+    let parent = path.parent().ok_or_else(|| {
+        anyhow::anyhow!("{} does not have parent directory", path.to_string_lossy())
     })?;
     ensure_dir_exists(parent)?;
 
     if preserve_existing {
+        if let Ok(meta) = std::fs::symlink_metadata(path) {
+            if meta.file_type().is_symlink() || usable_binary(path) {
+                return Ok(());
+            }
+            if let Err(e) = remove_file(path)
+                && e.kind() != NotFound
+            {
+                return Err(Error::from(e))
+                    .with_context(|| format!("failed to unlink {}", path.display()));
+            }
+        }
         let mut staged = tempfile::NamedTempFile::new_in(parent)?;
         staged.write_all(contents)?;
         staged
@@ -112,16 +124,20 @@ pub fn ensure_binary<T: AsRef<Path>>(
         };
     }
 
-    if let Err(e) = remove_file(path.as_ref())
-        && e.kind() != NotFound
-    {
-        return Err(Error::from(e))
-            .with_context(|| format!("failed to unlink {}", path.as_ref().display()));
-    }
-
-    write(&path, contents)?;
-    set_permissions(&path, Permissions::from_mode(0o755))?;
+    let mut staged = tempfile::NamedTempFile::new_in(parent)?;
+    staged.write_all(contents)?;
+    staged
+        .as_file()
+        .set_permissions(Permissions::from_mode(0o755))?;
+    staged.persist(path).map_err(|e| e.error)?;
     Ok(())
+}
+
+pub fn usable_binary<T: AsRef<Path>>(path: T) -> bool {
+    let path = path.as_ref();
+    std::fs::metadata(path).is_ok_and(|meta| {
+        meta.is_file() && meta.len() > 0 && meta.permissions().mode() & 0o111 != 0
+    })
 }
 
 unsafe extern "C" fn property_read_callback(
@@ -387,6 +403,9 @@ pub fn refresh_daemon_links() -> Result<()> {
     }
 
     link_ksud_to_bin()?;
+    if let Err(error) = daemon_links::reconcile_own_bin_links_if_ours() {
+        log::warn!("failed to reconcile own bin links: {error}");
+    }
 
     // 同一时刻把旧版 Magisk 兼容层的残留收干净：兼容层会在 `bin/` 下装一个
     // `magisk` 调用名、在 `/data/adb/magisk/` 放标记，这两样都会让 Zygisk Next
@@ -669,6 +688,45 @@ mod tests {
         std::os::unix::fs::symlink(&missing, &link)?;
         ensure_binary(&link, b"replacement", true)?;
         assert_eq!(std::fs::read_link(&link)?, missing);
+        Ok(())
+    }
+
+    #[test]
+    fn ensure_binary_rejects_empty_contents() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let binary = dir.path().join("bin/empty-tool");
+        let error = ensure_binary(&binary, b"", false).unwrap_err();
+        assert!(error.to_string().contains("empty binary"));
+        assert!(!binary.exists());
+        Ok(())
+    }
+
+    #[test]
+    fn ensure_binary_repairs_empty_existing_regular_file() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let binary = dir.path().join("bin/busybox");
+        std::fs::create_dir_all(binary.parent().unwrap())?;
+        std::fs::write(&binary, b"")?;
+        ensure_binary(&binary, b"replacement", true)?;
+        assert_eq!(std::fs::read(&binary)?, b"replacement");
+        assert!(usable_binary(&binary));
+        Ok(())
+    }
+
+    #[test]
+    fn usable_binary_rejects_missing_empty_and_non_executable_files() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let empty = dir.path().join("empty");
+        let plain = dir.path().join("plain");
+        let executable = dir.path().join("executable");
+        std::fs::write(&empty, b"")?;
+        std::fs::write(&plain, b"data")?;
+        std::fs::write(&executable, b"data")?;
+        set_permissions(&executable, Permissions::from_mode(0o755))?;
+        assert!(!usable_binary(dir.path().join("missing")));
+        assert!(!usable_binary(&empty));
+        assert!(!usable_binary(&plain));
+        assert!(usable_binary(&executable));
         Ok(())
     }
 }

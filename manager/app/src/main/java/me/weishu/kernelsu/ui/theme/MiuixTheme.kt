@@ -290,30 +290,27 @@ fun MiuixKernelSUTheme(
                     // 必须在 MiuixTheme 的 content 里下发——miuix 自己会在
                     // 主题内部重新 provide 一次 LocalIndication，在外面覆盖会被冲掉。
                     //
-                    // 凹陷强度按明暗档分开给：深色档玻璃本体就是黑的，阴影要更重
-                    // （0.34）才压得住黑液态玻璃；浅色档 0.17 就够，再多会读成一块脏斑。
-                    // 折射亮环反过来——浅色档玻璃亮，亮环要更实才看得见。
                     val indicationColor = Xc.colors.text
                     val pressRadius = Xc.shapes.pressRadius
                     val indicationDark = Xc.colors.isDark
-                    // MIUI 8 的按下反馈只有"压暗一档"：没有液态高光（sheenAlpha = 0），
-                    // 阴影也压到很浅——之前在深色档给 0.34、浅色档给 0.17 是为了托住
-                    // 玻璃介质，现在面板是不透明的白/近黑实色，那么重的阴影会让每次点击
-                    // 都在行内糊出一块灰斑。
+                    // 按压反馈由压暗 + 低强度亮环组成：浅色档 0.12 的阴影在白底上几乎
+                    // 不可见（M-3），因此阴影提到 0.17 并恢复 0.07 的 sheen；深色档维持
+                    // 0.22 阴影，亮环同样取 0.07，避免不透明面板被压成一块灰斑。
                     val indication = remember(indicationColor, pressRadius, indicationDark) {
                         XcIndication(
                             color = indicationColor,
                             radius = pressRadius,
-                            shadeAlpha = if (indicationDark) 0.22f else 0.12f,
-                            sheenAlpha = 0f,
+                            shadeAlpha = if (indicationDark) 0.22f else 0.17f,
+                            sheenAlpha = 0.07f,
                         )
                     }
-                    // miuix 的 Card 自带 16dp 圆角，而我们自己的面板族是 4dp。
+                    // miuix 的 Card 自带 16dp 圆角，而 XEC 面板族令牌 `XcRadius.md`
+                    // 是 12dp；需要统一的调用点显式传 `cornerRadius = XcRadius.md`。
                     //
                     // 这里**没法**像最初设想的那样一行压平全站：`CardDefaults.CornerRadius`
                     // 是 `val`（0.9.3 实测，赋值得编译错 "'val' cannot be reassigned"），
-                    // 只能逐个调用点传 `cornerRadius = XcRadius.md`。八十多处调用点留给
-                    // 各页面的重排批次按需处理，全局默认值这条捷径不通。
+                    // 只能逐个调用点传 `cornerRadius = XcRadius.md`。当前所有原生 Card
+                    // 调用点均已显式传入该令牌，新增调用也必须保持这一约束。
                     CompositionLocalProvider(
                         LocalIndication provides indication,
                         LocalContentColor provides MiuixTheme.colorScheme.onBackground,

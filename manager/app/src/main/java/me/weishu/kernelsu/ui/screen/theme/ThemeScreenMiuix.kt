@@ -217,7 +217,7 @@ fun ThemeScreenMiuix(
         if (ownThemes.isEmpty()) {
             Text(
                 text = stringResource(R.string.themes_publish_picker_empty),
-                fontSize = 15.sp,
+                fontSize = Xc.type.body,
                 lineHeight = 20.sp,
                 color = Xc.colors.textSecondary,
                 modifier = Modifier.padding(horizontal = 18.dp, vertical = 4.dp),
@@ -251,7 +251,7 @@ fun ThemeScreenMiuix(
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = entry.spec.name,
-                                fontSize = 15.sp,
+                                fontSize = Xc.type.body,
                                 color = Xc.colors.text,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
@@ -259,7 +259,7 @@ fun ThemeScreenMiuix(
                             Text(
                                 // 版本与 id 一起显示：重名主题靠 id 区分，用户提交 issue 时也要填它。
                                 text = "v" + entry.spec.version + "  ·  " + entry.spec.id,
-                                fontSize = 13.sp,
+                                fontSize = Xc.type.sub,
                                 color = Xc.colors.textMuted,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
@@ -299,7 +299,7 @@ fun ThemeScreenMiuix(
         Column(Modifier.padding(horizontal = 18.dp, vertical = 6.dp)) {
             Text(
                 text = publishLink.orEmpty(),
-                fontSize = 13.sp,
+                fontSize = Xc.type.sub,
                 color = Xc.colors.textSecondary,
             )
         }

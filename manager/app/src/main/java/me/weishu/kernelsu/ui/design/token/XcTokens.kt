@@ -63,6 +63,25 @@ object XcPaletteReduced {
     val dAmberSoft = Color(0xFF2A2419)
 }
 
+/**
+ * Hues that must stay fixed even when the app palette changes.
+ *
+ * Score-rank badges are recognized by color, and the theme editor exposes fixed
+ * black/white swatches as user data. Keeping those values in the token layer
+ * prevents individual screens from bypassing theme resolution for ordinary UI.
+ */
+object XcFixedPalette {
+    val successSolid = Color(0xFF34A853)
+    val dangerSolid = Color(0xFFF53F3F)
+    val rankS = Color(0xFFFFB81C)
+    val rankA = Color(0xFFFF9402)
+    val rankB = Color(0xFF007AFF)
+    val rankC = Color(0xFF8E8E93)
+    val swatchWhite = Color(0xFFFFFFFF)
+    val swatchInk = Color(0xFF161D1F)
+    val swatchBlack = Color(0xFF000000)
+}
+
 /** 间距：只允许这几档。参考稿的 20 / 23 / 11 / 62 原样保留。 */
 object XcSpace {
     /** 页面左右内边距。 */
@@ -111,6 +130,9 @@ object XcType {
 
     /** 32sp · 主数值（评分）。 */
     val statHero = 32.sp
+
+    /** 48sp · 评分仪表内的超大读数。 */
+    val scoreHero = 48.sp
 
     /** 15sp · 分组标题。 */
     val section = 15.sp

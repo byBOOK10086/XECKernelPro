@@ -7,6 +7,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import me.weishu.kernelsu.core.editAndCommit
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -150,7 +151,10 @@ object HomeCanvasStore {
         mutex.withLock {
             val state = mutableState(context)
             val previous = prefs(context).all
-            val success = prefs(context).edit().putString(SAVED, HomeCanvasCodec.encode(clean)).putBoolean(ENABLED, true).commit()
+            val success = prefs(context).editAndCommit {
+                putString(SAVED, HomeCanvasCodec.encode(clean))
+                putBoolean(ENABLED, true)
+            }
             if (success) state.value = clean else restorePreferences(context, previous)
             success
         }
@@ -160,15 +164,17 @@ object HomeCanvasStore {
         mutex.withLock {
             val state = mutableState(context)
             val previous = prefs(context).all
-            val success = prefs(context).edit().putBoolean(ENABLED, false).commit()
+            val success = prefs(context).editAndCommit { putBoolean(ENABLED, false) }
             if (success) state.value = null else restorePreferences(context, previous)
             success
         }
     }
 
     private fun restorePreferences(context: Context, previous: Map<String, *>) {
-        val editor = prefs(context).edit()
         val saved = previous[SAVED] as? String
-        editor.putString(SAVED, saved).putBoolean(ENABLED, previous[ENABLED] == true).commit()
+        prefs(context).editAndCommit {
+            putString(SAVED, saved)
+            putBoolean(ENABLED, previous[ENABLED] == true)
+        }
     }
 }

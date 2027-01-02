@@ -1,6 +1,7 @@
 package me.weishu.kernelsu.widget
 
 import android.content.Context
+import androidx.core.content.edit
 
 /**
  * Last-known XEC Score, persisted so the home-screen widget and the Quick
@@ -35,14 +36,13 @@ object XecWidgetStore {
     }
 
     fun write(context: Context, snapshot: XecWidgetSnapshot) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .edit()
-            .putInt("score", snapshot.score.coerceIn(0, 100))
-            .putString("rank", snapshot.rank)
-            .putString("summary", snapshot.summary)
-            .putString("detail", snapshot.detail)
-            .putBoolean("active", snapshot.active)
-            .putLong("updated_at", snapshot.updatedAt)
-            .apply()
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit {
+            putInt("score", snapshot.score.coerceIn(0, 100))
+            putString("rank", snapshot.rank)
+            putString("summary", snapshot.summary)
+            putString("detail", snapshot.detail)
+            putBoolean("active", snapshot.active)
+            putLong("updated_at", snapshot.updatedAt)
+        }
     }
 }

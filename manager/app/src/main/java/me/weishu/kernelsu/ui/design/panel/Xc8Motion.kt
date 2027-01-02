@@ -28,6 +28,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import me.weishu.kernelsu.ui.design.token.Xc
@@ -122,7 +123,7 @@ fun Xc8Switch(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
 ) {
-    val trackOff = if (Xc.colors.isDark) Color(0xFF3A3A41) else Color(0xFFD8D8D8)
+    val trackOff = Xc.colors.surfaceMuted
     val track by animateColorAsState(
         targetValue = if (checked) Xc.colors.accent else trackOff,
         animationSpec = tween(Xc8Motion.control),
@@ -150,7 +151,7 @@ fun Xc8Switch(
         Box(
             modifier = Modifier
                 .padding(start = 2.dp)
-                .offset(x = knobOffset)
+                .offset { IntOffset(knobOffset.roundToPx(), 0) }
                 .size(18.dp)
                 .shadow(elevation = 1.dp, shape = CircleShape, clip = false)
                 .clip(CircleShape)
@@ -203,7 +204,7 @@ fun Xc8Segmented(
                     .padding(horizontal = 10.dp, vertical = 6.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                Text(text = option, fontSize = 12.sp, color = foreground, maxLines = 1)
+                Text(text = option, fontSize = Xc.type.caption, color = foreground, maxLines = 1)
             }
         }
     }

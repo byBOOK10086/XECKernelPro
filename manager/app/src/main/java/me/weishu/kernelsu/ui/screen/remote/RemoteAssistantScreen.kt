@@ -53,6 +53,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -421,6 +422,7 @@ private suspend fun runRemoteDeploy(
 fun RemoteAssistantScreen() {
     val navigator = LocalNavigator.current
     val context = LocalContext.current
+    val resources = LocalResources.current
     val scrollBehavior = MiuixScrollBehavior()
     val enableBlur = LocalEnableBlur.current
     val backdrop = rememberBlurBackdrop(enableBlur)
@@ -487,7 +489,7 @@ fun RemoteAssistantScreen() {
         val u = authUser.trim()
         val p = authPass
         if (u.isEmpty() || p.isEmpty()) {
-            authErr = context.getString(R.string.remote_hub_fill_both)
+            authErr = resources.getString(R.string.remote_hub_fill_both)
             return
         }
         authBusy = true
@@ -498,8 +500,9 @@ fun RemoteAssistantScreen() {
             withContext(Dispatchers.IO) {
                 try {
                     if (authMode == 1) RemoteApi.register(u, p)
-                    session = RemoteApi.login(u, p)
-                    RemoteAuth.save(context, session!!)
+                    val loginSession = RemoteApi.login(u, p)
+                    session = loginSession
+                    RemoteAuth.save(context, loginSession)
                 } catch (e: Exception) {
                     error = e.message
                 }
@@ -511,7 +514,7 @@ fun RemoteAssistantScreen() {
                 showAuth = false
                 authPass = ""
             } else {
-                authErr = error ?: context.getString(R.string.remote_hub_fail)
+                authErr = error ?: resources.getString(R.string.remote_hub_fail)
             }
         }
     }
@@ -533,11 +536,11 @@ fun RemoteAssistantScreen() {
         val uses = maxUses.toIntOrNull() ?: 0
         val days = expireDays.toIntOrNull() ?: -1
         if (uses !in 1..9999) {
-            hubMsg = context.getString(R.string.remote_hub_bad_uses)
+            hubMsg = resources.getString(R.string.remote_hub_bad_uses)
             return
         }
         if (days !in 0..3650) {
-            hubMsg = context.getString(R.string.remote_hub_bad_days)
+            hubMsg = resources.getString(R.string.remote_hub_bad_days)
             return
         }
         hubBusy = true
@@ -557,7 +560,7 @@ fun RemoteAssistantScreen() {
             if (c != null) {
                 shortCode = c
             } else {
-                hubMsg = "✗ ${error ?: context.getString(R.string.remote_hub_fail)}"
+                hubMsg = "✗ ${error ?: resources.getString(R.string.remote_hub_fail)}"
                 if (error?.contains("登录") == true) {
                     RemoteAuth.clear(context)
                     account = null
@@ -619,7 +622,7 @@ fun RemoteAssistantScreen() {
                         // 接收端硬上限 500MB：这里先拦，别让用户白等一场注定失败的下载。
                         if (RemoteUploader.querySize(context, uri) > RemoteDownloader.MAX_FILE_BYTES) {
                             throw IllegalArgumentException(
-                                context.getString(R.string.remote_upload_oversize, name)
+                                resources.getString(R.string.remote_upload_oversize, name)
                             )
                         }
                         // 摘要绑定到分享链接上；接收端只刷入校验通过的 zip。
@@ -643,9 +646,9 @@ fun RemoteAssistantScreen() {
             }
             if (uploaded.isNotEmpty()) uploadSucceeded = true
             uploadStatus = when {
-                error == null -> context.getString(R.string.remote_upload_done, uploaded.size)
+                error == null -> resources.getString(R.string.remote_upload_done, uploaded.size)
                 uploaded.isNotEmpty() ->
-                    context.getString(R.string.remote_upload_partial, uploaded.size, error ?: "")
+                    resources.getString(R.string.remote_upload_partial, uploaded.size, error)
                 else -> "✗ $error"
             }
             uploading = false
@@ -666,7 +669,7 @@ fun RemoteAssistantScreen() {
         done = false
         flashed = 0
         failedAt = null
-        step = context.getString(R.string.remote_recv_running)
+        step = resources.getString(R.string.remote_recv_running)
         // 刷入可以叫停，但要说清楚限制：flashModule() 本身是阻塞调用、中途打断会
         // 留下半刷的模块，所以取消只在「上一个模块刷完、下一个还没开始」之间生效。
         flashJob = scope.launch {
@@ -685,7 +688,7 @@ fun RemoteAssistantScreen() {
                 failedAt = outcome.failedAt
                 done = true
             } catch (e: CancellationException) {
-                logLines.add(context.getString(R.string.remote_recv_stopped))
+                logLines.add(resources.getString(R.string.remote_recv_stopped))
                 throw e
             } finally {
                 // 正常结束与被取消都要把 UI 从「运行中」放出来，否则按钮永远回不来。
@@ -792,7 +795,7 @@ fun RemoteAssistantScreen() {
                         text = account?.let {
                             stringResource(R.string.remote_hub_logged_in, it.username)
                         } ?: stringResource(R.string.remote_hub_not_logged),
-                        fontSize = 12.sp,
+                        fontSize = Xc.type.caption,
                         color = Xc.colors.textSecondary,
                         modifier = Modifier.weight(1f),
                     )
@@ -848,13 +851,13 @@ fun RemoteAssistantScreen() {
                                 if (authMode == 0) R.string.remote_hub_auth_title_login
                                 else R.string.remote_hub_auth_title_register
                             ),
-                            fontSize = 15.sp,
+                            fontSize = Xc.type.body,
                             fontWeight = FontWeight.SemiBold,
                             color = Xc.colors.text,
                         )
                         Text(
                             text = stringResource(R.string.remote_hub_note),
-                            fontSize = 11.sp,
+                            fontSize = Xc.type.nav,
                             lineHeight = 15.sp,
                             color = Xc.colors.textSecondary,
                             modifier = Modifier.padding(top = 4.dp),
@@ -878,7 +881,7 @@ fun RemoteAssistantScreen() {
                         )
                         Text(
                             text = authErr ?: "",
-                            fontSize = 12.sp,
+                            fontSize = Xc.type.caption,
                             lineHeight = 16.sp,
                             color = Xc.colors.danger,
                             modifier = Modifier.padding(top = 4.dp),
@@ -927,7 +930,7 @@ fun RemoteAssistantScreen() {
                     Column(modifier = Modifier.padding(12.dp)) {
                         Text(
                             text = stringResource(R.string.remote_share_hint),
-                            fontSize = 12.sp,
+                            fontSize = Xc.type.caption,
                             lineHeight = 16.sp,
                             color = Xc.colors.textSecondary,
                         )
@@ -942,7 +945,7 @@ fun RemoteAssistantScreen() {
                         if (uploading || uploadStatus != null) {
                             Text(
                                 text = uploadStatus ?: "",
-                                fontSize = 12.sp,
+                                fontSize = Xc.type.caption,
                                 lineHeight = 16.sp,
                                 color = Xc.colors.textSecondary,
                                 modifier = Modifier.padding(top = 4.dp),
@@ -953,7 +956,7 @@ fun RemoteAssistantScreen() {
                             // 走一次 GitHub 表单，这里把入口直接放在结果旁边。
                             Text(
                                 text = stringResource(R.string.remote_submit_index_note),
-                                fontSize = 11.sp,
+                                fontSize = Xc.type.nav,
                                 lineHeight = 15.sp,
                                 color = Xc.colors.textSecondary,
                                 modifier = Modifier.padding(top = 4.dp),
@@ -1034,7 +1037,7 @@ fun RemoteAssistantScreen() {
                         if (hubMsg != null) {
                             Text(
                                 text = hubMsg ?: "",
-                                fontSize = 12.sp,
+                                fontSize = Xc.type.caption,
                                 lineHeight = 16.sp,
                                 color = Xc.colors.textSecondary,
                                 modifier = Modifier.padding(top = 4.dp),
@@ -1071,13 +1074,13 @@ fun RemoteAssistantScreen() {
                         Column(modifier = Modifier.padding(12.dp)) {
                             Text(
                                 text = stringResource(R.string.remote_hub_code_label),
-                                fontSize = 13.sp,
+                                fontSize = Xc.type.sub,
                                 fontWeight = FontWeight.SemiBold,
                                 color = Xc.colors.text,
                             )
                             Text(
                                 text = code,
-                                fontSize = 16.sp,
+                                fontSize = Xc.type.body,
                                 fontWeight = FontWeight.SemiBold,
                                 color = Xc.colors.text,
                                 modifier = Modifier.padding(top = 4.dp),
@@ -1103,7 +1106,7 @@ fun RemoteAssistantScreen() {
                     Column(modifier = Modifier.padding(12.dp)) {
                         Text(
                             text = stringResource(R.string.remote_recv_hint),
-                            fontSize = 12.sp,
+                            fontSize = Xc.type.caption,
                             lineHeight = 16.sp,
                             color = Xc.colors.textSecondary,
                         )
@@ -1111,7 +1114,7 @@ fun RemoteAssistantScreen() {
                         // 查不到这种用法），所以把提示放在输入框上方渲染一次。
                         Text(
                             text = stringResource(R.string.remote_recv_link_placeholder),
-                            fontSize = 11.sp,
+                            fontSize = Xc.type.nav,
                             lineHeight = 15.sp,
                             color = Xc.colors.textSecondary,
                             modifier = Modifier.padding(top = 4.dp),
@@ -1151,7 +1154,7 @@ fun RemoteAssistantScreen() {
                         )
                         Text(
                             text = stringResource(R.string.remote_key_plan_hint),
-                            fontSize = 11.sp,
+                            fontSize = Xc.type.nav,
                             lineHeight = 15.sp,
                             color = Xc.colors.textSecondary,
                             modifier = Modifier.padding(top = 8.dp),
@@ -1251,7 +1254,7 @@ fun RemoteAssistantScreen() {
                                 item {
                                     Text(
                                         text = step ?: stringResource(R.string.remote_recv_running),
-                                        fontSize = 13.sp,
+                                        fontSize = Xc.type.sub,
                                         fontWeight = FontWeight.SemiBold,
                                         color = Xc.colors.text,
                                         modifier = Modifier.padding(bottom = 8.dp),
@@ -1260,7 +1263,7 @@ fun RemoteAssistantScreen() {
                                 items(count = logLines.size) { i ->
                                     Text(
                                         text = logLines[i],
-                                        fontSize = 11.sp,
+                                        fontSize = Xc.type.nav,
                                         lineHeight = 15.sp,
                                         color = Xc.colors.textSecondary,
                                     )
@@ -1297,7 +1300,7 @@ fun RemoteAssistantScreen() {
                 .padding(top = 8.dp),
             text = stringResource(R.string.remote_recv_warning),
             color = Xc.colors.textSecondary,
-            fontSize = 13.sp,
+            fontSize = Xc.type.sub,
             lineHeight = 18.sp,
         )
         Row(
@@ -1343,7 +1346,7 @@ private fun ResultCard(
             icon()
             Text(
                 text = title,
-                fontSize = 13.sp,
+                fontSize = Xc.type.sub,
                 fontWeight = FontWeight.Medium,
                 color = Xc.colors.text,
                 modifier = Modifier.weight(1f),
@@ -1398,7 +1401,7 @@ private fun KeyPlanField(
         if (status != null) {
             Text(
                 text = status,
-                fontSize = 11.sp,
+                fontSize = Xc.type.nav,
                 lineHeight = 15.sp,
                 color = if (error != null) Xc.colors.danger else Xc.colors.textSecondary,
                 modifier = Modifier.padding(top = 2.dp),
@@ -1424,7 +1427,7 @@ private fun ManualKeyPad(
     Column(modifier = modifier) {
         Text(
             text = stringResource(R.string.remote_keypad_title),
-            fontSize = 12.sp,
+            fontSize = Xc.type.caption,
             fontWeight = FontWeight.Medium,
             color = Xc.colors.text,
         )
@@ -1444,7 +1447,7 @@ private fun ManualKeyPad(
         }
         Text(
             text = feedback ?: stringResource(R.string.remote_keypad_idle),
-            fontSize = 11.sp,
+            fontSize = Xc.type.nav,
             lineHeight = 15.sp,
             color = Xc.colors.textSecondary,
             modifier = Modifier.padding(top = 4.dp),

@@ -28,6 +28,8 @@ val isPrBuild = project.findProperty("IS_PR_BUILD")?.toString()?.toBoolean() ?: 
 // UI 预览包：绕过 isFullFeatured / 无 root 的页面可见性判断，方便一次看到所有页面；
 // 不伪造 Root 探测结果，只解除导航与页面门禁。正式构建默认 false。
 val previewUnlockAll = project.findProperty("KSU_PREVIEW_UNLOCK_ALL")?.toString()?.toBoolean() ?: false
+// 默认发行包仍只含 arm64；显式开启时才为本地 x86_64 模拟器补齐匹配 ABI。
+val includeEmulatorAbi = project.findProperty("KSU_INCLUDE_EMULATOR_ABI")?.toString()?.toBoolean() ?: false
 // 上传账号/口令绝不进 BuildConfig/APK：它们由用户在管理器「设置 → 上传账号」里运行时
 // 填写，并用 Android Keystore AES-GCM 加密后保存在本机（见 UploadCredentials.kt）。
 // 这里只注入端点基址，且鉴权端点只允许 HTTPS：XEC_HUB_BASE / XEC_UPLOAD_BASE 默认
@@ -169,6 +171,7 @@ android {
         versionCode = managerVersionCode
         versionName = managerVersionName
         applicationId = managerPackageName
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         buildConfigField("boolean", "IS_PR_BUILD", isPrBuild.toString())
         buildConfigField("boolean", "PREVIEW_UNLOCK_ALL", previewUnlockAll.toString())
@@ -193,17 +196,17 @@ android {
 
         ndk {
             // 手机端只有 arm64；x86_64 只为模拟器服务，去掉后安装包直接少 ~6MB。
-            abiFilters += listOf("arm64-v8a")
+            abiFilters += if (includeEmulatorAbi) listOf("arm64-v8a", "x86_64") else listOf("arm64-v8a")
         }
     }
 
     lint {
         abortOnError = true
-        // 发布门禁开启（L-07）：既有历史告警/错误固化在 baseline（当前 376 条 issue：
-        // 113 errors / 255 warnings / 2 hints，以 lint-baseline.xml 实际计数为准；第三版
-        // 审计 M-8 指出旧注释的“114 条”与实际不符），新增问题会让 assembleRelease 直接
-        // 失败；改了基线文件后必须重新跑 updateLintBaseline。
+        // 发布门禁开启（L-07）：历史 376 条 lint 问题已全部清零，lint-baseline.xml 为空
+        // 基线（0 errors / 0 warnings / 0 hints），任何新增问题都会让 lint 与 assembleRelease
+        // 直接失败；只有确实需要豁免时才允许重新生成基线，并须在评审中说明理由。
         checkReleaseBuilds = true
+        disable += setOf("AndroidGradlePluginVersion", "NewerVersionAvailable")
         baseline = file("lint-baseline.xml")
     }
 
@@ -247,8 +250,13 @@ base {
 }
 
 dependencies {
-    testImplementation("junit:junit:4.13.2")
-    testImplementation("org.robolectric:robolectric:4.16.1")
+    testImplementation(libs.junit)
+    testImplementation(libs.robolectric)
+    androidTestImplementation(platform(libs.androidx.compose.bom))
+    androidTestImplementation(libs.androidx.compose.ui.test.junit4)
+    androidTestImplementation(libs.androidx.test.junit)
+    androidTestImplementation(libs.androidx.test.runner)
+    androidTestImplementation(libs.androidx.test.rules)
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.core.splashscreen)
 
@@ -309,7 +317,7 @@ dependencies {
 
     // GhostLock profile pipeline (vendored under com.ghostlock.app.*): HOCON
     // parsing for the bundled kernel_profiles assets.
-    implementation("com.typesafe:config:1.4.3")
+    implementation(libs.typesafe.config)
 }
 
 kotlin {

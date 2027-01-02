@@ -22,7 +22,7 @@ jobs:
   build-lkm:
     strategy:
       # One KMI failing (today: the account's artifact storage quota rejects the
-      # upload step) must not cancel the compiler result of the other seven.
+      # upload step) must not cancel the compiler result of the other eight.
       fail-fast: false
       matrix:
         include:

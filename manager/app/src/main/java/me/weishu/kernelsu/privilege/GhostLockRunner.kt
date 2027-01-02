@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import android.os.Build
 import android.system.Os
+import androidx.core.content.edit
 import com.ghostlock.app.data.AndroidProfileConfigController
 import com.ghostlock.app.data.AssetConfigLoader
 import com.ghostlock.app.data.BuiltinProfileCatalog
@@ -118,7 +119,7 @@ class GhostLockRunner(context: Context) {
     fun selectCpuPair(index: Int) {
         if (index !in cpuPairs.indices) return
         selectedCpuPair = index
-        preferences.edit().putString("cpu_pair", cpuPairs[index].toString()).apply()
+        preferences.edit { putString("cpu_pair", cpuPairs[index].toString()) }
     }
 
     /** 用户手动导入 profile .conf（识别不了机型时的操作空间）。 */

@@ -1,6 +1,7 @@
 package me.weishu.kernelsu.ui.screen.remote
 
 import android.content.Context
+import androidx.core.content.edit
 
 /**
  * 远程模块助手账号会话（本地持久化 token；服务端会话 30 天有效，过期后
@@ -21,14 +22,14 @@ object RemoteAuth {
     }
 
     fun save(context: Context, session: RemoteApi.Session) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-            .putString(KEY_TOKEN, session.token)
-            .putString(KEY_USER, session.username)
-            .putBoolean(KEY_ADMIN, session.isAdmin)
-            .apply()
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit {
+            putString(KEY_TOKEN, session.token)
+            putString(KEY_USER, session.username)
+            putBoolean(KEY_ADMIN, session.isAdmin)
+        }
     }
 
     fun clear(context: Context) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().clear().apply()
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit { clear() }
     }
 }

@@ -19,8 +19,10 @@
 //! worker 镜像目录必须落在 tmpfs 上（默认 `/dev/.xecpro_magic`），不能放 `/data`：
 //! `/data` 还没准备好、而且会被 init 的 mount 追踪污染。
 
+#[cfg(target_os = "android")]
 use std::path::PathBuf;
 
+#[cfg(target_os = "android")]
 use anyhow::Result;
 
 #[cfg(target_os = "android")]
@@ -554,6 +556,7 @@ pub use imp::mount_modules;
 /// # Errors
 ///
 /// 枚举模块目录失败、或挂载失败时返回错误；非 Android 目标直接返回错误（不静默成功）。
+#[cfg(target_os = "android")]
 pub fn cli_magic_mount(work: Option<PathBuf>, dry_run: bool) -> Result<()> {
     #[cfg(target_os = "android")]
     {

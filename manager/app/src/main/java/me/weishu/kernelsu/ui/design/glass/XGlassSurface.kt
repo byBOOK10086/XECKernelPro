@@ -203,7 +203,7 @@ private fun Modifier.xGlassLayer(
     return when {
         active && shaderSupported -> based
             .drawBackdrop(
-                backdrop = backdrop!!,
+                backdrop = backdrop,
                 shape = { shape },
                 effects = {
                     val refractPx = refraction.toPx()
@@ -237,7 +237,7 @@ private fun Modifier.xGlassLayer(
         // 与明暗档无关的 tint 如果写死 surface，在 31/32 上会被糊回深色。
         active -> based
             .textureBlur(
-                backdrop = backdrop!!,
+                backdrop = backdrop,
                 shape = shape,
                 blurRadius = 25f,
                 colors = BlurColors(

@@ -6,6 +6,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.text.font.FontFamily
+import androidx.core.content.edit
 import me.weishu.kernelsu.ksuApp
 
 /** 轻量的本机字体预设；主题包中的自定义字体始终优先于这些本机预设。 */
@@ -28,7 +29,7 @@ object ThemeFonts {
 
     fun select(id: String) {
         selectedId = if (id == "system" || presets.any { it.id == id }) id else "system"
-        ksuApp.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY_ID, selectedId).apply()
+        ksuApp.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit { putString(KEY_ID, selectedId) }
     }
 
     fun familyOf(preset: Preset): FontFamily = preset.family

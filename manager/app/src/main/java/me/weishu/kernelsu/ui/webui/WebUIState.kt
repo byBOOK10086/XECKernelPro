@@ -3,6 +3,7 @@ package me.weishu.kernelsu.ui.webui
 import android.app.Activity
 import android.content.Intent
 import android.net.Uri
+import android.view.ViewGroup
 import android.webkit.JsPromptResult
 import android.webkit.JsResult
 import android.webkit.WebView
@@ -73,20 +74,46 @@ class WebUIState {
         uiEvent = WebUIEvent.Close
     }
 
+    fun onRendererGone(view: WebView, message: String) {
+        if (webView !== view) return
+        cancelPendingUi()
+        webViewInterface?.destroy()
+        webViewInterface = null
+        downloadInterface?.destroy()
+        downloadInterface = null
+        releaseWebView()
+        uiEvent = WebUIEvent.Error(message)
+    }
+
     fun dispose(activity: Activity) {
         activity.setTaskDescription(activity.getString(R.string.app_name))
+        cancelPendingUi()
         downloadInterface?.destroy()
         downloadInterface = null
         webViewInterface?.destroy()
         webViewInterface = null
+        releaseWebView()
+        rootShell?.close()
+        rootShell = null
+    }
+
+    private fun cancelPendingUi() {
+        when (val event = uiEvent) {
+            is WebUIEvent.ShowAlert -> runCatching { event.result.cancel() }
+            is WebUIEvent.ShowConfirm -> runCatching { event.result.cancel() }
+            is WebUIEvent.ShowPrompt -> runCatching { event.result.cancel() }
+            else -> Unit
+        }
+        filePathCallback?.onReceiveValue(null)
+        filePathCallback = null
+    }
+
+    private fun releaseWebView() {
         webView?.let { view ->
-            (view.parent as? android.view.ViewGroup)?.removeView(view)
+            (view.parent as? ViewGroup)?.removeView(view)
+            view.stopLoading()
             view.destroy()
         }
         webView = null
-        filePathCallback?.onReceiveValue(null)
-        filePathCallback = null
-        rootShell?.close()
-        rootShell = null
     }
 }

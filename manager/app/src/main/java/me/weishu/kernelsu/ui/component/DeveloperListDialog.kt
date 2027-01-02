@@ -107,7 +107,7 @@ fun DeveloperListDialog(
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
                         text = stringResource(group.title),
-                        fontSize = 13.sp,
+                        fontSize = Xc.type.sub,
                         fontWeight = FontWeight.SemiBold,
                         color = Xc.colors.accent,
                     )
@@ -131,14 +131,14 @@ fun DeveloperListDialog(
             }
             Text(
                 text = stringResource(R.string.developers_acknowledgements),
-                fontSize = 12.sp,
+                fontSize = Xc.type.caption,
                 lineHeight = 17.sp,
                 color = Xc.colors.textSecondary,
                 modifier = Modifier.fillMaxWidth(),
             )
             Text(
                 text = stringResource(R.string.developers_footer),
-                fontSize = 12.sp,
+                fontSize = Xc.type.caption,
                 color = Xc.colors.textMuted,
                 modifier = Modifier.fillMaxWidth(),
             )
@@ -154,14 +154,14 @@ private fun DeveloperMemberCell(
     Column(modifier = modifier.padding(vertical = 2.dp)) {
         Text(
             text = member.name,
-            fontSize = 13.sp,
+            fontSize = Xc.type.sub,
             color = Xc.colors.text,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
         Text(
             text = member.contact,
-            fontSize = 11.sp,
+            fontSize = Xc.type.nav,
             color = Xc.colors.textMuted,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,

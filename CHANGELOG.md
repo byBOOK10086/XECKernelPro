@@ -4,6 +4,32 @@
 
 ---
 
+## v31496 · 2027-01-01 · Zygisk（ReZygisk）标准模块集成与运行时保障
+
+将随包 Zygisk 支持改为标准模块集成（非内置目录 `builtin/`），并参考 SukiSU Nova 的内置 Zygisk 运行时治理机制做标准模块适配，开箱即用：
+
+- ReZygisk v1.0.0 与 HMA-OSS oss-177 上游原样 ZIP 通过官方 `customize.sh`（`installer.sh`，`BOOTMODE=false`）安装到 `/data/adb/modules/`，出现在模块页并默认启用，移除原 `.enable-zygisk` opt-in 门槛。
+- 参考 SukiSU Nova 三重 `is_fully_active()` 判定并适配 ReZygisk 真实运行态：监控进程存活 + `SOCK_DGRAM connect()` 探活（兼容 socket 文件残留）+ PID 1 `TracerPid` 归属本模块目录 + `state.json` 中 `monitor.state == "0"`、`rezygiskd.<abi>.state == 1`（含 `zygiskd` 进程存活）、`zygote.<abi> == 1` 且 zygote 进程在跑 + `module.prop` 描述双重确认，杜绝陈旧状态文件造成误判。
+- 进程识别与管理全部按 `/proc/<pid>/exe` 路径归属（参考 Nova `provider_pids()`），兼容 `comm` 改名、`execveat` 与外部同名 loader，绝不误杀其他 Zygisk 实现进程；只清理 `zygiskd*` 守护/伴侣进程，不触碰持有 `PTRACE_O_EXITKILL` 的 `trace` 注入子进程。
+- 优雅释放 init 防冲突：切换/重启监控固定先 `zygisk-ptrace ctl stop` 并等待 PID 1 `TracerPid=0`，再 `ctl exit` 退出监控（`monitor.c` 的 `exit` 本身不 detach），清理残留 `init_monitor` socket 与 `state.json` 前先停掉孤儿 `zygiskd`（`post-fs-data.sh` 会 `rm -rf /data/adb/rezygisk`）；新监控启动前从 `module.prop.bak` 还原 `module.prop` 并重发 `ctl start` 立即刷新状态，避免拼叠旧描述或 `bind()` `EADDRINUSE`。
+- 外部 Zygisk 框架识别与让位对齐 Nova 并扩展：同时匹配模块目录名和 `module.prop` 的 `id=`（`zygisksu`、`neozygisk`、`nyazygisk`、`yukizygisk`、`yukisu` 等，排除自身 `rezygisk`）；让位时同时停监控/守护、给 ReZygisk 和已启用的 HMA-OSS 写入带 `.xec-yielded-zygisk` 归属标记的 `disable`，外部框架移除后成对恢复且保留用户手动禁用语义。
+- 幂等自愈安全网与运行时锁：新增 `flock` 串行化运行时变更；`boot-completed` 后台拉起 `zygisk-ensure`（对应 Nova `ensure_armed()`），已完全激活时零打扰（不重启 monitor、不重启 zygote），异常退出或卡死时自动收敛恢复，失败时回滚恢复原 provider。
+- 管理器与 CLI 可控：`xudc zygisk status|info|on|off|ensure|switch <target>` 与内部 `module zygisk-status|zygisk-ensure`；管理器「工具箱 → HMA-OSS」页面新增 Zygisk 实时运行状态、正在服务的模块列表、「立即检查并修复 Zygisk」与「立即启用 ReZygisk 标准模块」入口。
+- `sepolicy.rule` 规范化适配本树策略（`ksu` 类型映射为 `xecpro`、剔除不存在的 `magisk` 规则），同时清理旧版桥接与过宽补充规则；在 SELinux enforcing 下停用/启用、zygote 重新注入和 HMA-OSS 重启复验均无需额外的 `domain`、`appdomain` 或系统文件通配授权。`selinux_hide` 对应用 UID 隐藏 `xecpro`/`xecpro_file`/`zygisk_file` 类型并保持策略接口一致，`/data/adb` 强制为 `0700`。
+- HMA-OSS Manager APK 仍在 `boot_completed` 后由 PackageManager 安装，避免 post-fs-data 阶段调用 PackageManager 失败。
+- late-load（越狱/LKM 热加载）路径补齐完整模块启动流水线：provision → `sepolicy.rule` → `post-fs-data`（拉起 monitor）→ 模块挂载 → `post-mount` → 优雅重启 zygote 使 ReZygisk 注入 → `service` / `boot-completed` 与 HMA 管理器安装。
+- 修复重启 zygote/system_server 后 `keystore2` 内静态缓存的旧 `sec_key_att_app_id_provider` Binder 代理导致 `attestationApplicationId` 退化为 `UnknownPackage`（触发 Maple TEE spoofing 误报）的问题：待服务重新注册后优雅重启 `keystore2` 刷新绑定。
+- 修复上游 ReZygisk `state.json` 时序死锁：上游 `update_status()` 只有在 zygote 注入完成、`zygiskd` 连接上报后才写出 `state.json`，而原 monitor 就绪检查在重启 zygote 前死等该文件 6 秒，导致激活流程永远卡在 `stopped`；现改为注入前用监控进程存活 + socket 探活 + PID 1 ptrace 归属 + `module.prop` 的 `Monitor: ✅`（若 `state.json` 已存在则 `monitor.state` 必须为 `"0"`）判定 monitor 健康，zygote 重启后再按完整 `state.json` 状态机确认 `fullyActive`。
+- 修复 `keystore2` 刷新提前误触发：Android `service check` 在服务尚未注册时退出码同样是 `0`、输出为 `not found`，原判断 `status.success() || contains("found")` 把 `not found` 误判为已找到并立即重启 `keystore2`（随后 `keystore2` 又缓存空绑定）；现改为严格匹配输出含 `Service sec_key_att_app_id_provider: found` 且不含 `not found` 后才重启，超时则保留原行为不中断流水线。
+- 修复 `selinux_hide` 关闭后重开时 `write_op[]` 槽位未恢复原函数导致的自递归内核 panic，并修复反复启停后 `proc_pid_status` kretprobe 无法重新注册（`TracerPid` 隐藏失效）的问题。
+- 外部内核/外部 Root 共存时，模块脚本不会再串用其他 KernelSU 实现的守护进程：检测到 `bin/ksud`、`bin/resetprop` 被其他实现的软链接占用时，在确认当前 XEC 驱动确实由本实现运行后原子改回 `/data/adb/xudc`，绝不改动 `/data/adb/ksud` 外部独立二进制；SUSFS Manager 自动生成的四类启动脚本改为显式调用自己的 `xudc`（包括 `xudc resetprop`），late-load 路径同样会对账。
+- 启动功能配置回放拒绝未知、已退役和不可持久化的 feature ID（例如外部实现遗留的 ID、`superkey_guard` 7、`partition_guard` 8），避免因外部 KernelSU 残留配置导致我们初始化时刷写未知功能。
+- 模块更新激活不再把旧的 `disable` 标记带进新版本目录，保留待卸载标记但不让刚刷入的新模块呈现"已禁用"。
+- 首页把"外部 root 可用"与"XEC 内核正常运行"明确区分：外部 KernelSU 或其他管理器提供 root 时首页用琥珀色警示显示"外部内核/外部 Root · 非 XECKernel"，不再显示绿色"ROOT 正常工作"，也不再当本机 TEE/SUSFS 健康结论；保留点击刷入 XECKernel 的入口。
+- 用户 bugreport 中"模块被全部关闭"在 XEC 与 finaSU 下均复现，已排除两个管理器互抢及安全模式。时序高度指向第三方 `scene_resurgence` 的 `post-fs-data.sh`：该脚本结束后其它模块的 `disable` 标记集中出现，且模块目录含 `disable_module.sh`；现有日志未收集脚本正文，尚不能定性为具体哪条命令写入。新版日志收集会只读附带这三个关键脚本及模块启用状态，供下一份报告最终定位；不擅自全局清除用户的禁用标记。
+
+---
+
 ## v31495 · 2026-12-29 · 关闭 TEE 引擎时立即停止 OMK
 
 修复关闭内置 TEE/TS 引擎后 OMK/TA 仍常驻、且外部模块可能在下次开机重新拉起的问题：

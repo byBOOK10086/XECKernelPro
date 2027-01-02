@@ -1,6 +1,7 @@
 package me.weishu.kernelsu.data.cloud
 
 import android.content.Context
+import androidx.core.content.edit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import me.weishu.kernelsu.BuildConfig
@@ -61,9 +62,9 @@ internal object CloudAnnouncementRepository {
 
     /** 记为已读；下次换 id 才会再弹。 */
     fun markSeen(id: String) {
-        ksuApp.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-            .putString(KEY_LAST_SEEN, id)
-            .apply()
+        ksuApp.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit {
+            putString(KEY_LAST_SEEN, id)
+        }
     }
 
     private fun fetchAndParse(): Announcement? {
@@ -74,7 +75,7 @@ internal object CloudAnnouncementRepository {
             .build()
         ksuApp.okhttpClient.newCall(request).execute().use { response ->
             if (!response.isSuccessful) return null
-            val body = response.body ?: return null
+            val body = response.body
             if (body.contentLength() > MAX_BODY_BYTES) return null
             val bytes = readLimited(body.byteStream())
             val json = runCatching { JSONObject(bytes.toString(Charsets.UTF_8)) }.getOrNull() ?: return null

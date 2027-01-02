@@ -47,7 +47,7 @@
     <string name="home_support_title">Wesprzyj nas</string>
     <string name="home_support_content">XECKernel Ultra jest i zawsze będzie darmowy oraz otwarty. Niemniej jednak możesz nam pokazać, że Ci zależy, wysyłając darowiznę.</string>
     <string name="about_source_code"><![CDATA[Przejrzyj kod źródłowy na %1$s<br/>Dołącz do kanału %2$s]]></string>
-    <string name="profile" translatable="false">Profil aplikacji</string>
+<string name="profile">Profil aplikacji</string>
     <string name="profile_default">Domyślny</string>
     <string name="profile_template">Szablon</string>
     <string name="profile_custom">Własny</string>

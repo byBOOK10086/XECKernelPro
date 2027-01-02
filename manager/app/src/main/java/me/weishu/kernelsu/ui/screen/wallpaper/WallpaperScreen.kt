@@ -12,6 +12,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.compose.dropUnlessResumed
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -34,6 +35,7 @@ import me.weishu.kernelsu.ui.viewmodel.SettingsViewModel
 fun WallpaperScreen() {
     val navigator = LocalNavigator.current
     val context = LocalContext.current
+    val resources = LocalResources.current
     val viewModel = viewModel<SettingsViewModel>()
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
@@ -60,7 +62,7 @@ fun WallpaperScreen() {
                     val reason = error.message ?: error.javaClass.simpleName
                     Toast.makeText(
                         context,
-                        context.getString(R.string.wallpaper_import_failed, reason),
+                        resources.getString(R.string.wallpaper_import_failed, reason),
                         Toast.LENGTH_LONG,
                     ).show()
                 }

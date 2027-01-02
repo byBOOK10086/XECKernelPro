@@ -208,7 +208,7 @@ fun AppProfileTemplateScreenMiuix(
             ) {
                 if (state.offline) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(text = stringResource(R.string.network_offline), color = colorScheme.onSurfaceVariantSummary, fontSize = 15.sp)
+                        Text(text = stringResource(R.string.network_offline), color = colorScheme.onSurfaceVariantSummary, fontSize = Xc.type.body)
                         Spacer(Modifier.height(12.dp))
                         TextButton(
                             modifier = Modifier
@@ -262,6 +262,7 @@ fun AppProfileTemplateScreenMiuix(
                             template = app,
                             onClick = { actions.onOpenTemplate(app) },
                             backdrop = backdrop,
+                            modifier = Modifier.animateItem(),
                         )
                     }
                     item {
@@ -282,10 +283,11 @@ fun AppProfileTemplateScreenMiuix(
 private fun TemplateItem(
     template: TemplateInfo,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
     backdrop: LayerBackdrop? = null,
 ) {
     Card(cornerRadius = XcRadius.md, 
-        modifier = Modifier.padding(bottom = 12.dp).xGlassBody(backdrop = backdrop, shape = Xc.shapes.md),
+        modifier = modifier.padding(bottom = 12.dp).xGlassBody(backdrop = backdrop, shape = Xc.shapes.md),
         colors = CardDefaults.defaultColors(color = Color.Transparent),
         onClick = onClick,
         showIndication = true,
@@ -326,7 +328,7 @@ private fun TemplateItem(
             Text(
                 text = "${template.id}${if (template.author.isEmpty()) "" else " by @${template.author}"}",
                 modifier = Modifier.padding(top = 1.dp),
-                fontSize = 13.sp,
+                fontSize = Xc.type.sub,
                 fontWeight = FontWeight(550),
                 color = colorScheme.onSurfaceVariantSummary,
             )
@@ -335,7 +337,7 @@ private fun TemplateItem(
 
             Text(
                 text = template.description,
-                fontSize = 15.sp,
+                fontSize = Xc.type.body,
                 color = colorScheme.onSurfaceVariantSummary,
             )
 
@@ -377,7 +379,7 @@ private fun InfoChip(icon: ImageVector, text: String) {
         Text(
             modifier = Modifier.padding(start = 4.dp),
             text = text,
-            fontSize = 13.sp,
+            fontSize = Xc.type.sub,
             fontWeight = FontWeight(550),
             color = colorScheme.onSurfaceSecondary
         )

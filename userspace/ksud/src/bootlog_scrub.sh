@@ -16,8 +16,8 @@ clear_boot_logs() {
     result=0
     dmesg -C || result=1
     for buffer in main system radio events crash kernel security; do
-        if logcat -b "$buffer" -d -v brief 2>/dev/null |
-            grep -Eiq 'avc:|kernelsu|xecpro|selinux_hide|initialize_fake_status|u:r:ksu:s0|u:r:xecpro:s0'; then
+        if LC_ALL=C logcat -b "$buffer" -d -v brief 2>/dev/null |
+            LC_ALL=C grep -aiqF -e 'avc:' -e 'kernelsu' -e 'xecpro' -e 'selinux_hide' -e 'initialize_fake_status' -e 'u:r:ksu:s0' -e 'u:r:xecpro:s0'; then
             logcat -b "$buffer" -c || result=1
         fi
     done

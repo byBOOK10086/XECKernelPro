@@ -40,6 +40,7 @@ mod bootstate;
 #[cfg(target_os = "android")]
 mod boot_gate;
 // 纯判据：不依赖 Android 属性区，host 测试也能跑（见 boot_gate_policy::tests）。
+#[cfg(any(target_os = "android", test))]
 mod boot_gate_policy;
 // Bundled module trees (builtin/) are installed into /data/adb/modules on the
 // kernel-state boot path; the whole module is Android-only because it uses the
@@ -61,6 +62,8 @@ mod feature;
 mod feature_config;
 #[cfg(target_os = "android")]
 mod stealth;
+#[cfg(target_os = "android")]
+mod tee_runtime;
 // Upstream's ksu_config support: `feature.rs` imports `crate::feature_id`, and
 // `cli.rs` reaches `crate::soft_reboot`, so both must be declared here even
 // though this file is otherwise our side of the merge.
@@ -75,6 +78,8 @@ mod hot_install;
 #[cfg(target_os = "android")]
 mod init_event;
 mod install_lock;
+#[cfg(any(test, all(target_os = "android", kmi_module_bundle)))]
+mod kmi_module_plan;
 #[cfg(all(target_os = "android", kmi_module_bundle))]
 mod kmi_modules;
 // EC-only OMK derivation / consistency check (R-04). Also compiled for host
@@ -84,6 +89,16 @@ mod keybox_omk;
 // Process-shape predicates shared by the Android shutdown path and host tests.
 #[cfg(any(target_os = "android", test))]
 mod engine_process;
+// Transaction journal for the built-in TEE/TS engine switch. Android uses it
+// during shutdown; host tests cover the staging and recovery rules.
+#[cfg(any(target_os = "android", test))]
+mod tee_external;
+#[cfg(any(target_os = "android", test))]
+mod tee_txn;
+// Bounded restart state machine for keystore2; Android supplies the /proc host
+// and host tests drive the retry/backoff rules with a virtual clock.
+#[cfg(any(target_os = "android", test))]
+mod tee_keystore;
 // SuSFS is Android-only: it reaches into `crate::utils`,
 // `crate::defs::WORKING_DIR` and the libc-backed susfs helpers, none of which
 // exist for the host-side (macOS / musl) boot-image patcher builds. Keep both
@@ -132,11 +147,11 @@ mod soft_reboot;
 mod su;
 #[cfg(target_os = "android")]
 mod sulog;
-#[cfg(all(target_arch = "aarch64", target_os = "android"))]
+#[cfg(all(target_os = "android", any(target_arch = "aarch64", test)))]
 mod susfs;
-#[cfg(all(target_arch = "aarch64", target_os = "android"))]
+#[cfg(all(target_os = "android", any(target_arch = "aarch64", test)))]
 mod susfs_config;
-#[cfg(all(target_arch = "aarch64", target_os = "android"))]
+#[cfg(all(target_os = "android", any(target_arch = "aarch64", test)))]
 mod susfs_module;
 #[cfg(target_os = "android")]
 mod unload;

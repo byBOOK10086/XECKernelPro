@@ -99,7 +99,7 @@ pub fn sync_config_dir(path: &Path) {
 mod tests {
     use super::*;
 
-    const MAGIC: u32 = 0x7f4b5355;
+    const MAGIC: u32 = 0x7f4b_5355;
     const VERSION: u32 = 1;
 
     #[test]

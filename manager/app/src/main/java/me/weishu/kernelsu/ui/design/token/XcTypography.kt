@@ -36,6 +36,8 @@ data class XcTypography(
     val heroTitle: TextStyle,
     /** 32sp / SemiBold：唯一的主数值（评分）。 */
     val dataNumberHero: TextStyle,
+    /** 48sp / SemiBold：评分仪表内的超大读数。 */
+    val scoreHero: TextStyle,
     /** 24sp / SemiBold：三格数据、计数。 */
     val dataNumber: TextStyle,
     /** 15sp / Medium：分组标题。 */
@@ -51,7 +53,8 @@ data class XcTypography(
 ) {
     fun withFont(family: FontFamily?) = if (family == null) this else copy(
         pageTitle = pageTitle.copy(fontFamily = family), heroTitle = heroTitle.copy(fontFamily = family),
-        dataNumberHero = dataNumberHero.copy(fontFamily = family), dataNumber = dataNumber.copy(fontFamily = family),
+        dataNumberHero = dataNumberHero.copy(fontFamily = family), scoreHero = scoreHero.copy(fontFamily = family),
+        dataNumber = dataNumber.copy(fontFamily = family),
         section = section.copy(fontFamily = family), listTitle = listTitle.copy(fontFamily = family),
         caption = caption.copy(fontFamily = family), label = label.copy(fontFamily = family),
         mono = mono.copy(fontFamily = family),
@@ -95,6 +98,13 @@ val XcTypographyDefault = XcTypography(
         lineHeight = 38.sp,
         fontWeight = FontWeight.SemiBold,
         letterSpacing = (-0.5).sp,
+        fontFeatureSettings = TABULAR,
+    ),
+    scoreHero = TextStyle(
+        fontSize = 48.sp,
+        lineHeight = 54.sp,
+        fontWeight = FontWeight.SemiBold,
+        letterSpacing = (-0.8).sp,
         fontFeatureSettings = TABULAR,
     ),
     dataNumber = TextStyle(

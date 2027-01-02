@@ -159,7 +159,7 @@ internal fun Modifier.xClearGlassLayer(
     return when {
         active && shaderSupported -> based
             .drawBackdrop(
-                backdrop = backdrop!!,
+                backdrop = backdrop,
                 shape = { shape },
                 effects = {
                     val refractPx = refraction.toPx()
@@ -190,7 +190,7 @@ internal fun Modifier.xClearGlassLayer(
         // 回退一档：毛玻璃（RenderEffect，API 31-32）
         active -> based
             .textureBlur(
-                backdrop = backdrop!!,
+                backdrop = backdrop,
                 shape = shape,
                 blurRadius = 25f,
                 colors = BlurColors(

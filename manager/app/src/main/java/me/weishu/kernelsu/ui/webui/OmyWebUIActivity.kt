@@ -5,6 +5,7 @@ import android.app.Activity
 import android.os.Bundle
 import android.util.Base64
 import android.webkit.JavascriptInterface
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
@@ -18,12 +19,13 @@ import java.io.ByteArrayInputStream
 import java.util.concurrent.Executors
 
 /** Manager-owned assets only. This bridge intentionally has no command/path argument. */
-@SuppressLint("SetJavaScriptEnabled")
+@SuppressLint("MissingOnRenderProcessGone", "SetJavaScriptEnabled")
 class OmyWebUIActivity : Activity() {
     private lateinit var webView: WebView
     private val worker = Executors.newSingleThreadExecutor()
     private val busy = java.util.concurrent.atomic.AtomicBoolean(false)
     @Volatile private var closed = false
+    private var webViewReleased = false
     private val originals = mutableMapOf<String, String>() // Accessed only by worker.
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -43,6 +45,11 @@ class OmyWebUIActivity : Activity() {
             settings.blockNetworkLoads = true
             isSaveEnabled = false
             webViewClient = object : WebViewClient() {
+                override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+                    releaseAfterRendererExit(view)
+                    return true
+                }
+
                 override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?) = true
                 @Deprecated("Legacy WebView callback")
                 override fun shouldOverrideUrlLoading(view: WebView?, url: String?) = true
@@ -181,10 +188,32 @@ class OmyWebUIActivity : Activity() {
 
     override fun onDestroy() {
         synchronized(worker) { closed = true; worker.shutdownNow() }
+        releaseWebView()
+        super.onDestroy()
+    }
+
+    private fun releaseAfterRendererExit(view: WebView?) {
+        if (!::webView.isInitialized || (view != null && view !== webView)) return
+        val firstExit = !closed
+        synchronized(worker) {
+            closed = true
+            worker.shutdownNow()
+        }
+        releaseWebView(view)
+        if (firstExit) {
+            android.widget.Toast.makeText(applicationContext, R.string.webview_renderer_exited, android.widget.Toast.LENGTH_SHORT).show()
+            finish()
+        }
+    }
+
+    private fun releaseWebView(expected: WebView? = null) {
+        if (webViewReleased || !::webView.isInitialized) return
+        if (expected != null && expected !== webView) return
+        webViewReleased = true
         webView.removeJavascriptInterface("Omy")
         webView.stopLoading()
+        (webView.parent as? android.view.ViewGroup)?.removeView(webView)
         webView.destroy()
-        super.onDestroy()
     }
 
     companion object {

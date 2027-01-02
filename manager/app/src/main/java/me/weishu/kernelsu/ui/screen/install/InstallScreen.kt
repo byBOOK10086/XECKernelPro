@@ -235,7 +235,7 @@ fun InstallScreen() {
                             allowShell = allowShell,
                             enableAdb = enableAdb,
                             // 备份开关只对 SelectFile 展示；其它 method 不再偷偷带上它。
-                            backup = method is InstallMethod.SelectFile && forceBackup
+                            backup = false
                         )
                         is InstallMethod.AnyKernel -> FlashIt.FlashAnyKernel(
                             uri = method.uri ?: return@let

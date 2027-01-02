@@ -36,7 +36,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Language
-import androidx.compose.material.icons.rounded.OpenInNew
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Wallpaper
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -225,7 +225,7 @@ fun ModuleActionSheet(
                         Text(
                             text = data.name,
                             color = neon.textMain,
-                            fontSize = 24.sp,
+                            fontSize = Xc.type.stat,
                             fontWeight = FontWeight.Bold,
                             maxLines = 2,
                         )
@@ -244,13 +244,13 @@ fun ModuleActionSheet(
                         Text(
                             text = stringResource(R.string.module_description),
                             color = neon.textSub,
-                            fontSize = 15.sp,
+                            fontSize = Xc.type.body,
                             modifier = Modifier.padding(bottom = 8.dp),
                         )
                         Text(
                             text = data.description,
                             color = neon.textMain,
-                            fontSize = 15.sp,
+                            fontSize = Xc.type.body,
                             lineHeight = 22.sp, // leading-relaxed ≈ 1.625 × 14
                         )
                         Spacer(Modifier.height(12.dp))
@@ -262,20 +262,20 @@ fun ModuleActionSheet(
                             Text(
                                 text = stringResource(R.string.module_update_url),
                                 color = neon.textSub,
-                                fontSize = 15.sp,
+                                fontSize = Xc.type.body,
                                 modifier = Modifier.padding(bottom = 8.dp),
                             )
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Icon(
                                     modifier = Modifier.size(16.dp),
-                                    imageVector = Icons.Rounded.OpenInNew,
+                                    imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
                                     tint = neon.accentCyan,
                                     contentDescription = null,
                                 )
                                 Text(
                                     text = displayedUpdateUrl,
                                     color = neon.accentCyan,
-                                    fontSize = 15.sp,
+                                    fontSize = Xc.type.body,
                                     modifier = Modifier.padding(start = 4.dp),
                                 )
                             }
@@ -334,7 +334,7 @@ fun ModuleActionSheet(
                     Text(
                         text = stringResource(R.string.module_sheet_capability_hint),
                         color = neon.textSub.copy(alpha = 0.50f),
-                        fontSize = 12.sp,
+                        fontSize = Xc.type.caption,
                         textAlign = TextAlign.Center,
                         modifier = Modifier.fillMaxWidth(),
                     )
@@ -342,7 +342,7 @@ fun ModuleActionSheet(
                         Text(
                             text = stringResource(R.string.module_sheet_background_clear_hint),
                             color = neon.textSub.copy(alpha = 0.50f),
-                            fontSize = 12.sp,
+                            fontSize = Xc.type.caption,
                             textAlign = TextAlign.Center,
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -363,13 +363,13 @@ private fun DetailRow(label: String, value: String) {
         Text(
             text = label,
             color = neon.textSub,
-            fontSize = 15.sp,
+            fontSize = Xc.type.body,
         )
         Spacer(Modifier.width(16.dp))
         Text(
             text = value,
             color = neon.textMain,
-            fontSize = 15.sp,
+            fontSize = Xc.type.body,
             textAlign = TextAlign.End,
             modifier = Modifier.weight(1f),
         )
@@ -471,7 +471,7 @@ private fun RowScope.SheetActionButton(
         Text(
             text = label,
             color = dim(neon.textMain),
-            fontSize = 12.sp,
+            fontSize = Xc.type.caption,
             maxLines = 1,
             textAlign = TextAlign.Center,
         )

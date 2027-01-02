@@ -35,6 +35,7 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -208,12 +209,12 @@ fun Xc8Seekbar(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
 ) {
-    var widthPx by remember { mutableStateOf(0) }
+    var widthPx by remember { mutableIntStateOf(0) }
     val density = LocalDensity.current
     val clamped = value.coerceIn(0f, 1f)
     val thumbRadius = with(density) { 7.dp.toPx() }
     val trackHeight = with(density) { 3.dp.toPx() }
-    val trackColor = if (Xc.colors.isDark) Color(0xFF3A3A41) else Color(0xFFE5E5E5)
+    val trackColor = Xc.colors.surfaceMuted
     val accentColor = Xc.colors.accent
     val activeColor = if (enabled) accentColor else accentColor.copy(alpha = 0.4f)
 
@@ -290,7 +291,7 @@ fun Xc8Progress(
     modifier: Modifier = Modifier,
 ) {
     val clamped = progress.coerceIn(0f, 1f)
-    val trackColor = if (Xc.colors.isDark) Color(0xFF3A3A41) else Color(0xFFE5E5E5)
+    val trackColor = Xc.colors.surfaceMuted
     val accentColor = Xc.colors.accent
     Canvas(modifier = modifier.fillMaxWidth().height(3.dp)) {
         drawLine(
@@ -389,7 +390,7 @@ fun Xc8Tabs(
                     .padding(horizontal = 14.dp, vertical = 9.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Text(text = label, fontSize = 13.sp, color = color, maxLines = 1)
+                Text(text = label, fontSize = Xc.type.sub, color = color, maxLines = 1)
                 Spacer(Modifier.height(5.dp))
                 Box(
                     modifier = Modifier
@@ -417,7 +418,7 @@ fun Xc8Badge(
     ) {
         Text(
             text = if (count > 99) "99+" else count.toString(),
-            fontSize = 12.sp,
+            fontSize = Xc.type.caption,
             fontWeight = FontWeight.Medium,
             color = Xc.colors.onAccent,
             maxLines = 1,
@@ -456,14 +457,14 @@ fun Xc8TextField(
         keyboardOptions = keyboardOptions,
         textStyle = TextStyle(
             color = Xc.colors.text,
-            fontSize = 15.sp,
+            fontSize = Xc.type.body,
         ),
         cursorBrush = SolidColor(Xc.colors.accent),
         decorationBox = { inner ->
             if (value.isEmpty() && placeholder != null) {
                 Text(
                     text = placeholder,
-                    fontSize = 15.sp,
+                    fontSize = Xc.type.body,
                     color = Xc.colors.textMuted,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -486,7 +487,7 @@ fun Xc8SearchBar(
         modifier = modifier
             .fillMaxWidth()
             .clip(Xc.shapes.pill)
-            .background(if (Xc.colors.isDark) Color(0xFF26262B) else Color(0xFFEFEFEF))
+            .background(Xc.colors.surfaceMuted)
             .padding(horizontal = 12.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(7.dp),
@@ -502,13 +503,13 @@ fun Xc8SearchBar(
             onValueChange = onQueryChange,
             modifier = Modifier.weight(1f),
             singleLine = true,
-            textStyle = TextStyle(color = Xc.colors.text, fontSize = 13.sp),
+            textStyle = TextStyle(color = Xc.colors.text, fontSize = Xc.type.sub),
             cursorBrush = SolidColor(Xc.colors.accent),
             decorationBox = { inner ->
                 if (query.isEmpty() && placeholder != null) {
                     Text(
                         text = placeholder,
-                        fontSize = 13.sp,
+                        fontSize = Xc.type.sub,
                         color = Xc.colors.textMuted,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,

@@ -134,6 +134,9 @@ pub fn run(package_name: &String, kmi: Option<String>, allow_shell: bool) -> Res
     // Module stage scripts run through the bundled busybox, so extract the bin
     // assets here too: late-load activates the kernel without a patched
     // init_boot and therefore never runs on_post_fs_data.
+    if let Err(e) = utils::refresh_daemon_links() {
+        warn!("late-load refresh_daemon_links failed: {e:#}");
+    }
     if let Err(e) = assets::ensure_binaries(true) {
         warn!("Failed to extract bin assets: {e}");
     }
@@ -166,6 +169,15 @@ pub fn run(package_name: &String, kmi: Option<String>, allow_shell: bool) -> Res
         warn!("prune modules failed: {e}");
     }
 
+    #[cfg(kmi_module_bundle)]
+    if !utils::is_mount_state()
+        && !utils::is_safe_mode()
+        && !utils::foreign_magisk_owns_modules()
+        && let Err(e) = crate::kmi_modules::prepare_first_boot()
+    {
+        warn!("KMI bundle preparation deferred during late-load: {e:#}");
+    }
+
     drop(module_mutation_lock);
 
     if let Err(e) = restorecon::restorecon() {
@@ -193,8 +205,19 @@ pub fn run(package_name: &String, kmi: Option<String>, allow_shell: bool) -> Res
         warn!("init features failed: {e}");
     }
 
-    // 8. Execute late-load stage scripts with a shared boot deadline
     let wait = ScriptWait::Until(Instant::now() + defs::BOOT_STAGE_TIMEOUT);
+
+    // late-load bypasses init's post-fs-data hook, so module post-fs-data.d hooks
+    // and module post-fs-data.sh scripts (including ReZygisk's monitor launcher)
+    // have never run yet. Run the exact boot stage sequence before mounting.
+    #[cfg(kmi_module_bundle)]
+    crate::kmi_modules::prepare_rezygisk_monitor_for_late_load();
+    lifecycle.run_once(Stage::PostFsData, || {
+        init_event::run_stage("post-fs-data", wait);
+        Ok(true)
+    })?;
+
+    // 8. Execute late-load stage scripts with a shared boot deadline
     init_event::run_stage("late-load", wait);
 
     // 9. Load system.prop
@@ -210,6 +233,12 @@ pub fn run(package_name: &String, kmi: Option<String>, allow_shell: bool) -> Res
     // 11. Execute post-mount stage scripts using the same deadline
     init_event::run_stage("post-mount", wait);
 
+    // Activate the bundled Zygisk runtime now that module policies, post-fs-data
+    // hooks, system.prop and module mounts are all in place, so zygote only needs
+    // one clean restart and new apps immediately see mounted module files.
+    #[cfg(kmi_module_bundle)]
+    crate::kmi_modules::ensure_rezygisk_after_late_load();
+
     // 12. Execute service stage scripts (non-blocking)
     lifecycle.run_once(Stage::ServiceScripts, || {
         init_event::run_stage("service", ScriptWait::NoWait);
@@ -221,6 +250,12 @@ pub fn run(package_name: &String, kmi: Option<String>, allow_shell: bool) -> Res
         init_event::run_stage("boot-completed", ScriptWait::NoWait);
         Ok(true)
     })?;
+
+    #[cfg(kmi_module_bundle)]
+    {
+        crate::kmi_modules::mark_boot_ready();
+        crate::kmi_modules::on_boot_completed();
+    }
 
     // Late-load has its own preparation path. Keep the normal init hooks
     // available, with only the shared service/boot scripts marked as dispatched.

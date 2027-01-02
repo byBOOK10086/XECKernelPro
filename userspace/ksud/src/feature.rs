@@ -76,33 +76,33 @@ pub fn apply_config(features: &HashMap<u32, u64>) {
 
     let mut applied = 0;
     for (&id, &value) in features {
+        if !is_replayable_feature_id(id) {
+            log::info!("Skip feature {id}: unknown, retired, or non-persistent feature");
+            continue;
+        }
         if is_forced(id) {
             log::info!("Skip feature {id}: forced by boot config");
             continue;
         }
-        match FeatureId::from_u32(id) {
-            Some(feature_id) => match set_kernel_feature(feature_id, value) {
-                Ok(()) => {
-                    log::info!("Set feature {} to {value}", feature_id.name());
-                    applied += 1;
-                }
-                Err(e) => {
-                    log::warn!("Failed to set feature {}: {e}", feature_id.name());
-                }
-            },
-            None => match crate::ksucalls::set_feature(id, value) {
-                Ok(()) => {
-                    log::info!("Set feature {id} to {value}");
-                    applied += 1;
-                }
-                Err(e) => {
-                    log::warn!("Failed to set feature {id}: {e}");
-                }
-            },
+        let Some(feature_id) = FeatureId::from_u32(id) else {
+            continue;
+        };
+        match set_kernel_feature(feature_id, value) {
+            Ok(()) => {
+                log::info!("Set feature {} to {value}", feature_id.name());
+                applied += 1;
+            }
+            Err(e) => {
+                log::warn!("Failed to set feature {}: {e}", feature_id.name());
+            }
         }
     }
 
     log::info!("Applied {applied} features successfully");
+}
+
+fn is_replayable_feature_id(id: u32) -> bool {
+    matches!(FeatureId::from_u32(id), Some(fid) if fid != FeatureId::SuperkeyGuard)
 }
 
 pub fn get_feature(id: &str) -> Result<()> {
@@ -378,6 +378,15 @@ pub fn init_features() -> Result<()> {
     if retired_intent {
         log::info!("Removed retired partition_guard intent from feature config");
     }
+    let non_replayable: Vec<u32> = features
+        .keys()
+        .copied()
+        .filter(|id| !is_replayable_feature_id(*id))
+        .collect();
+    let pruned_non_replayable = !non_replayable.is_empty();
+    for id in non_replayable {
+        features.remove(&id);
+    }
     match fs::remove_file(LEGACY_PARTITION_GUARD_STRICT_PATH) {
         Ok(()) => log::info!("Removed retired partition_guard strict-mode marker"),
         Err(error) if error.kind() == ErrorKind::NotFound => {}
@@ -430,7 +439,7 @@ pub fn init_features() -> Result<()> {
 
     if features.is_empty() {
         log::info!("No features to apply, skipping initialization");
-        if retired_intent {
+        if retired_intent || pruned_non_replayable {
             save_binary_config(&features)?;
         }
         return Ok(());
@@ -438,11 +447,32 @@ pub fn init_features() -> Result<()> {
 
     apply_config(&features);
 
-    let saved = if features.len() == original_count && !retired_intent {
+    let saved = if features.len() == original_count && !retired_intent && !pruned_non_replayable {
         Ok(())
     } else {
         save_binary_config(&features)
     };
     drop(lock);
     saved
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_replayable_feature_id;
+
+    #[test]
+    fn only_persistent_known_features_are_replayed() {
+        for id in [0, 1, 2, 3, 4, 6] {
+            assert!(
+                is_replayable_feature_id(id),
+                "feature {id} should be replayed"
+            );
+        }
+        for id in [5, 7, 8, 10, 99, u32::MAX] {
+            assert!(
+                !is_replayable_feature_id(id),
+                "feature {id} must not be replayed"
+            );
+        }
+    }
 }

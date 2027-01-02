@@ -444,7 +444,7 @@ private fun ThemePreviewCardMiuix(
                     ) {
                         Text(
                             text = stringResource(id = R.string.app_name),
-                            fontSize = 13.sp,
+                            fontSize = Xc.type.sub,
                             color = textColor
                         )
                     }

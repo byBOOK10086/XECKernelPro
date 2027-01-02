@@ -1,5 +1,6 @@
 package me.weishu.kernelsu.ui.screen.susfs
 
+import android.annotation.SuppressLint
 /*
  * SUSFS 管理页（2026-11-18 用户要求：与 SukiSU Nova 同款的 SUSFS 管理）。
  *
@@ -422,35 +423,35 @@ fun SusfsScreen() {
                         modifier = Modifier.padding(top = 22.dp),
                     )
                     Xc8Panel {
-                        listRow(
+                        ListRow(
                             title = stringResource(R.string.susfs_opt_sus_paths),
                             raw = state?.text(KEY_SUS_PATHS).orEmpty(),
                             separator = PATH_SEP,
                             enabled = state != null && !busy,
                             onEdit = { editingList = KEY_SUS_PATHS },
                         )
-                        listRow(
+                        ListRow(
                             title = stringResource(R.string.susfs_opt_sus_loop_paths),
                             raw = state?.text(KEY_SUS_LOOP_PATHS).orEmpty(),
                             separator = PATH_SEP,
                             enabled = state != null && !busy,
                             onEdit = { editingList = KEY_SUS_LOOP_PATHS },
                         )
-                        listRow(
+                        ListRow(
                             title = stringResource(R.string.susfs_opt_sus_maps),
                             raw = state?.text(KEY_SUS_MAPS).orEmpty(),
                             separator = PATH_SEP,
                             enabled = state != null && !busy,
                             onEdit = { editingList = KEY_SUS_MAPS },
                         )
-                        listRow(
+                        ListRow(
                             title = stringResource(R.string.susfs_opt_add_kstat_paths),
                             raw = state?.text(KEY_ADD_KSTAT_PATHS).orEmpty(),
                             separator = PATH_SEP,
                             enabled = state != null && !busy,
                             onEdit = { editingList = KEY_ADD_KSTAT_PATHS },
                         )
-                        listRow(
+                        ListRow(
                             title = stringResource(R.string.susfs_opt_kstat_configs),
                             raw = state?.text(KEY_KSTAT_CONFIGS).orEmpty(),
                             separator = KSTAT_SEP,
@@ -464,7 +465,7 @@ fun SusfsScreen() {
                         modifier = Modifier.padding(top = 22.dp),
                     )
                     Xc8Panel {
-                        optionRow(
+                        OptionRow(
                             title = stringResource(R.string.susfs_opt_hide_sus_mounts),
                             key = KEY_HIDE_SUS_MOUNTS,
                             default = true,
@@ -472,7 +473,7 @@ fun SusfsScreen() {
                             busy = busy,
                             onToggle = { toggle(KEY_HIDE_SUS_MOUNTS, state?.flag(KEY_HIDE_SUS_MOUNTS, true) == true) },
                         )
-                        optionRow(
+                        OptionRow(
                             title = stringResource(R.string.susfs_opt_hide_bl),
                             key = KEY_HIDE_BL,
                             default = true,
@@ -480,7 +481,7 @@ fun SusfsScreen() {
                             busy = busy,
                             onToggle = { toggle(KEY_HIDE_BL, state?.flag(KEY_HIDE_BL, true) == true) },
                         )
-                        optionRow(
+                        OptionRow(
                             title = stringResource(R.string.susfs_opt_cleanup_residue),
                             key = KEY_CLEANUP_RESIDUE,
                             default = false,
@@ -488,7 +489,7 @@ fun SusfsScreen() {
                             busy = busy,
                             onToggle = { toggle(KEY_CLEANUP_RESIDUE, state?.flag(KEY_CLEANUP_RESIDUE) == true) },
                         )
-                        optionRow(
+                        OptionRow(
                             title = stringResource(R.string.susfs_opt_enable_log),
                             key = KEY_ENABLE_LOG,
                             default = false,
@@ -496,7 +497,7 @@ fun SusfsScreen() {
                             busy = busy,
                             onToggle = { toggle(KEY_ENABLE_LOG, state?.flag(KEY_ENABLE_LOG) == true) },
                         )
-                        optionRow(
+                        OptionRow(
                             title = stringResource(R.string.susfs_opt_avc_log_spoofing),
                             key = KEY_AVC_LOG_SPOOFING,
                             default = false,
@@ -571,7 +572,7 @@ fun SusfsScreen() {
 
 /** 路径列表行：只显示条数，点开进编辑器。 */
 @Composable
-private fun listRow(
+private fun ListRow(
     title: String,
     raw: String,
     separator: String,
@@ -594,7 +595,7 @@ private fun listRow(
 
 /** 布尔项行：开关与整行共用同一个入口。 */
 @Composable
-private fun optionRow(
+private fun OptionRow(
     title: String,
     key: String,
     default: Boolean,
@@ -709,7 +710,7 @@ private fun PathListDialog(
                 if (entries.isEmpty()) {
                     Text(
                         text = stringResource(R.string.susfs_empty_list),
-                        fontSize = 13.sp,
+                        fontSize = Xc.type.sub,
                         color = Xc.colors.textMuted,
                     )
                 }
@@ -717,7 +718,7 @@ private fun PathListDialog(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
                             text = entry,
-                            fontSize = 13.sp,
+                            fontSize = Xc.type.sub,
                             color = Xc.colors.text,
                             modifier = Modifier.weight(1f),
                         )
@@ -779,6 +780,7 @@ private fun PathListDialog(
 
 /** 从已安装应用生成外部数据路径，参考 Nova 的 SUSFS App path picker。 */
 @Composable
+@SuppressLint("SdCardPath")
 private fun AppPathDialog(
     onDismiss: () -> Unit,
     onConfirm: (List<String>) -> Unit,
@@ -820,13 +822,13 @@ private fun AppPathDialog(
                     .verticalScroll(rememberScrollState()),
             ) {
                 if (loading) {
-                    Text(stringResource(R.string.susfs_app_paths_loading), fontSize = 13.sp, color = Xc.colors.textMuted)
+                    Text(stringResource(R.string.susfs_app_paths_loading), fontSize = Xc.type.sub, color = Xc.colors.textMuted)
                 } else {
                     val filtered = apps.filter {
                         it.first.contains(query.trim(), true) || it.second.contains(query.trim(), true)
                     }
                     if (filtered.isEmpty()) {
-                        Text(stringResource(R.string.susfs_app_paths_empty), fontSize = 13.sp, color = Xc.colors.textMuted)
+                        Text(stringResource(R.string.susfs_app_paths_empty), fontSize = Xc.type.sub, color = Xc.colors.textMuted)
                     }
                     filtered.forEach { (label, pkg) ->
                         val checked = pkg in selected

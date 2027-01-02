@@ -207,7 +207,7 @@ private fun StoreStatusBar(state: StoreState, onRetry: () -> Unit) {
         )
         Text(
             text = text,
-            fontSize = 12.sp,
+            fontSize = Xc.type.caption,
             color = Xc.colors.onWarningTint,
             maxLines = 1,
             modifier = Modifier
@@ -216,7 +216,7 @@ private fun StoreStatusBar(state: StoreState, onRetry: () -> Unit) {
         )
         Text(
             text = stringResource(R.string.store_retry),
-            fontSize = 12.sp,
+            fontSize = Xc.type.caption,
             color = Xc.colors.accent,
             maxLines = 1,
             modifier = Modifier
@@ -295,7 +295,7 @@ internal fun StoreFooter(state: StoreState) {
                 } else {
                     stringResource(R.string.themes_source, source)
                 },
-                fontSize = 11.sp,
+                fontSize = Xc.type.nav,
                 color = Xc.colors.textMuted,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth(),
@@ -305,7 +305,7 @@ internal fun StoreFooter(state: StoreState) {
         if (stamp.isNotEmpty()) {
             Text(
                 text = stringResource(R.string.store_updated_at, stamp),
-                fontSize = 11.sp,
+                fontSize = Xc.type.nav,
                 color = Xc.colors.textMuted,
                 textAlign = TextAlign.Center,
                 modifier = Modifier
@@ -316,7 +316,7 @@ internal fun StoreFooter(state: StoreState) {
         if (state.fromCache) {
             Text(
                 text = stringResource(R.string.themes_offline),
-                fontSize = 11.sp,
+                fontSize = Xc.type.nav,
                 color = Xc.colors.warning,
                 textAlign = TextAlign.Center,
                 modifier = Modifier

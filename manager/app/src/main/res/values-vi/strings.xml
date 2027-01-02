@@ -133,7 +133,7 @@
     <string name="settings_restore_stock_image">Khôi phục image gốc</string>
     <string name="settings_uninstall_permanent_message">Gỡ cài đặt XECKernel Ultra (Root và tất cả các module) sạch hoàn toàn, trả về trạng thái ban đầu.</string>
     <string name="settings_restore_stock_image_message">Khôi phục lại image gốc (nếu có bản sao lưu), thường được sử dụng trước OTA; nếu bạn cần gỡ hẳn XECKernel Ultra, hãy sử dụng \"Gỡ cài đặt vĩnh viễn\".</string>
-    <string name="flashing">Đang Flash...</string>
+    <string name="flashing">Đang Flash…</string>
     <string name="flash_success">Flash thành công</string>
     <string name="flash_failed">Flash thất bại!</string>
     <string name="selected_lkm">LKM đã chọn: %s</string>

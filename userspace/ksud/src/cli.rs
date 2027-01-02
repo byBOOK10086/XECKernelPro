@@ -1,4 +1,4 @@
-use anyhow::{Context, Ok, Result, bail};
+use anyhow::{Context, Result, bail};
 use clap::Parser;
 use std::path::PathBuf;
 
@@ -28,6 +28,13 @@ enum Commands {
     Module {
         #[command(subcommand)]
         command: Module,
+    },
+
+    /// Manage Zygisk (standard module integration)
+    #[cfg(kmi_module_bundle)]
+    Zygisk {
+        #[command(subcommand)]
+        command: ZygiskCommand,
     },
 
     /// Manage the built-in boot-state spoofing switch
@@ -405,6 +412,21 @@ enum Module {
     /// list all modules
     List,
 
+    /// Internal/diagnostic: provision bundled standard Zygisk modules now
+    #[cfg(kmi_module_bundle)]
+    #[command(name = "zygisk-provision", hide = true)]
+    ZygiskProvision,
+
+    /// Internal/diagnostic: print ReZygisk runtime status as JSON
+    #[cfg(kmi_module_bundle)]
+    #[command(name = "zygisk-status", hide = true)]
+    ZygiskStatus,
+
+    /// Internal: idempotent Zygisk runtime convergence safety net
+    #[cfg(kmi_module_bundle)]
+    #[command(name = "zygisk-ensure", hide = true)]
+    ZygiskEnsure,
+
     /// preinit actions run before SELinux policy is loaded
     Preinit {
         #[command(subcommand)]
@@ -475,6 +497,21 @@ enum BuiltinCmd {
         /// on or off; omit to print the current state
         value: Option<String>,
     },
+
+    /// Inspect or restore external engine modules suppressed by the built-in engine
+    External {
+        #[command(subcommand)]
+        command: ExternalEngineCmd,
+    },
+}
+
+#[derive(clap::Subcommand, Debug)]
+enum ExternalEngineCmd {
+    /// Print suppressed external engine modules as JSON
+    Status,
+
+    /// Safely restore every suppressed external engine module as JSON
+    Restore,
 }
 
 /// EC-only OMK derivation for the engine copy of the live keybox.
@@ -513,6 +550,29 @@ enum PreinitCmd {
     Status,
     /// re-enable preinit after it was disabled by repeated failed boots
     Reset,
+}
+
+#[cfg(kmi_module_bundle)]
+#[derive(clap::Subcommand, Debug)]
+enum ZygiskCommand {
+    /// Enable ReZygisk module and hand over to it now
+    On,
+    /// Yield ReZygisk to an external Zygisk provider (stop monitor and daemon)
+    Off,
+    /// Print ReZygisk runtime status JSON (monitor, daemon, zygote, fullyActive)
+    Status,
+    /// Report installed Zygisk providers and current serving implementation
+    Info,
+    /// Switch live between `rezygisk` (or `builtin`) and an installed provider id
+    Switch {
+        /// `rezygisk` or the id of an installed Zygisk provider module
+        #[arg(default_value = "rezygisk")]
+        target: String,
+    },
+    /// Idempotently verify and restore a healthy Zygisk runtime
+    Ensure,
+    /// Provision bundled ReZygisk and HMA-OSS standard modules now
+    Provision,
 }
 
 #[derive(clap::Subcommand, Debug)]
@@ -950,6 +1010,36 @@ pub fn run() -> Result<()> {
 
         Commands::Insmod { module, params } => debug::insmod(&module, &params),
 
+        #[cfg(kmi_module_bundle)]
+        Commands::Zygisk { command } => {
+            utils::switch_mnt_ns(1)?;
+            match command {
+                ZygiskCommand::On => {
+                    crate::kmi_modules::switch_zygisk_to("rezygisk")?;
+                    println!("true");
+                    Ok(())
+                }
+                ZygiskCommand::Off => {
+                    crate::kmi_modules::disable_zygisk_runtime()?;
+                    println!("true");
+                    Ok(())
+                }
+                ZygiskCommand::Status => crate::kmi_modules::print_zygisk_status(),
+                ZygiskCommand::Info => crate::kmi_modules::print_zygisk_providers(),
+                ZygiskCommand::Switch { target } => {
+                    crate::kmi_modules::switch_zygisk_to(&target)?;
+                    println!("true");
+                    Ok(())
+                }
+                ZygiskCommand::Ensure => {
+                    let active = crate::kmi_modules::ensure_zygisk_runtime();
+                    println!("{active}");
+                    Ok(())
+                }
+                ZygiskCommand::Provision => crate::kmi_modules::prepare_first_boot(),
+            }
+        }
+
         Commands::Builtin { command } => match command {
             BuiltinCmd::Status => {
                 let spoof = if module::builtin_spoof_enabled() {
@@ -997,8 +1087,15 @@ pub fn run() -> Result<()> {
                             "off" | "0" | "false" | "disable" => false,
                             other => bail!("unknown TEE switch '{other}', expected on or off"),
                         };
-                        let now = builtin::set_tee_engine_enabled(enabled)?;
-                        println!("tee={}", if now { "on" } else { "off" });
+                        match builtin::set_tee_engine_enabled(enabled) {
+                            Ok(now) => println!("tee={}", if now { "on" } else { "off" }),
+                            Err(error) => {
+                                if let Some(stage) = crate::tee_txn::stage_of(&error) {
+                                    println!("tee_error={}", stage.as_str());
+                                }
+                                return Err(error);
+                            }
+                        }
                     }
                 }
                 Ok(())
@@ -1057,6 +1154,51 @@ pub fn run() -> Result<()> {
                 }
                 Ok(())
             }
+            BuiltinCmd::External { command } => match command {
+                ExternalEngineCmd::Status => {
+                    let records = builtin::list_suppressed_external_engines()?;
+                    let suppressed: Vec<_> = records
+                        .iter()
+                        .map(|record| {
+                            serde_json::json!({
+                                "id": record.id,
+                                "kind": record.kind.as_str(),
+                                "module_dir": record.module_dir.display().to_string(),
+                                "disable_path": record.disable_path.as_ref().map(|path| path.display().to_string()),
+                                "marker_path": record.marker_path.as_ref().map(|path| path.display().to_string()),
+                                "backup_path": record.backup_path.as_ref().map(|path| path.display().to_string()),
+                                "restorable": record.restorable,
+                            })
+                        })
+                        .collect();
+                    println!("{}", serde_json::json!({ "suppressed": suppressed }));
+                    Ok(())
+                }
+                ExternalEngineCmd::Restore => {
+                    let report = builtin::restore_suppressed_external_engines()?;
+                    let outcomes: Vec<_> = report
+                        .outcomes
+                        .iter()
+                        .map(|outcome| {
+                            serde_json::json!({
+                                "id": outcome.id,
+                                "kind": outcome.kind.as_str(),
+                                "status": outcome.status.as_str(),
+                                "reason": outcome.reason,
+                                "detail": outcome.detail,
+                            })
+                        })
+                        .collect();
+                    println!(
+                        "{}",
+                        serde_json::json!({
+                            "failed": report.failed_count(),
+                            "outcomes": outcomes,
+                        })
+                    );
+                    Ok(())
+                }
+            },
         },
 
         Commands::Keybox { command } => match command {
@@ -1138,6 +1280,15 @@ pub fn run() -> Result<()> {
                 Module::Disable { id } => module::disable_module(&id),
                 Module::Action { id } => module::run_action(&id),
                 Module::List => module::list_modules(),
+                #[cfg(kmi_module_bundle)]
+                Module::ZygiskProvision => crate::kmi_modules::prepare_first_boot(),
+                #[cfg(kmi_module_bundle)]
+                Module::ZygiskStatus => crate::kmi_modules::print_zygisk_status(),
+                #[cfg(kmi_module_bundle)]
+                Module::ZygiskEnsure => {
+                    crate::kmi_modules::ensure_zygisk_runtime();
+                    Ok(())
+                }
                 Module::Preinit { command } => match command {
                     PreinitCmd::Status => {
                         crate::preinit::print_status();

@@ -176,7 +176,7 @@ fun ExecuteModuleActionScreenMiuix(
                         .padding(horizontal = 16.dp, vertical = 14.dp),
                     text = state.text,
                     color = Xc.colors.text,
-                    fontSize = 13.sp,
+                    fontSize = Xc.type.sub,
                     fontFamily = FontFamily.Monospace,
                 )
                 Spacer(

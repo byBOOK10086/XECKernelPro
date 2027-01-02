@@ -105,8 +105,8 @@ feed_validate() {
     ' "$report"
 }
 
-# 允许的下载源（R-09，2026-12-16 第二版审计）：
-#   * 默认**不联网**：XEC_KEYBOX_FEEDS / XEC_KEYBOX_HTTP_HOSTS 都为空（engineconf.sh）。
+# 允许的下载源：
+#   * 默认不联网：XEC_KEYBOX_FEEDS / XEC_KEYBOX_HTTP_HOSTS 都为空（engineconf.sh）。
 #   * HTTPS/HTTP 都必须先通过严格 URL 解析：仅 http/https scheme；authority 不含
 #     userinfo（`@`）、空白/控制字符/反斜杠；端口必须是 1..65535 的十进制数字；
 #     不允许畸形主机、`host:port@evil`、`host.evil` 之类。
@@ -114,11 +114,8 @@ feed_validate() {
 #   * 明文 HTTP 仅当用户**同时**显式设置了 XEC_KEYBOX_FEEDS 和
 #     XEC_KEYBOX_HTTP_HOSTS，且 URL 主机与白名单精确匹配（大小写不敏感；
 #     白名单项可写 `host`（允许任意合法端口）或 `host:port`（端口必须一致））。
-# 不再使用 `_host=${_url#http://}; _host=${_host%%/*}; _host=${_host%%:*}` 这类
-# 字符串截断：`http://42.193.123.248:5244@evil.example/...` 会被截成白名单主机。
-# 背景：用户确认没有可用的 HTTPS 源时曾放开明文；但明文下载无签名/清单信任根，
-# 能改包的中人最多塞进另一份**通过完整校验**的箱子（换设备身份/降级 RPK），
-# 所以现在默认关闭，改为显式 opt-in 实验能力。要彻底关掉联网：保持默认即可。
+# URL 按 authority 完整解析，不能用前缀截断判断主机。明文下载没有签名或清单
+# 信任根，只能作为显式 opt-in；保持默认配置即可完全关闭联网。
 _xec_parse_url() {
     _XEC_URL_SCHEME=
     _XEC_URL_HOST=
@@ -273,7 +270,7 @@ feed_download() {
 refresh_keybox_if_stale() (
     keybox_lock || return 1
     feed_recover || return 1
-    local live="$RUNTIME/keybox.xml" live_sha ship_sha own_sha health now stamp age ta url bb
+    local live="$RUNTIME/keybox.xml" live_sha ship_sha own_sha health health_rc now stamp age ta url bb
     local raw xml work candidate saw_allowed=0 payload payload_sha pick pick_days= pick_root= pick_role=
     local live_days=0 live_ok=0 boxes=0 report_now
     # A user-owned box is never replaced, and every source must pass _xec_url_allowed.
@@ -293,7 +290,17 @@ refresh_keybox_if_stale() (
     fi
     ta=$(_ta_enhanced_bin) || { feed_status validator-unavailable; return 1; }
     command -v timeout >/dev/null 2>&1 || { feed_status timeout-unavailable; return 1; }
-    health=$(_keybox_health_line) || { feed_status health-unknown; return 1; }
+    if health=$(_keybox_health_line); then
+        :
+    else
+        health_rc=$?
+        case "$health_rc" in
+            1) feed_status validator-unavailable ;;
+            2) feed_status health-probe-timeout ;;
+            *) feed_status health-probe-failed ;;
+        esac
+        return 1
+    fi
     set -- $health
     case "${1:-}" in 0|1) : ;; *) feed_status health-unknown; return 1 ;; esac
     case "${2:-}" in ''|*[!0-9-]*) feed_status health-unknown; return 1 ;; esac

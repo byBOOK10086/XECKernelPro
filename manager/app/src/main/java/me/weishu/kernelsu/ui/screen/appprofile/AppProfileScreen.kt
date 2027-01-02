@@ -11,6 +11,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.dropUnlessResumed
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -36,6 +37,7 @@ import me.weishu.kernelsu.ui.viewmodel.getTemplateInfoById
 fun AppProfileScreen(uid: Int) {
     val navigator = LocalNavigator.current
     val context = LocalContext.current
+    val resources = LocalResources.current
     val scope = rememberCoroutineScope()
     val viewModel: SuperUserViewModel = viewModel()
     val appGroupState = remember(uid) {
@@ -130,9 +132,9 @@ fun AppProfileScreen(uid: Int) {
         },
         onExecPolicyChange = { restricted, paths ->
             if (!SuperkeyStore.ensureAuthed(context)) {
-                showMessage(context.getString(R.string.superkey_auth_required))
+                showMessage(resources.getString(R.string.superkey_auth_required))
             } else if (!ExecPolicyStore.set(context, uid, if (restricted) paths else emptyList())) {
-                showMessage(context.getString(R.string.exec_policy_kernel_too_old))
+                showMessage(resources.getString(R.string.exec_policy_kernel_too_old))
             } else {
                 // Only reflect the new policy in the UI when the kernel accepted
                 // it; a rejected push leaves the old persisted state in force.
@@ -142,9 +144,9 @@ fun AppProfileScreen(uid: Int) {
         },
         onUtsSpoofChange = { release, version ->
             if (!SuperkeyStore.ensureAuthed(context)) {
-                showMessage(context.getString(R.string.superkey_auth_required))
+                showMessage(resources.getString(R.string.superkey_auth_required))
             } else if (!UtsSpoofStore.set(context, uid, release, version)) {
-                showMessage(context.getString(R.string.uts_spoof_kernel_too_old))
+                showMessage(resources.getString(R.string.uts_spoof_kernel_too_old))
             } else {
                 // Keep the UI consistent with the persisted/kernel state on failure.
                 utsRelease = release.trim()
@@ -173,7 +175,7 @@ fun AppProfileScreen(uid: Int) {
                     }
                 }
                 if (!SuperkeyStore.ensureAuthed(context)) {
-                    showMessage(context.getString(R.string.superkey_auth_required))
+                    showMessage(resources.getString(R.string.superkey_auth_required))
                     return@launch
                 }
                 if (!Natives.setAppProfile(profileToSave)) {

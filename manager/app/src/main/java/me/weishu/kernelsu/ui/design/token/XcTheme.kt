@@ -173,6 +173,9 @@ private val LocalXcMaskRim = staticCompositionLocalOf { Color.Transparent }
  * 目的是让"这个值是设计令牌"在调用点一眼可辨，而不是混进一堆裸 `16.dp`。
  */
 object Xc {
+    /** 字号令牌的数值视图；与 [typography] 语义角色保持同源。 */
+    val type: XcType get() = XcType
+
     val colors: XcColors
         @Composable @ReadOnlyComposable get() = LocalXcColors.current
 

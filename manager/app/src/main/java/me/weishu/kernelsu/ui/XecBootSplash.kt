@@ -150,20 +150,20 @@ fun XecBootSplash(visible: Boolean) {
                 Text(
                     text = "XECKernel Ultra",
                     color = Xc.colors.text,
-                    fontSize = 24.sp,
+                    fontSize = Xc.type.stat,
                     fontWeight = FontWeight.SemiBold,
                 )
                 Text(
                     text = "LIQUID HOME",
                     color = Xc.colors.textMuted,
-                    fontSize = 12.sp,
+                    fontSize = Xc.type.caption,
                     fontWeight = FontWeight.Medium,
                 )
             }
             Text(
                 text = "设备安全，第一眼可见",
                 color = Xc.colors.textMuted,
-                fontSize = 12.sp,
+                fontSize = Xc.type.caption,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .padding(bottom = 54.dp),

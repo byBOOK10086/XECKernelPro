@@ -133,7 +133,7 @@ private fun EditorBody(onClose: () -> Unit) {
             )
             Text(
                 text = stringResource(R.string.home_stat_edit_done),
-                fontSize = 15.sp,
+                fontSize = Xc.type.body,
                 fontWeight = FontWeight.SemiBold,
                 color = Xc.colors.accent,
                 modifier = Modifier
@@ -163,7 +163,7 @@ private fun EditorBody(onClose: () -> Unit) {
             item {
                 Text(
                     text = stringResource(R.string.home_stat_edit_pick),
-                    fontSize = 13.sp,
+                    fontSize = Xc.type.sub,
                     color = Xc.colors.textMuted,
                     modifier = Modifier.padding(top = 22.dp, bottom = 8.dp),
                 )
@@ -184,7 +184,7 @@ private fun EditorBody(onClose: () -> Unit) {
             item {
                 Text(
                     text = stringResource(R.string.home_stat_edit_reset),
-                    fontSize = 15.sp,
+                    fontSize = Xc.type.body,
                     color = Xc.colors.textSecondary,
                     modifier = Modifier
                         .padding(top = 24.dp)
@@ -226,7 +226,7 @@ private fun SlotRow(
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = stringResource(R.string.home_stat_edit_slot, index + 1),
-                fontSize = 12.sp,
+                fontSize = Xc.type.caption,
                 color = Xc.colors.textMuted,
             )
             Spacer(Modifier.height(3.dp))
@@ -234,7 +234,7 @@ private fun SlotRow(
             Crossfade(targetState = item, animationSpec = tween(180), label = "statSlot$index") { shown ->
                 Text(
                     text = stringResource(shown.label),
-                    fontSize = 15.sp,
+                    fontSize = Xc.type.body,
                     fontWeight = FontWeight.Medium,
                     color = Xc.colors.text,
                     maxLines = 1,
@@ -311,7 +311,7 @@ private fun CandidateRow(
         Spacer(Modifier.width(10.dp))
         Text(
             text = stringResource(item.label),
-            fontSize = 15.sp,
+            fontSize = Xc.type.body,
             color = when {
                 isCurrent -> Xc.colors.accent
                 usedElsewhere -> Xc.colors.textMuted.copy(alpha = 0.55f)
@@ -324,7 +324,7 @@ private fun CandidateRow(
         if (usedElsewhere) {
             Text(
                 text = stringResource(R.string.home_stat_edit_used),
-                fontSize = 12.sp,
+                fontSize = Xc.type.caption,
                 color = Xc.colors.textMuted,
             )
         }

@@ -47,7 +47,7 @@
     <string name="home_support_title">Bizi Destekleyin</string>
     <string name="home_support_content">XECKernel Ultra ücretsiz ve açık kaynaklı bir yazılımdır ve her zaman öyle kalacaktır. Ancak bağış yaparak bize destek olduğunuzu gösterebilirsiniz.</string>
     <string name="about_source_code"><![CDATA[%1$s adresinde kaynak kodunu görüntüleyin.<br/>%2$s kanalımıza katılın.]]></string>
-    <string name="profile" translatable="false">Uygulama profili</string>
+<string name="profile">Uygulama profili</string>
     <string name="profile_default">Varsayılan</string>
     <string name="profile_template">Şablon</string>
     <string name="profile_custom">Özel</string>

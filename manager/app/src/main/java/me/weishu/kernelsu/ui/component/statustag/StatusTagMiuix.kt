@@ -30,7 +30,7 @@ fun StatusTagMiuix(
             modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
             text = label,
             color = contentColor,
-            fontSize = 11.sp,
+            fontSize = Xc.type.nav,
             fontWeight = FontWeight(750),
             maxLines = 1,
             softWrap = false

@@ -261,24 +261,14 @@ pub mod android {
         partition: &Option<String>,
     ) -> String {
         let slot_suffix = get_slot_suffix(false);
-        let skip_init_boot = kmi.starts_with("android12-");
         let init_boot_exist =
             Path::new(&format!("/dev/block/by-name/init_boot{slot_suffix}")).exists();
-
-        // if specific partition is specified, use it
-        if let Some(part) = partition {
-            return match part.as_str() {
-                "boot" | "init_boot" | "vendor_boot" => part.clone(),
-                _ => "boot".to_string(),
-            };
-        }
-
-        // if init_boot exists and not skipping it, use it
-        if !is_replace_kernel && init_boot_exist && !skip_init_boot {
-            return "init_boot".to_string();
-        }
-
-        "boot".to_string()
+        super::choose_boot_partition_from_facts(
+            kmi,
+            is_replace_kernel,
+            partition.as_deref(),
+            init_boot_exist,
+        )
     }
 
     pub fn get_slot_suffix(ota: bool) -> String {
@@ -389,6 +379,30 @@ fn map_file(file: &Path) -> Result<Mmap> {
 /// KMIs whose ABI broke within one Android release, so modules are built per
 /// KMI generation (named `<kmi>-kg<generation>`). Generations are ascending.
 const KMI_GENERATIONS: &[(&str, &[u32])] = &[("android17-6.18", &[5, 6])];
+
+/// Partition policy shared by Android and host tests.
+///
+/// Android 12 has no init_boot; later GKI releases use it when present unless
+/// the caller explicitly replaces the kernel or selects a whitelisted target.
+fn choose_boot_partition_from_facts(
+    kmi: &str,
+    is_replace_kernel: bool,
+    partition: Option<&str>,
+    init_boot_exists: bool,
+) -> String {
+    if let Some(part) = partition {
+        return match part {
+            "boot" | "init_boot" | "vendor_boot" => part.to_string(),
+            _ => "boot".to_string(),
+        };
+    }
+
+    if !is_replace_kernel && init_boot_exists && !kmi.starts_with("android12-") {
+        "init_boot".to_string()
+    } else {
+        "boot".to_string()
+    }
+}
 
 /// Formats a KMI name such as `android15-6.6`, appending `-kg<N>` for KMIs
 /// listed in [`KMI_GENERATIONS`]. The newest generation not exceeding the
@@ -1349,7 +1363,59 @@ mod block_modules_tests {
 
 #[cfg(test)]
 mod tests {
-    use super::{format_kmi, parse_kmi};
+    use super::{choose_boot_partition_from_facts, format_kmi, parse_kmi};
+
+    const ALL_KMIS: [&str; 9] = [
+        "android12-5.10",
+        "android13-5.10",
+        "android13-5.15",
+        "android14-5.15",
+        "android14-6.1",
+        "android15-6.6",
+        "android16-6.12",
+        "android17-6.18-kg5",
+        "android17-6.18-kg6",
+    ];
+
+    #[test]
+    fn partition_policy_covers_all_nine_kmi_builds() {
+        for kmi in ALL_KMIS {
+            let expects_init_boot = !kmi.starts_with("android12-");
+            assert_eq!(
+                choose_boot_partition_from_facts(kmi, false, None, true),
+                if expects_init_boot {
+                    "init_boot"
+                } else {
+                    "boot"
+                },
+                "{kmi} with init_boot present"
+            );
+            assert_eq!(
+                choose_boot_partition_from_facts(kmi, false, None, false),
+                "boot",
+                "{kmi} without init_boot"
+            );
+            assert_eq!(
+                choose_boot_partition_from_facts(kmi, true, None, true),
+                "boot",
+                "{kmi} replacing the kernel"
+            );
+        }
+    }
+
+    #[test]
+    fn explicit_partition_uses_whitelist() {
+        for target in ["boot", "init_boot", "vendor_boot"] {
+            assert_eq!(
+                choose_boot_partition_from_facts("android15-6.6", false, Some(target), false),
+                target
+            );
+        }
+        assert_eq!(
+            choose_boot_partition_from_facts("android15-6.6", false, Some("system"), true),
+            "boot"
+        );
+    }
 
     #[test]
     fn kmi_without_generation_split_is_unchanged() {

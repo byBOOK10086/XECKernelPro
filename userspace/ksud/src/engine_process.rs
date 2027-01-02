@@ -21,11 +21,8 @@ pub const ENGINE_MARKERS: [&str; 10] = [
 ];
 
 /// Whether a process snapshot belongs to the bundled engine or its carrier.
-pub fn is_engine_process(cmdline: &str, comm: &str, exe: &str, cwd: &str) -> bool {
-    contains_engine_path(cmdline)
-        || contains_engine_path(exe)
-        || contains_engine_path(cwd)
-        || comm.trim() == "TEESimulator"
+pub fn is_engine_process(cmdline: &str, _comm: &str, exe: &str, cwd: &str) -> bool {
+    contains_engine_path(cmdline) || contains_engine_path(exe) || contains_engine_path(cwd)
 }
 
 /// Whether a process is Android's keystore2 daemon.
@@ -103,8 +100,8 @@ mod tests {
     }
 
     #[test]
-    fn matches_legacy_java_daemon_by_comm() {
-        assert!(is_engine_process("TEESimulator", "TEESimulator", "", ""));
+    fn ignores_unrelated_process_with_legacy_engine_comm() {
+        assert!(!is_engine_process("TEESimulator", "TEESimulator", "", ""));
     }
 
     #[test]

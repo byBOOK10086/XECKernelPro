@@ -24,6 +24,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import me.weishu.kernelsu.ui.design.token.Xc
+import me.weishu.kernelsu.ui.design.token.XcFixedPalette
 import me.weishu.kernelsu.ui.design.token.XcType
 import me.weishu.kernelsu.ui.screen.home.XecRank
 import me.weishu.kernelsu.ui.screen.home.XecScoreItem
@@ -42,7 +43,7 @@ fun XecScoreCard(result: XecScoreResult) {
         modifier = Modifier
             .fillMaxWidth()
             .clip(shape)
-            .background(Color(0xFF1C1C22))
+            .background(Xc.colors.surface)
             .border(1.dp, Xc.colors.glassRim, shape)
             .padding(16.dp)
     ) {
@@ -64,9 +65,9 @@ fun XecScoreCard(result: XecScoreResult) {
                     ) { score ->
                         Text(
                             text = score.toString(),
-                            fontSize = 48.sp,
+                            fontSize = Xc.type.scoreHero,
                             fontWeight = FontWeight(650),
-                            color = Color.White,
+                            color = Xc.colors.text,
                             lineHeight = 52.sp,
                         )
                     }
@@ -112,9 +113,9 @@ private fun XecGridCell(item: XecScoreItem) {
         label = "gridCellTransition"
     ) { ok ->
         val (bgColor, symbol) = if (ok) {
-            Pair(Color(0xFF34A853), "✓")
+            Pair(XcFixedPalette.successSolid, "✓")
         } else {
-            Pair(Color(0xFFF53F3F), "✕")
+            Pair(XcFixedPalette.dangerSolid, "✕")
         }
         Box(
             modifier = Modifier
@@ -125,7 +126,7 @@ private fun XecGridCell(item: XecScoreItem) {
         ) {
             Text(
                 text = symbol,
-                fontSize = 16.sp,
+                fontSize = Xc.type.body,
                 fontWeight = FontWeight.SemiBold,
                 color = Color.White,
             )
@@ -141,11 +142,11 @@ private fun XecRankBadge(rank: XecRank) {
         label = "rankBadgeTransition"
     ) { r ->
         val (bgColor, label) = when (r) {
-            XecRank.S -> Pair(Color(0xFFFFB81C), "S")
-            XecRank.A -> Pair(Color(0xFFFF9402), "A")
-            XecRank.B -> Pair(Color(0xFF007AFF), "B")
-            XecRank.C -> Pair(Color(0xFF8E8E93), "C")
-            XecRank.D -> Pair(Color(0xFFF53F3F), "D")
+            XecRank.S -> Pair(XcFixedPalette.rankS, "S")
+            XecRank.A -> Pair(XcFixedPalette.rankA, "A")
+            XecRank.B -> Pair(XcFixedPalette.rankB, "B")
+            XecRank.C -> Pair(XcFixedPalette.rankC, "C")
+            XecRank.D -> Pair(XcFixedPalette.dangerSolid, "D")
         }
         Box(
             modifier = Modifier
@@ -156,7 +157,7 @@ private fun XecRankBadge(rank: XecRank) {
         ) {
             Text(
                 text = label,
-                fontSize = 14.sp,
+                fontSize = Xc.type.sub,
                 fontWeight = FontWeight.SemiBold,
                 color = Color.White,
             )

@@ -28,6 +28,7 @@ fun getBugreportFile(context: Context): File {
     val diagFile = File(bugreportDir, "diag.tar.gz")
     val oplusFile = File(bugreportDir, "oplus.tar.gz")
     val bootlogFile = File(bugreportDir, "bootlog.tar.gz")
+    val moduleDiagnosticsFile = File(bugreportDir, "module_diagnostics.tar.gz")
     val mountsFile = File(bugreportDir, "mounts.txt")
     val fileSystemsFile = File(bugreportDir, "filesystems.txt")
     val adbFileTree = File(bugreportDir, "adb_tree.txt")
@@ -53,6 +54,30 @@ fun getBugreportFile(context: Context): File {
     shell.newJob().add("tar -czf ${diagFile.absolutePath} -C /data/vendor/diag . --exclude=./minidump.gz").exec()
     shell.newJob().add("tar -czf ${oplusFile.absolutePath} -C /mnt/oplus/op2/media/log/boot_log/ .").exec()
     shell.newJob().add("tar -czf ${bootlogFile.absolutePath} -C /data/adb/ksu/log .").exec()
+    // Toybox tar has no --ignore-failed-read. Only pass the fixed diagnostic
+    // files that actually exist; neither optional modules nor user state change.
+    val diagnosticFiles = listOf(
+        "scene_resurgence/post-fs-data.sh",
+        "scene_resurgence/disable_module.sh",
+        "scene_resurgence/module.prop",
+        "scene_resurgence/last.version",
+        "rezygisk/module.prop",
+        "rezygisk/sepolicy.rule",
+        "hma_oss_zygisk/module.prop",
+    )
+    val moduleDiagnosticsDir = File(bugreportDir, "module_diagnostics")
+    val copyModuleDiagnostics = diagnosticFiles.joinToString("; ") { path ->
+        val target = File(moduleDiagnosticsDir, path)
+        target.parentFile?.mkdirs()
+        "[ ! -f " + shQuote("/data/adb/modules/$path") + " ] || " +
+            "cp " + shQuote("/data/adb/modules/$path") + " " + shQuote(target.absolutePath)
+    }
+    shell.newJob().add(
+        copyModuleDiagnostics +
+            " && tar -czf ${moduleDiagnosticsFile.absolutePath} " +
+            "-C ${bugreportDir.absolutePath} ${moduleDiagnosticsDir.name}" +
+            " && rm -rf " + shQuote(moduleDiagnosticsDir.absolutePath),
+    ).exec()
 
     shell.newJob().add("cat /proc/1/mountinfo > ${mountsFile.absolutePath}").exec()
     shell.newJob().add("cat /proc/filesystems > ${fileSystemsFile.absolutePath}").exec()

@@ -6,9 +6,9 @@ mod android {
     use crate::assets::Asset;
     use crate::daemon_links;
     use crate::defs::{BINARY_DIR, DAEMON_PATH};
-    use crate::utils::{ensure_binary, independent_ksud_path};
+    use crate::utils::{ensure_binary, independent_ksud_path, usable_binary};
     use const_format::concatcp;
-    use std::{fs, os::unix::fs::symlink, path::Path};
+    use std::path::Path;
 
     pub const RESETPROP_PATH: &str = concatcp!(BINARY_DIR, "resetprop");
     pub const BUSYBOX_PATH: &str = concatcp!(BINARY_DIR, "busybox");
@@ -41,7 +41,7 @@ mod android {
             return BUSYBOX_PATH.to_string();
         }
         let ours = format!("{}/busybox", crate::defs::XECPRO_BIN_DIR);
-        if std::path::Path::new(&ours).is_file() {
+        if usable_binary(&ours) {
             return ours;
         }
         format!("{MAGISK_DIR}/busybox")
@@ -65,8 +65,7 @@ mod android {
             // Asset::get() inflates the embedded (compressed) file on every
             // call. This runs at each boot in post-fs-data, before any module
             // script, so skip the inflation entirely when the binary is there.
-            if (shared && fs::symlink_metadata(&path).is_ok()) || (ignore_if_exist && path.exists())
-            {
+            if usable_binary(&path) && (shared || ignore_if_exist) {
                 continue;
             }
             let asset =
@@ -76,20 +75,12 @@ mod android {
 
         let daemon = Path::new(DAEMON_PATH);
         if shared {
-            daemon_links::create_alias(daemon, Path::new(RESETPROP_PATH))?;
+            daemon_links::ensure_owned_alias(daemon, Path::new(RESETPROP_PATH))?;
+            let _ = daemon_links::reconcile_own_bin_links_if_ours();
             return Ok(());
         }
-        if fs::read_link(RESETPROP_PATH).is_ok_and(|target| target == daemon) {
-            return Ok(());
-        }
-
-        // Keep the existing entry usable until its replacement is ready.
-        let temp_dir = tempfile::Builder::new()
-            .prefix(".resetprop-")
-            .tempdir_in(BINARY_DIR)?;
-        let replacement = temp_dir.path().join("resetprop");
-        symlink(daemon, &replacement)?;
-        fs::rename(replacement, RESETPROP_PATH)?;
+        daemon_links::ensure_owned_alias(daemon, Path::new(RESETPROP_PATH))?;
+        let _ = daemon_links::reconcile_own_bin_links_if_ours();
 
         Ok(())
     }

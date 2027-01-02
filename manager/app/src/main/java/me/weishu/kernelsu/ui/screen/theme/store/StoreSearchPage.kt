@@ -150,7 +150,7 @@ fun StoreSearchPage(state: StoreState, actions: StoreActions) {
                 item(key = "search-count") {
                     Text(
                         text = stringResource(R.string.store_result_count, state.searchResults.size),
-                        fontSize = 11.sp,
+                        fontSize = Xc.type.nav,
                         color = Xc.colors.textMuted,
                         modifier = Modifier.padding(start = 16.dp, top = 2.dp, bottom = 2.dp),
                     )
@@ -217,7 +217,7 @@ private fun StoreSearchField(
             value = value,
             onValueChange = onValueChange,
             singleLine = true,
-            textStyle = TextStyle(fontSize = 14.sp, color = Xc.colors.text),
+            textStyle = TextStyle(fontSize = Xc.type.sub, color = Xc.colors.text),
             cursorBrush = SolidColor(Xc.colors.accent),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
             keyboardActions = KeyboardActions(onSearch = { onSubmit() }),
@@ -229,7 +229,7 @@ private fun StoreSearchField(
                     if (value.isEmpty()) {
                         Text(
                             text = hint,
-                            fontSize = 14.sp,
+                            fontSize = Xc.type.sub,
                             color = Xc.colors.textMuted,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,

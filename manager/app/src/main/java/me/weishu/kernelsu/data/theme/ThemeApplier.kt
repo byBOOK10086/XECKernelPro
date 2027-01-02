@@ -2,6 +2,7 @@ package me.weishu.kernelsu.data.theme
 
 import android.content.Context
 import android.net.Uri
+import androidx.core.content.edit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.withLock
@@ -124,10 +125,10 @@ object ThemeApplier {
         val prefs = context.getSharedPreferences(ThemeRepository.PREFS, Context.MODE_PRIVATE)
         if (!prefs.getBoolean(KEY_PREV_MODE_BADGE_SAVED, false)) return
         val saved = prefs.getString(KEY_PREV_MODE_BADGE, null)?.let { modeBadgeFromJson(it) }
-        prefs.edit()
-            .putBoolean(KEY_PREV_MODE_BADGE_SAVED, false)
-            .remove(KEY_PREV_MODE_BADGE)
-            .apply()
+        prefs.edit {
+            putBoolean(KEY_PREV_MODE_BADGE_SAVED, false)
+            remove(KEY_PREV_MODE_BADGE)
+        }
         ModeBadgeStyleStore.save(context, saved ?: ModeBadgeStyle())
     }
 
@@ -139,10 +140,10 @@ object ThemeApplier {
         val prefs = context.getSharedPreferences(ThemeRepository.PREFS, Context.MODE_PRIVATE)
         // 第一次把带模式牌的主题铺上时，记下用户自己的样式；恢复默认时原样还回去。
         if (!prefs.getBoolean(KEY_PREV_MODE_BADGE_SAVED, false)) {
-            prefs.edit()
-                .putString(KEY_PREV_MODE_BADGE, modeBadgeToJson(ModeBadgeStyleStore.load(context)))
-                .putBoolean(KEY_PREV_MODE_BADGE_SAVED, true)
-                .apply()
+            prefs.edit {
+                putString(KEY_PREV_MODE_BADGE, modeBadgeToJson(ModeBadgeStyleStore.load(context)))
+                putBoolean(KEY_PREV_MODE_BADGE_SAVED, true)
+            }
         }
         // 底图/字体资产就住在主题目录里（ThemeRepository 落盘的形态），直接引用路径。
         val bgUri = mb.image?.let { name ->

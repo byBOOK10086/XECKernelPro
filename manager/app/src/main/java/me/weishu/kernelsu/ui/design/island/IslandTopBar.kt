@@ -51,6 +51,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import me.weishu.kernelsu.ui.design.glass.xGlassBody
+import me.weishu.kernelsu.ui.design.token.Xc
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 
@@ -168,7 +169,7 @@ fun IslandTopBar(
                                 .size(8.dp)
                                 .alpha(breathAlpha)
                                 .background(
-                                    if (statusActive) Color(0xFF66BB6A) else Color(0xFFFFB300),
+                                    if (statusActive) Xc.colors.success else Xc.colors.warning,
                                     CircleShape,
                                 ),
                         )
@@ -176,7 +177,7 @@ fun IslandTopBar(
                         Column {
                             Text(
                                 text = islandTitle,
-                                fontSize = 13.sp,
+                                fontSize = Xc.type.sub,
                                 fontWeight = FontWeight.SemiBold,
                                 color = Color.White.copy(alpha = 0.95f),
                                 maxLines = 1,
@@ -185,7 +186,7 @@ fun IslandTopBar(
                             if (!islandLive.isNullOrEmpty()) {
                                 Text(
                                     text = islandLive,
-                                    fontSize = 12.sp,
+                                    fontSize = Xc.type.caption,
                                     color = Color.White.copy(alpha = 0.66f),
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
@@ -193,7 +194,7 @@ fun IslandTopBar(
                             } else {
                                 Text(
                                     text = " ",
-                                    fontSize = 12.sp,
+                                    fontSize = Xc.type.caption,
                                 )
                             }
                         }

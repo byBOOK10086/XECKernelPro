@@ -1,5 +1,6 @@
 package me.weishu.kernelsu.ui
 
+import android.annotation.SuppressLint
 import android.content.Intent
 import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
@@ -62,6 +63,7 @@ class KsuService : RootService() {
     }
 
     @Suppress("UNCHECKED_CAST")
+    @SuppressLint("QueryPermissionsNeeded")
     private fun getInstalledPackagesAsUser(flags: Int, userId: Int): List<PackageInfo> {
         val pm: PackageManager = packageManager
         val direct = try {

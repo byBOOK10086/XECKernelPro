@@ -141,7 +141,7 @@ fun HomeCanvasEditorScreen(onDismissRequest: () -> Unit) {
     /** 被拖那一行相对自己槽位的像素位移，跟着手指累加。 */
     var dragDelta by remember { mutableFloatStateOf(0f) }
     /** 拖到视口上下沿时的自动滚动方向：-1 / 0 / 1。 */
-    var autoScroll by remember { mutableStateOf(0) }
+    var autoScroll by remember { mutableIntStateOf(0) }
     /**
      * 换位那一帧用掉的旧 offset。布局刷新之前 `layoutInfo` 还是旧的，不锁住的话
      * 同一个目标会被连换两次（来回弹）；布局一到（offset 变了）就解锁。
@@ -294,7 +294,7 @@ fun HomeCanvasEditorScreen(onDismissRequest: () -> Unit) {
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Icon(Icons.Rounded.Security, null, tint = Xc.colors.accent)
-                    Text(stringResource(R.string.home_canvas_safety_note), color = Xc.colors.textSecondary, fontSize = 13.sp)
+                    Text(stringResource(R.string.home_canvas_safety_note), color = Xc.colors.textSecondary, fontSize = Xc.type.sub)
                 }
             }
             item {
@@ -309,7 +309,7 @@ fun HomeCanvasEditorScreen(onDismissRequest: () -> Unit) {
                         Text(
                             stringResource(R.string.home_canvas_empty_summary),
                             color = Xc.colors.textSecondary,
-                            fontSize = 13.sp,
+                            fontSize = Xc.type.sub,
                             textAlign = TextAlign.Center,
                         )
                     }
@@ -322,7 +322,7 @@ fun HomeCanvasEditorScreen(onDismissRequest: () -> Unit) {
                         Text(
                             stringResource(R.string.home_canvas_drag_hint),
                             color = Xc.colors.textSecondary,
-                            fontSize = 12.sp,
+                            fontSize = Xc.type.caption,
                             textAlign = TextAlign.Center,
                         )
                     }
@@ -478,7 +478,7 @@ fun HomeCanvasEditorScreen(onDismissRequest: () -> Unit) {
                     Text(
                         stringResource(if (draft.widgets.isEmpty()) R.string.home_canvas_apply_empty else R.string.home_canvas_sample_note),
                         color = Xc.colors.textSecondary,
-                        fontSize = 13.sp,
+                        fontSize = Xc.type.sub,
                     )
                     CanvasPhonePreview(draft, viewportWidthPx, compact = false)
                     if (saveFailed) SaveError()
@@ -728,7 +728,7 @@ private fun DpChoices(title: Int, values: List<Int>, selected: Int, onSelect: (I
 }
 
 @Composable
-private fun CanvasPrimaryButton(label: String, enabled: Boolean = true, modifier: Modifier = Modifier, onClick: () -> Unit) {
+private fun CanvasPrimaryButton(label: String, modifier: Modifier = Modifier, enabled: Boolean = true, onClick: () -> Unit) {
     val accent = Xc.colors.accent
     val foreground = if (accent.luminance() > 0.179f) Color.Black else Color.White
     Button(
@@ -748,7 +748,7 @@ private fun CanvasPrimaryButton(label: String, enabled: Boolean = true, modifier
 }
 
 @Composable
-private fun CanvasTextButton(label: String, enabled: Boolean = true, modifier: Modifier = Modifier, onClick: () -> Unit) {
+private fun CanvasTextButton(label: String, modifier: Modifier = Modifier, enabled: Boolean = true, onClick: () -> Unit) {
     TextButton(onClick = onClick, enabled = enabled, modifier = modifier) {
         Text(label, color = if (enabled) Xc.colors.accent else Xc.colors.textMuted, textAlign = TextAlign.Center)
     }

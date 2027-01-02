@@ -2,6 +2,7 @@ package me.weishu.kernelsu.core.tasks
 
 import org.apache.commons.compress.compressors.lz4.FramedLZ4CompressorInputStream
 import org.apache.commons.compress.compressors.xz.XZCompressorInputStream
+import me.weishu.kernelsu.formatKmi
 import me.weishu.kernelsu.core.utils.DataSourceChannel
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
@@ -36,23 +37,6 @@ object BootKernelVersion {
     )
 
     private val kmiRegex = Regex("""(\d+\.\d+)(?:\S+)?(android\d+)(?:-(\d+))?""")
-
-    /**
-     * Mirrors ksud's KMI_GENERATIONS: KMIs whose ABI broke within one Android
-     * release ship one module per KMI generation, named `<kmi>-kg<generation>`.
-     */
-    private val kmiGenerations = mapOf("android17-6.18" to listOf(5, 6))
-
-    /** Mirrors ksud's format_kmi. */
-    private fun formatKmi(androidVersion: String, kernelVersion: String, generation: Int?): String {
-        val kmi = "$androidVersion-$kernelVersion"
-        val generations = kmiGenerations[kmi] ?: return kmi
-        val chosen = when (generation) {
-            null -> generations.last()
-            else -> generations.lastOrNull { it <= generation } ?: generations.first()
-        }
-        return "$kmi-kg$chosen"
-    }
 
     private val gzipMagic = byteArrayOf(0x1F, 0x8B.toByte())
     private val xzMagic = byteArrayOf(0xFD.toByte(), 0x37, 0x7A, 0x58, 0x5A, 0x00)

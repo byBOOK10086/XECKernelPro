@@ -80,6 +80,11 @@ jobs:
       - name: Release identity regression tests
         run: python3 -m unittest discover -s scripts -p test_release_identity.py
 
+      # Full zh-rCN coverage is enforced; other locales may stay partial and fall
+      # back to English per key, but stale or duplicate keys always fail.
+      - name: Translation catalog integrity
+        run: python3 scripts/check_translations.py
+
       # Reverse guard: the KernelPatch module-loading plane was removed on
       # 2026-11-04. This fails the build if any of it (or its payloads) comes
       # back. It is a separate cheap job so it reports before the heavy matrix.
@@ -256,7 +261,12 @@ jobs:
         run: |
           set -e
           mkdir -p userspace/ksud/bin/aarch64
-          find artifacts/ko-raw -name '*_kernelsu.ko' -exec cp -f {} userspace/ksud/bin/aarch64/ \;
+          KMIS="android12-5.10 android13-5.10 android13-5.15 android14-5.15 android14-6.1 android15-6.6 android16-6.12 android17-6.18-kg5 android17-6.18-kg6"
+          for KMI in $KMIS; do
+            SRC=$(find artifacts/ko-raw -path "*aarch64-$KMI-lkm*" -type f -name '*_kernelsu.ko' | head -n 1)
+            [ -n "$SRC" ] || { echo "::error::missing aarch64 $KMI kernelsu.ko fixture"; exit 1; }
+            cp -f "$SRC" "userspace/ksud/bin/aarch64/${KMI}_kernelsu.ko"
+          done
           ls -l userspace/ksud/bin/aarch64/*_kernelsu.ko
 
       - name: Install AArch64 bootstrap assembler
@@ -967,7 +977,7 @@ jobs:
           name: ksuinit-x86_64
           path: artifacts/ksuinit-x86_64
 
-      # Release 必须带全 8 个 KMI 的 aarch64 kernelsu.ko（init_boot 修补用）。
+      # Release 必须带全 9 份 KMI 构建的 aarch64 kernelsu.ko（init_boot 修补用）。
       # 注意：reusable workflow 的子 run 不进 runs 索引（gh run list 查不到，
       # 只会拿到空结果），所以这里显式 dispatch 一次 build-lkm（基于当前
       # SHA，溯源反而更准），等它完成后用 download-artifact 拉取。
@@ -1035,8 +1045,10 @@ jobs:
             cp -f "$KO" "artifacts/ko/aarch64-${KMI}_kernelsu.ko"
           done
           ls -la artifacts/ko/
+          COUNT=$(find artifacts/ko -maxdepth 1 -type f -name 'aarch64-*_kernelsu.ko' | wc -l)
+          [ "$COUNT" -eq 9 ] || { echo "::error::expected 9 kernelsu.ko release assets, found $COUNT"; exit 1; }
 
-      # 产物级记账：8 个 KMI 的 kernelsu.ko。文件名不变（内核构建约定），但运行期
+      # 产物级记账：9 份 KMI 构建的 kernelsu.ko。文件名不变（内核构建约定），但运行期
       # 模块名由 kernel/core/init.c 改写成 xeccore；这里统计的是文件内容里是否
       # 还带 Maple 的四个检测词元。命中同样先只 warning。
       - name: Detection tokens in built kernel modules (report)

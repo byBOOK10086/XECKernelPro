@@ -59,6 +59,30 @@ fun kernelRelease(): String =
         ?.takeIf { it.isNotEmpty() }
         ?: Os.uname().release
 
+internal val KMI_GENERATIONS = mapOf("android17-6.18" to listOf(5, 6))
+
+private val kmiReleaseRegex = Regex("""(\d+\.\d+)(?:\S+)?(android\d+)(?:-(\d+))?""")
+
+/** Mirrors ksud's format_kmi, including generation-split KMI builds. */
+internal fun formatKmi(androidVersion: String, kernelVersion: String, generation: Int?): String {
+    val kmi = "$androidVersion-$kernelVersion"
+    val generations = KMI_GENERATIONS[kmi] ?: return kmi
+    val chosen = when (generation) {
+        null -> generations.last()
+        else -> generations.lastOrNull { it <= generation } ?: generations.first()
+    }
+    return "$kmi-kg$chosen"
+}
+
+internal fun parseKmiFromRelease(release: String): String {
+    val match = kmiReleaseRegex.find(release) ?: return ""
+    return formatKmi(
+        match.groupValues[2],
+        match.groupValues[1],
+        match.groupValues[3].toIntOrNull(),
+    )
+}
+
 /**
  * 从内核串直接推设备 KMI（`android12-5.10` 这种），**零权限**。
  *
@@ -70,7 +94,5 @@ fun kernelRelease(): String =
  * 非 GKI（或串里没标签）返回空串：那种机器靠厂商 KMI，不该编一个假的出来。
  */
 fun deviceKmi(): String {
-    val release = kernelRelease()
-    Regex("(android\\d+)-(\\d+\\.\\d+)").find(release)?.let { return it.value }
-    return ""
+    return parseKmiFromRelease(kernelRelease())
 }
